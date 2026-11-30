@@ -279,7 +279,8 @@ export class FungibleAsset extends BaseAsset {
   /**
    * Retrieve this Asset's transaction history
    *
-   * @param opts.holder - only the transactions with this portfolio or Account on either side
+   * @param opts.holder - only the transactions with this portfolio or Account on either side. A hex
+   *   string means that Identity's default portfolio
    * @param opts.identity - only the transactions with this Identity on either side, whichever of
    *   its holders it was
    * @param opts.orderBy - how to order the results: one key, or several to decide the rows a

@@ -4843,11 +4843,23 @@ export function portfolioToMiddlewarePortfolioId(
  *
  * The middleware column a holder is stored under: a portfolio by `<did>/<number>`, an Account by
  *   its address
+ *
+ * @throws if a hex string is not a 32-byte DID
  */
 export function assetHolderLikeToMiddlewareHolder(
   value: AssetHolderLike,
   context: Context
 ): { portfolioId: string } | { accountId: string } {
+  // a hex string is read as an Identity's default portfolio, so only a 32-byte DID can be one
+  if (typeof value === 'string' && hexHasPrefix(value) && !/^0x[0-9a-fA-F]{64}$/.test(value)) {
+    throw new PolymeshError({
+      code: ErrorCode.ValidationError,
+      message:
+        "A hex string is read as an Identity's default portfolio, so it must be a 32-byte DID. An Ethereum Account must be passed as an Account",
+      data: { value },
+    });
+  }
+
   const holder = assetHolderLikeToAssetHolder(value, context);
 
   if (holder instanceof Account) {

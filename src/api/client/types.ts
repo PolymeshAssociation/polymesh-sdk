@@ -283,12 +283,12 @@ export interface HistoricalInstructionFilters extends MiddlewarePaginationOption
   receiver?: string | Identity;
   /**
    * The portfolio or Account that sends a leg. Matched on the same leg as `sender`, `receiver`,
-   *   `receiverHolder` and `asset`
+   *   `receiverHolder` and `asset`. A hex string means that Identity's default portfolio
    */
   senderHolder?: AssetHolderLike;
   /**
    * The portfolio or Account that receives a leg. Matched on the same leg as `sender`, `receiver`,
-   *   `senderHolder` and `asset`
+   *   `senderHolder` and `asset`. A hex string means that Identity's default portfolio
    */
   receiverHolder?: AssetHolderLike;
   /**
