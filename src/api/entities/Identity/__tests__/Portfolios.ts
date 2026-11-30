@@ -3,6 +3,7 @@ import { PolymeshPrimitivesIdentityId } from '@polkadot/types/lookup';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
+import * as settlementHistoryModule from '~/api/entities/common/settlementHistory';
 import { Portfolios } from '~/api/entities/Identity/Portfolios';
 import {
   Context,
@@ -543,6 +544,31 @@ describe('Portfolios class', () => {
         },
       ]);
       await expect(identity.portfolios.getTransactionHistory()).resolves.not.toThrow();
+    });
+
+    it('should filter by the ticker when the Asset ID is empty', async () => {
+      const getSettlementHistorySpy = jest
+        .spyOn(settlementHistoryModule, 'getSettlementHistory')
+        .mockResolvedValue({ data: [], next: null });
+      const getAssetIdForMiddlewareSpy = jest
+        .spyOn(utilsInternalModule, 'getAssetIdForMiddleware')
+        .mockResolvedValue('0x1234');
+
+      await identity.portfolios.getTransactionHistory({ assetId: '', ticker: 'SOME_TICKER' });
+
+      expect(getAssetIdForMiddlewareSpy).toHaveBeenCalledWith('SOME_TICKER', mockContext);
+      expect(
+        getSettlementHistorySpy.mock.calls[0]![1].instructions(new BigNumber(100), new BigNumber(0))
+      ).toEqual(
+        settlementsForAllPortfoliosQuery(
+          { identityId: did, assetId: '0x1234' },
+          new BigNumber(100),
+          new BigNumber(0)
+        )
+      );
+
+      getSettlementHistorySpy.mockRestore();
+      getAssetIdForMiddlewareSpy.mockRestore();
     });
   });
 });
