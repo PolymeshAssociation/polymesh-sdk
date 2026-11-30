@@ -27,7 +27,7 @@ import { stringUpperFirst, u8aToString } from '@polkadot/util';
 import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import BigNumber from 'bignumber.js';
 import stringify from 'json-stable-stringify';
-import { differenceWith, flatMap, isEqual, mapValues, noop, padEnd, uniq } from 'lodash';
+import { chunk, differenceWith, flatMap, isEqual, mapValues, noop, padEnd, uniq } from 'lodash';
 import { coerce, lt, major, satisfies } from 'semver';
 
 import { CorporateBallotDetails } from '~/api/entities/CorporateBallot/types';
@@ -110,6 +110,7 @@ import {
   CONFIDENTIAL_ASSETS_SUPPORTED_CALL,
   MAX_META_LENGTH,
   MAX_MIDDLEWARE_PAGE_SIZE,
+  MAX_PAGE_SIZE,
   MAX_TICKER_LENGTH,
   MINIMUM_SQ_VERSION,
   PRIVATE_SUPPORTED_SPEC_SEMVER,
@@ -1224,6 +1225,47 @@ export async function getTickerForAsset(id: string, context: Context): Promise<s
     ticker = tickerToString(rawTicker.unwrap());
   }
   return ticker;
+}
+
+/**
+ * @hidden
+ *
+ * Resolve the legacy tickers (12 byte hex) that older middleware rows hold in place of an Asset ID,
+ *   in one batched read. Tickers with no Asset are left out of the result
+ *
+ * @returns the Asset ID of each ticker, by lowercase ticker hex
+ */
+export async function getAssetIdsForLegacyTickers(
+  tickerHexes: string[],
+  context: Context
+): Promise<Record<string, string>> {
+  const {
+    polymeshApi: {
+      query: { asset },
+    },
+  } = context;
+
+  const distinct = [...new Set(tickerHexes.map(hex => hex.toLowerCase()))];
+
+  if (!distinct.length) {
+    return {};
+  }
+
+  const rawTickers = distinct.map(hex => context.createType('PolymeshPrimitivesTicker', hex));
+
+  // a `.multi` read takes at most MAX_PAGE_SIZE keys
+  const rawAssetIds = (
+    await Promise.all(
+      chunk(rawTickers, MAX_PAGE_SIZE.toNumber()).map(tickers => asset.tickerAssetId.multi(tickers))
+    )
+  ).flat();
+
+  return rawAssetIds.reduce<Record<string, string>>((result, rawAssetId, index) => {
+    if (rawAssetId.isSome) {
+      result[distinct[index]!] = assetIdToString(rawAssetId.unwrap());
+    }
+    return result;
+  }, {});
 }
 
 /**

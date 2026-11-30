@@ -11392,6 +11392,92 @@ describe('middlewareAuthorizationDataToAuthorization', () => {
   });
 });
 
+describe('middlewareAuthorizationDataToAuthorization of a legacy ticker', () => {
+  beforeAll(() => {
+    dsMockUtils.initMocks();
+  });
+
+  afterEach(() => {
+    dsMockUtils.reset();
+  });
+
+  afterAll(() => {
+    dsMockUtils.cleanup();
+  });
+
+  const protoTicker = '0x50524f544f41535345543100';
+  const tickleTicker = '0x5449434b4c45000000000000';
+  const protoAssetId = '12341234-1234-1234-1234-123412341234';
+  const tickleAssetId = '56785678-5678-5678-5678-567856785678';
+  const legacyAssetIds = { [protoTicker]: protoAssetId, [tickleTicker]: tickleAssetId };
+
+  it('should read the Asset ID the chain gave the ticker', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    expect(
+      middlewareAuthorizationDataToAuthorization(
+        context,
+        AuthTypeEnum.TransferAssetOwnership,
+        JSON.stringify(tickleTicker),
+        legacyAssetIds
+      )
+    ).toEqual({ type: AuthorizationType.TransferAssetOwnership, value: tickleAssetId });
+
+    expect(
+      middlewareAuthorizationDataToAuthorization(
+        context,
+        AuthTypeEnum.BecomeAgent,
+        JSON.stringify([protoTicker, { full: null }]),
+        legacyAssetIds
+      )
+    ).toEqual({
+      type: AuthorizationType.BecomeAgent,
+      value: expect.objectContaining({
+        asset: expect.objectContaining({ id: protoAssetId }),
+        type: PermissionGroupType.Full,
+      }),
+    });
+
+    expect(
+      middlewareAuthorizationDataToAuthorization(
+        context,
+        AuthTypeEnum.BecomeAgent,
+        JSON.stringify([protoTicker, { custom: 2 }]),
+        legacyAssetIds
+      )
+    ).toEqual({
+      type: AuthorizationType.BecomeAgent,
+      value: expect.objectContaining({
+        asset: expect.objectContaining({ id: protoAssetId }),
+        id: new BigNumber(2),
+      }),
+    });
+  });
+
+  it('should throw if the ticker has no Asset', () => {
+    const context = dsMockUtils.getContextInstance();
+    const expectedMessage =
+      'The authorization refers to the Asset by its ticker "TICKLE", and there is no Asset with that ticker';
+
+    expect(() =>
+      middlewareAuthorizationDataToAuthorization(
+        context,
+        AuthTypeEnum.TransferAssetOwnership,
+        JSON.stringify(tickleTicker),
+        {}
+      )
+    ).toThrow(expectedMessage);
+
+    expect(() =>
+      middlewareAuthorizationDataToAuthorization(
+        context,
+        AuthTypeEnum.BecomeAgent,
+        JSON.stringify([tickleTicker, { full: null }])
+      )
+    ).toThrow(expectedMessage);
+  });
+});
+
 describe('legToFungibleLeg', () => {
   beforeAll(() => {
     dsMockUtils.initMocks();

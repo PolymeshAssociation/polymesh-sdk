@@ -27,6 +27,7 @@ import {
   bigNumberToU64,
   booleanToBool,
   identityIdToString,
+  isLegacyTickerHex,
   middlewareAuthorizationDataToAuthorization,
   middlewareDateToDate,
   momentToDate,
@@ -35,7 +36,27 @@ import {
   signerValueToSigner,
   u64ToBigNumber,
 } from '~/utils/conversion';
-import { calculateNextKey } from '~/utils/internal';
+import { calculateNextKey, getAssetIdsForLegacyTickers } from '~/utils/internal';
+
+/**
+ * @hidden
+ *
+ * The ticker an authorization row holds in place of an Asset ID, if any
+ */
+function getLegacyTickers(type: AuthTypeEnum, data?: string): string[] {
+  if (data === undefined) {
+    return [];
+  }
+
+  let assetValue: unknown;
+  if (type === AuthTypeEnum.BecomeAgent) {
+    [assetValue] = JSON.parse(data);
+  } else if (type === AuthTypeEnum.TransferAssetOwnership) {
+    assetValue = JSON.parse(data);
+  }
+
+  return typeof assetValue === 'string' && isLegacyTickerHex(assetValue) ? [assetValue] : [];
+}
 
 /**
  * Handles all Authorization related functionality
@@ -200,6 +221,15 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
       authorizationsQuery(filters, size, start, orderBy)
     );
 
+    // rows from before the chain had Asset IDs hold the ticker of the Asset, so those are
+    // resolved to Asset IDs in one read for the whole page
+    const legacyAssetIds = await getAssetIdsForLegacyTickers(
+      authorizationResult.flatMap(({ type: authType, data: authData }) =>
+        getLegacyTickers(authType, authData)
+      ),
+      context
+    );
+
     const data = authorizationResult.map(middlewareAuthorization => {
       const {
         id,
@@ -214,7 +244,12 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
         {
           authId: new BigNumber(id),
           expiry: expiry ? middlewareDateToDate(expiry) : null,
-          data: middlewareAuthorizationDataToAuthorization(context, authType, authData),
+          data: middlewareAuthorizationDataToAuthorization(
+            context,
+            authType,
+            authData,
+            legacyAssetIds
+          ),
           target: toAccountId
             ? new Account({ address: toAccountId }, context)
             : // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
