@@ -5127,11 +5127,11 @@ export function legToOffChainLeg(
  * @hidden
  */
 export function middlewareAgentGroupDataToPermissionGroup(
-  agentGroupData: Record<string, Record<string, null | number>>,
+  middlewareAssetId: string,
+  agentGroup: Record<string, null | number>,
   context: Context
 ): KnownPermissionGroup | CustomPermissionGroup {
-  const asset = Object.keys(agentGroupData)[0]!;
-  const agentGroup = agentGroupData[asset]!;
+  const asset = getAssetIdFromMiddleware(middlewareAssetId);
 
   let permissionGroupIdentifier: PermissionGroupIdentifier;
   if ('full' in agentGroup) {
@@ -5311,11 +5311,14 @@ export function middlewareAuthorizationDataToAuthorization(
   type: AuthTypeEnum,
   data?: string
 ): Authorization {
+  // the middleware stores the data of every authorization type JSON encoded
+  const parsed = data === undefined ? null : JSON.parse(data);
+
   switch (type) {
     case AuthTypeEnum.AttestPrimaryKeyRotation:
       return {
         type: AuthorizationType.AttestPrimaryKeyRotation,
-        value: new Identity({ did: data! }, context),
+        value: new Identity({ did: parsed }, context),
       };
     case AuthTypeEnum.RotatePrimaryKey: {
       return {
@@ -5337,16 +5340,13 @@ export function middlewareAuthorizationDataToAuthorization(
     case AuthTypeEnum.AddMultiSigSigner:
       return {
         type: AuthorizationType.AddMultiSigSigner,
-        value: data!,
+        value: parsed,
       };
     case AuthTypeEnum.AddRelayerPayingKey: {
-      // data is received in the format - {"5Ci94GCJC2JBM8U1PCkpHX6HkscWmucN9XwUrjb7o4TDgVns","5DZp1QYH49MKZhCtDupNaAeHp8xtqetuSzgf2p2cUWoxW3iu","1000000000"}
-      const [beneficiary, subsidizer, allowance] = data!
-        .substring(1, data!.length - 1)
-        .replace(/"/g, '')
-        .split(',');
+      // data is received in the format - ["<beneficiary>","<subsidizer>",1000000000]
+      const [beneficiary, subsidizer, allowance] = parsed ?? [];
 
-      if (!beneficiary || !subsidizer || !allowance) {
+      if (!beneficiary || !subsidizer || allowance === undefined) {
         throw new PolymeshError({
           code: ErrorCode.ValidationError,
           message: 'Invalid data string passed.',
@@ -5366,27 +5366,29 @@ export function middlewareAuthorizationDataToAuthorization(
       };
     }
     case AuthTypeEnum.BecomeAgent: {
-      const becomeAgentData = JSON.parse(data!.replace(',', ':'));
+      // data is received in the format - ["<asset id>",{"full":null}]
+      const [assetId, agentGroup] = parsed;
       return {
         type: AuthorizationType.BecomeAgent,
-        value: middlewareAgentGroupDataToPermissionGroup(becomeAgentData, context),
+        value: middlewareAgentGroupDataToPermissionGroup(assetId, agentGroup, context),
       };
     }
     case AuthTypeEnum.TransferTicker:
       return {
         type: AuthorizationType.TransferTicker,
-        value: coerceHexToString(data!),
+        // the middleware keeps the ticker right padded with spaces
+        value: coerceHexToString(parsed).trimEnd(),
       };
     case AuthTypeEnum.TransferAssetOwnership: {
       return {
         type: AuthorizationType.TransferAssetOwnership,
-        value: data!,
+        value: getAssetIdFromMiddleware(parsed),
       };
     }
     case AuthTypeEnum.PortfolioCustody: {
       return {
         type: AuthorizationType.PortfolioCustody,
-        value: middlewarePortfolioDataToPortfolio(JSON.parse(data!), context),
+        value: middlewarePortfolioDataToPortfolio(parsed, context),
       };
     }
   }

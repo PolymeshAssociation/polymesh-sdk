@@ -10989,52 +10989,53 @@ describe('middlewareAgentGroupDataToPermissionGroup', () => {
 
   it('should convert a middleware agent group data object to a PermissionGroup entity', () => {
     const assetId = '0x12341234123412341234123412341234';
+    const assetUuid = hexToUuid(assetId);
     const context = dsMockUtils.getContextInstance();
 
-    let agentGroup: Record<string, Record<string, null | number>> = { [assetId]: { full: null } };
-    let result = middlewareAgentGroupDataToPermissionGroup(agentGroup, context);
+    let agentGroup: Record<string, null | number> = { full: null };
+    let result = middlewareAgentGroupDataToPermissionGroup(assetId, agentGroup, context);
     expect(result).toEqual(
       expect.objectContaining({
-        asset: expect.objectContaining({ id: assetId }),
+        asset: expect.objectContaining({ id: assetUuid }),
         type: PermissionGroupType.Full,
       })
     );
 
-    agentGroup = { [assetId]: { exceptMeta: null } };
+    agentGroup = { exceptMeta: null };
 
-    result = middlewareAgentGroupDataToPermissionGroup(agentGroup, context);
+    result = middlewareAgentGroupDataToPermissionGroup(assetId, agentGroup, context);
     expect(result).toEqual(
       expect.objectContaining({
-        asset: expect.objectContaining({ id: assetId }),
+        asset: expect.objectContaining({ id: assetUuid }),
         type: PermissionGroupType.ExceptMeta,
       })
     );
 
-    agentGroup = { [assetId]: { polymeshV1CAA: null } };
-    result = middlewareAgentGroupDataToPermissionGroup(agentGroup, context);
+    agentGroup = { polymeshV1CAA: null };
+    result = middlewareAgentGroupDataToPermissionGroup(assetId, agentGroup, context);
     expect(result).toEqual(
       expect.objectContaining({
-        asset: expect.objectContaining({ id: assetId }),
+        asset: expect.objectContaining({ id: assetUuid }),
         type: PermissionGroupType.PolymeshV1Caa,
       })
     );
 
-    agentGroup = { [assetId]: { polymeshV1PIA: null } };
+    agentGroup = { polymeshV1PIA: null };
 
-    result = middlewareAgentGroupDataToPermissionGroup(agentGroup, context);
+    result = middlewareAgentGroupDataToPermissionGroup(assetId, agentGroup, context);
     expect(result).toEqual(
       expect.objectContaining({
-        asset: expect.objectContaining({ id: assetId }),
+        asset: expect.objectContaining({ id: assetUuid }),
         type: PermissionGroupType.PolymeshV1Pia,
       })
     );
 
-    agentGroup = { [assetId]: { custom: 1 } };
+    agentGroup = { custom: 1 };
 
-    result = middlewareAgentGroupDataToPermissionGroup(agentGroup, context);
+    result = middlewareAgentGroupDataToPermissionGroup(assetId, agentGroup, context);
     expect(result).toEqual(
       expect.objectContaining({
-        asset: expect.objectContaining({ id: assetId }),
+        asset: expect.objectContaining({ id: assetUuid }),
         id: new BigNumber(1),
       })
     );
@@ -11248,195 +11249,146 @@ describe('middlewareAuthorizationDataToAuthorization', () => {
     dsMockUtils.cleanup();
   });
 
-  it('should convert a middleware Authorization data to an Authorization', () => {
+  it('should convert the JSON encoded data of every middleware Authorization type', () => {
     const context = dsMockUtils.getContextInstance();
-    let fakeResult: Authorization = {
+    const convert = (type: AuthTypeEnum, data?: string): Authorization =>
+      middlewareAuthorizationDataToAuthorization(context, type, data);
+
+    const did = `0x${'0'.repeat(64)}`;
+    expect(convert(AuthTypeEnum.AttestPrimaryKeyRotation, JSON.stringify(did))).toEqual({
       type: AuthorizationType.AttestPrimaryKeyRotation,
-      value: expect.objectContaining({ did: 'someDid' }),
-    };
-    let authorizationData = 'someDid';
-
-    let result = middlewareAuthorizationDataToAuthorization(
-      context,
-      AuthTypeEnum.AttestPrimaryKeyRotation,
-      authorizationData
-    );
-    expect(result).toEqual(fakeResult);
-
-    fakeResult = {
-      type: AuthorizationType.RotatePrimaryKey,
-    };
-
-    result = middlewareAuthorizationDataToAuthorization(context, AuthTypeEnum.RotatePrimaryKey);
-    expect(result).toEqual(fakeResult);
-
-    fakeResult = {
-      type: AuthorizationType.TransferTicker,
-      value: 'SOME_TICKER',
-    };
-    authorizationData = '0x534F4D455F5449434B455200';
-
-    result = middlewareAuthorizationDataToAuthorization(
-      context,
-      AuthTypeEnum.TransferTicker,
-      authorizationData
-    );
-    expect(result).toEqual(fakeResult);
-
-    fakeResult = {
-      type: AuthorizationType.AddMultiSigSigner,
-      value: 'someAccount',
-    };
-    authorizationData = 'someAccount';
-
-    result = middlewareAuthorizationDataToAuthorization(
-      context,
-      AuthTypeEnum.AddMultiSigSigner,
-      authorizationData
-    );
-    expect(result).toEqual(fakeResult);
-
-    fakeResult = {
-      type: AuthorizationType.PortfolioCustody,
-      value: expect.objectContaining({ owner: expect.objectContaining({ did: 'someDid' }) }),
-    };
-    authorizationData = JSON.stringify({
-      did: 'someDid',
-      kind: { default: null },
+      value: expect.objectContaining({ did }),
     });
 
-    result = middlewareAuthorizationDataToAuthorization(
-      context,
-      AuthTypeEnum.PortfolioCustody,
-      authorizationData
-    );
-    expect(result).toEqual(fakeResult);
+    expect(convert(AuthTypeEnum.RotatePrimaryKey, 'null')).toEqual({
+      type: AuthorizationType.RotatePrimaryKey,
+    });
+    expect(convert(AuthTypeEnum.RotatePrimaryKey)).toEqual({
+      type: AuthorizationType.RotatePrimaryKey,
+    });
 
-    const portfolioId = new BigNumber(1);
-    fakeResult = {
+    expect(
+      convert(
+        AuthTypeEnum.RotatePrimaryKeyToSecondary,
+        '{"asset":{"these":[]},"extrinsic":{"these":{}},"portfolio":{"these":[]}}'
+      )
+    ).toEqual({
+      type: AuthorizationType.RotatePrimaryKeyToSecondary,
+      value: {
+        assets: { type: PermissionType.Include, values: [] },
+        portfolios: { type: PermissionType.Include, values: [] },
+        transactions: { type: PermissionType.Include, values: [] },
+        transactionGroups: [],
+      },
+    });
+
+    expect(
+      convert(
+        AuthTypeEnum.JoinIdentity,
+        '{"asset":{"whole":null},"extrinsic":{"whole":null},"portfolio":{"whole":null}}'
+      )
+    ).toEqual({
+      type: AuthorizationType.JoinIdentity,
+      value: { assets: null, portfolios: null, transactions: null, transactionGroups: [] },
+    });
+
+    const address = '5ET9iXQiPYuvAD4zVyXZSHCu7F74wKDPisu8pyWV5pmxS6no';
+    expect(convert(AuthTypeEnum.AddMultiSigSigner, JSON.stringify(address))).toEqual({
+      type: AuthorizationType.AddMultiSigSigner,
+      value: address,
+    });
+
+    const beneficiary = '5CRyBeneficiary';
+    const subsidizer = '5FucSubsidizer';
+    expect(
+      convert(AuthTypeEnum.AddRelayerPayingKey, JSON.stringify([beneficiary, subsidizer, 20000000]))
+    ).toEqual({
+      type: AuthorizationType.OldAddRelayerPayingKey,
+      value: {
+        beneficiary: expect.objectContaining({ address: beneficiary }),
+        subsidizer: expect.objectContaining({ address: subsidizer }),
+        allowance: new BigNumber(20),
+      },
+    });
+    expect(() => convert(AuthTypeEnum.AddRelayerPayingKey, '["a","b"]')).toThrow(
+      'Invalid data string passed.'
+    );
+
+    expect(convert(AuthTypeEnum.TransferTicker, '"0x543120202020202020202020"')).toEqual({
+      type: AuthorizationType.TransferTicker,
+      value: 'T1',
+    });
+    expect(convert(AuthTypeEnum.TransferTicker, '"0x534F4D455F5449434B455200"')).toEqual({
+      type: AuthorizationType.TransferTicker,
+      value: 'SOME_TICKER',
+    });
+
+    expect(
+      convert(AuthTypeEnum.TransferAssetOwnership, '"0xd1e3a27af4768005b076457f9705565e"')
+    ).toEqual({
+      type: AuthorizationType.TransferAssetOwnership,
+      value: hexToUuid('0xd1e3a27af4768005b076457f9705565e'),
+    });
+
+    expect(
+      convert(
+        AuthTypeEnum.PortfolioCustody,
+        JSON.stringify({ did: 'someDid', kind: { default: null } })
+      )
+    ).toEqual({
+      type: AuthorizationType.PortfolioCustody,
+      value: expect.objectContaining({ owner: expect.objectContaining({ did: 'someDid' }) }),
+    });
+    expect(
+      convert(AuthTypeEnum.PortfolioCustody, JSON.stringify({ did: 'someDid', kind: { user: 1 } }))
+    ).toEqual({
       type: AuthorizationType.PortfolioCustody,
       value: expect.objectContaining({
         owner: expect.objectContaining({ did: 'someDid' }),
-        id: portfolioId,
+        id: new BigNumber(1),
       }),
-    };
-    authorizationData = JSON.stringify({
-      did: 'someDid',
-      kind: { user: 1 },
+    });
+  });
+
+  it('should convert every agent group of a BecomeAgent Authorization', () => {
+    const context = dsMockUtils.getContextInstance();
+    const assetId = '0x3175523d22098ba7904b26051fbe7ed6';
+    const assetUuid = hexToUuid(assetId);
+
+    const groups: [Record<string, null | number>, PermissionGroupType][] = [
+      [{ full: null }, PermissionGroupType.Full],
+      [{ exceptMeta: null }, PermissionGroupType.ExceptMeta],
+      [{ polymeshV1CAA: null }, PermissionGroupType.PolymeshV1Caa],
+      [{ polymeshV1PIA: null }, PermissionGroupType.PolymeshV1Pia],
+    ];
+
+    groups.forEach(([group, groupType]) => {
+      const result = middlewareAuthorizationDataToAuthorization(
+        context,
+        AuthTypeEnum.BecomeAgent,
+        JSON.stringify([assetId, group])
+      );
+      expect(result).toEqual({
+        type: AuthorizationType.BecomeAgent,
+        value: expect.objectContaining({
+          asset: expect.objectContaining({ id: assetUuid }),
+          type: groupType,
+        }),
+      });
     });
 
-    result = middlewareAuthorizationDataToAuthorization(
-      context,
-      AuthTypeEnum.PortfolioCustody,
-      authorizationData
-    );
-    expect(result).toEqual(fakeResult);
-
-    fakeResult = {
-      type: AuthorizationType.TransferAssetOwnership,
-      value: '0x12341234123412341234123412341234',
-    };
-    authorizationData = '0x12341234123412341234123412341234';
-
-    result = middlewareAuthorizationDataToAuthorization(
-      context,
-      AuthTypeEnum.TransferAssetOwnership,
-      authorizationData
-    );
-    expect(result).toEqual(fakeResult);
-
-    fakeResult = {
-      type: AuthorizationType.JoinIdentity,
-      value: { assets: null, portfolios: null, transactions: null, transactionGroups: [] },
-    };
-    authorizationData = JSON.stringify({
-      asset: { whole: null },
-      portfolio: { whole: null },
-      extrinsic: { whole: null },
-    });
-
-    result = middlewareAuthorizationDataToAuthorization(
-      context,
-      AuthTypeEnum.JoinIdentity,
-      authorizationData
-    );
-    expect(result).toEqual(fakeResult);
-
-    const beneficiaryAddress = 'beneficiaryAddress';
-    const relayerAddress = 'relayerAddress';
-    const allowance = new BigNumber(1000);
-    fakeResult = {
-      type: AuthorizationType.OldAddRelayerPayingKey,
-      value: {
-        beneficiary: expect.objectContaining({ address: beneficiaryAddress }),
-        subsidizer: expect.objectContaining({ address: relayerAddress }),
-        allowance,
-      },
-    };
-    authorizationData = `{"${beneficiaryAddress}","${relayerAddress}",${allowance.shiftedBy(6)}}`;
-
-    result = middlewareAuthorizationDataToAuthorization(
-      context,
-      AuthTypeEnum.AddRelayerPayingKey,
-      authorizationData
-    );
-    expect(result).toEqual(fakeResult);
-
-    const assetId = '0x12341234123412341234123412341234';
-    const type = PermissionGroupType.Full;
-    fakeResult = {
-      type: AuthorizationType.BecomeAgent,
-      value: expect.objectContaining({
-        asset: expect.objectContaining({ id: assetId }),
-        type,
-      }),
-    };
-
-    authorizationData = `{"${assetId}",${JSON.stringify({ full: null })}}`;
-
-    result = middlewareAuthorizationDataToAuthorization(
+    const result = middlewareAuthorizationDataToAuthorization(
       context,
       AuthTypeEnum.BecomeAgent,
-      authorizationData
+      JSON.stringify([assetId, { custom: 3 }])
     );
-    expect(result).toEqual(fakeResult);
-
-    authorizationData = JSON.stringify({
-      asset: { whole: null },
-      portfolio: { whole: null },
-      extrinsic: { whole: null },
+    expect(result).toEqual({
+      type: AuthorizationType.BecomeAgent,
+      value: expect.objectContaining({
+        asset: expect.objectContaining({ id: assetUuid }),
+        id: new BigNumber(3),
+      }),
     });
-    fakeResult = {
-      type: AuthorizationType.RotatePrimaryKeyToSecondary,
-      value: { assets: null, portfolios: null, transactions: null, transactionGroups: [] },
-    };
-
-    result = middlewareAuthorizationDataToAuthorization(
-      context,
-      AuthTypeEnum.RotatePrimaryKeyToSecondary,
-      authorizationData
-    );
-    expect(result).toEqual(fakeResult);
-  });
-
-  it('should throw an error if the authorization has an unsupported type', () => {
-    const context = dsMockUtils.getContextInstance();
-
-    expect(() =>
-      middlewareAuthorizationDataToAuthorization(context, AuthTypeEnum.Custom, 'randomData')
-    ).toThrow('Unsupported Authorization Type. Please contact the Polymesh team');
-  });
-
-  it('should throw an error if incorrect data is passed', () => {
-    const context = dsMockUtils.getContextInstance();
-
-    expect(() =>
-      middlewareAuthorizationDataToAuthorization(
-        context,
-        AuthTypeEnum.AddRelayerPayingKey,
-        'randomData'
-      )
-    ).toThrow('Invalid data string passed.');
   });
 });
 
