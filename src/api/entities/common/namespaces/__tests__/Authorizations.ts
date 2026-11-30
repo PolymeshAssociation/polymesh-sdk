@@ -567,6 +567,42 @@ describe('Authorizations class', () => {
       ).rejects.toThrow('there is no Asset with that ticker');
     });
 
+    it('should read an authorization row which holds no data', async () => {
+      const did = 'someDid';
+      const context = dsMockUtils.getContextInstance({ did });
+      const identity = entityMockUtils.getIdentityInstance({ did });
+      const authsNamespace = new Authorizations(identity, context);
+
+      dsMockUtils.createApolloQueryMock(
+        authorizationsQuery(
+          { toId: did },
+          undefined,
+          undefined,
+          AuthorizationsOrderBy.CreatedEventIdDesc
+        ),
+        {
+          authorizations: {
+            nodes: [
+              {
+                id: new BigNumber(1),
+                expiry: null,
+                fromId: 'alice',
+                toId: did,
+                type: AuthTypeEnum.RotatePrimaryKey,
+              },
+            ],
+            totalCount: new BigNumber(1),
+          },
+        }
+      );
+
+      const result = await authsNamespace.getHistoricalAuthorizations();
+
+      expect(result.data.map(({ data }) => data)).toEqual([
+        { type: AuthorizationType.RotatePrimaryKey },
+      ]);
+    });
+
     it('should order the authorizations as asked', async () => {
       const did = 'someDid';
       const context = dsMockUtils.getContextInstance({ did });
