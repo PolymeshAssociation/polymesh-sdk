@@ -341,7 +341,7 @@ describe('Authorizations class', () => {
           expiry: null,
           data: {
             type: AuthorizationType.TransferAssetOwnership,
-            value: '0x12341234123412341234123412341234',
+            value: '12341234-1234-1234-1234-123412341234',
           },
           target: identity,
           issuer: entityMockUtils.getIdentityInstance({ did: 'alice' }),
@@ -349,7 +349,10 @@ describe('Authorizations class', () => {
         {
           authId: new BigNumber(2),
           expiry: new Date('10/14/3040'),
-          data: { type: AuthorizationType.TransferAssetOwnership, value: '0x5678' },
+          data: {
+            type: AuthorizationType.TransferAssetOwnership,
+            value: '56785678-5678-5678-5678-567856785678',
+          },
           target: identity,
           issuer: entityMockUtils.getIdentityInstance({ did: 'bob' }),
         } as const,
@@ -360,7 +363,8 @@ describe('Authorizations class', () => {
         // the middleware serialises UTC with no zone marker
         expiry: expiry ? expiry.toISOString().replace('Z', '') : null,
         type: data.type,
-        data: data.value,
+        // the middleware stores the data JSON encoded, with the Asset ID as hex
+        data: JSON.stringify(`0x${data.value.replace(/-/g, '')}`),
         fromId: issuer.did,
         toId: did,
       }));
@@ -403,7 +407,7 @@ describe('Authorizations class', () => {
         id: new BigNumber(3),
         expiry: null,
         type: AuthorizationType.RotatePrimaryKey,
-        data: null,
+        data: 'null',
         toAccountId: DUMMY_ACCOUNT_ID,
         fromId: did,
       };
