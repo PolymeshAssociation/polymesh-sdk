@@ -1,7 +1,7 @@
 import { AccountId } from '@polkadot/types/interfaces';
 import { when } from 'jest-when';
 
-import { getAuthorization, prepareQuitSubsidy } from '~/api/procedures/quitSubsidy';
+import { getAuthorization, prepareQuitSubsidy, quitSubsidy } from '~/api/procedures/quitSubsidy';
 import { Account, Context, QuitSubsidyParams, Subsidy } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
@@ -97,9 +97,7 @@ describe('quitSubsidy procedure', () => {
       let result = await boundFunc(args);
       expect(result).toEqual({
         roles: 'Only the subsidizer or the beneficiary are allowed to quit a Subsidy',
-        permissions: {
-          transactions: [],
-        },
+        permissions: true,
       });
 
       mockContext.getSigningAccount.mockReturnValue(subsidizer);
@@ -107,9 +105,7 @@ describe('quitSubsidy procedure', () => {
       result = await boundFunc(args);
       expect(result).toEqual({
         roles: true,
-        permissions: {
-          transactions: [],
-        },
+        permissions: true,
       });
 
       mockContext.getSigningAccount.mockReturnValue(beneficiary);
@@ -117,9 +113,30 @@ describe('quitSubsidy procedure', () => {
       result = await boundFunc(args);
       expect(result).toEqual({
         roles: true,
-        permissions: {
-          transactions: [],
-        },
+        permissions: true,
+      });
+    });
+
+    it('should authorize a signing Account with no Identity', async () => {
+      const signingAccount = entityMockUtils.getAccountInstance({
+        address: 'beneficiary',
+        getIdentity: null,
+      });
+      // reading the permissions of an Account with no Identity throws
+      signingAccount.checkPermissions.mockRejectedValue(
+        new Error('There is no Identity associated with this Account')
+      );
+      mockContext.getSigningAccount.mockReturnValue(signingAccount);
+      mockContext.getActingAccount.mockResolvedValue(signingAccount);
+
+      const result = await quitSubsidy().checkAuthorization(args, mockContext);
+
+      expect(result).toEqual({
+        roles: { result: true },
+        signerPermissions: { result: true },
+        agentPermissions: { result: true },
+        accountFrozen: false,
+        noIdentity: false,
       });
     });
   });

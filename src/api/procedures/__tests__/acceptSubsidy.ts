@@ -98,5 +98,27 @@ describe('acceptSubsidy procedure', () => {
     it('should be instance of Procedure', () => {
       expect(acceptSubsidy()).toBeInstanceOf(Procedure);
     });
+
+    it('should authorize a signing Account with no Identity', async () => {
+      const signingAccount = entityMockUtils.getAccountInstance({
+        getIdentity: null,
+      });
+      // reading the permissions of an Account with no Identity throws
+      signingAccount.checkPermissions.mockRejectedValue(
+        new Error('There is no Identity associated with this Account')
+      );
+      mockContext.getSigningAccount.mockReturnValue(signingAccount);
+      mockContext.getActingAccount.mockResolvedValue(signingAccount);
+
+      const result = await acceptSubsidy().checkAuthorization(args, mockContext);
+
+      expect(result).toEqual({
+        roles: { result: true },
+        signerPermissions: { result: true },
+        agentPermissions: { result: true },
+        accountFrozen: false,
+        noIdentity: false,
+      });
+    });
   });
 });

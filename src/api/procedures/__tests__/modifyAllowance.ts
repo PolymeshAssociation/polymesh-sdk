@@ -2,7 +2,11 @@ import { AccountId, Balance } from '@polkadot/types/interfaces';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
-import { getAuthorization, prepareModifyAllowance } from '~/api/procedures/modifyAllowance';
+import {
+  getAuthorization,
+  modifyAllowance,
+  prepareModifyAllowance,
+} from '~/api/procedures/modifyAllowance';
 import { Context, ModifyAllowanceParams, Procedure, Subsidy } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
@@ -150,9 +154,7 @@ describe('modifyAllowance procedure', () => {
       let result = await boundFunc(args);
       expect(result).toEqual({
         roles: true,
-        permissions: {
-          transactions: [],
-        },
+        permissions: true,
       });
 
       subsidy.subsidizer.isEqual = jest.fn().mockReturnValue(false);
@@ -160,9 +162,30 @@ describe('modifyAllowance procedure', () => {
       result = await boundFunc(args);
       expect(result).toEqual({
         roles: 'Only the subsidizer is allowed to modify the allowance of a Subsidy',
-        permissions: {
-          transactions: [],
-        },
+        permissions: true,
+      });
+    });
+
+    it('should authorize a signing Account with no Identity', async () => {
+      subsidy.subsidizer.isEqual = jest.fn().mockReturnValue(true);
+      const signingAccount = entityMockUtils.getAccountInstance({
+        getIdentity: null,
+      });
+      // reading the permissions of an Account with no Identity throws
+      signingAccount.checkPermissions.mockRejectedValue(
+        new Error('There is no Identity associated with this Account')
+      );
+      mockContext.getSigningAccount.mockReturnValue(signingAccount);
+      mockContext.getActingAccount.mockResolvedValue(signingAccount);
+
+      const result = await modifyAllowance().checkAuthorization(args, mockContext);
+
+      expect(result).toEqual({
+        roles: { result: true },
+        signerPermissions: { result: true },
+        agentPermissions: { result: true },
+        accountFrozen: false,
+        noIdentity: false,
       });
     });
   });
