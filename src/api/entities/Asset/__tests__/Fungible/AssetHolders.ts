@@ -226,6 +226,60 @@ describe('AssetHolder class', () => {
       expect(result.next).toEqual(new BigNumber(2));
     });
 
+    it('should throw if a holding lacks the holder its holder kind implies', async () => {
+      const context = dsMockUtils.getContextInstance();
+      getAssetIdForMiddlewareSpy = jest
+        .spyOn(utilsInternalModule, 'getAssetIdForMiddleware')
+        .mockResolvedValue(assetId);
+
+      const assetHolders = new AssetHolders(
+        entityMockUtils.getFungibleAssetInstance({ assetId }),
+        context
+      );
+
+      dsMockUtils.createApolloQueryMock(holdingsQuery({ assetId }), {
+        holdings: {
+          totalCount: 1,
+          nodes: [
+            {
+              holderKind: HolderKind.Account,
+              portfolioId: 'someDid/0',
+              accountId: null,
+              identityId: null,
+              amount: '1',
+              frozen: '0',
+              frozenSince: null,
+            },
+          ],
+        },
+      });
+
+      await expect(assetHolders.getHoldings()).rejects.toThrow(
+        'The middleware returned a holding with no Account for its holder kind'
+      );
+
+      dsMockUtils.createApolloQueryMock(holdingsQuery({ assetId }), {
+        holdings: {
+          totalCount: 1,
+          nodes: [
+            {
+              holderKind: HolderKind.Portfolio,
+              portfolioId: null,
+              accountId: holderAddress,
+              identityId: null,
+              amount: '1',
+              frozen: '0',
+              frozenSince: null,
+            },
+          ],
+        },
+      });
+
+      await expect(assetHolders.getHoldings()).rejects.toThrow(
+        'The middleware returned a holding with no portfolio for its holder kind'
+      );
+    });
+
     it('should order by the largest balance first unless told otherwise', async () => {
       const context = dsMockUtils.getContextInstance();
       getAssetIdForMiddlewareSpy = jest

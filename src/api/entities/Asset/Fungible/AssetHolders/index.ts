@@ -1,11 +1,12 @@
 import BigNumber from 'bignumber.js';
 
-import { Account, FungibleAsset, Identity, Namespace } from '~/internal';
+import { Account, FungibleAsset, Identity, Namespace, PolymeshError } from '~/internal';
 import { holdingsQuery } from '~/middleware/queries/assets';
 import { HolderKind, HoldingsOrderBy, Query } from '~/middleware/types';
 import {
   AssetHolderLike,
   AssetHolding,
+  ErrorCode,
   HolderFreezeStatus,
   IdentityBalance,
   MiddlewarePaginationOptions,
@@ -74,7 +75,7 @@ export class AssetHolders extends Namespace<FungibleAsset> {
    *
    * @note uses the middlewareV2
    * @note supports pagination
-   * @note a holder that holds nothing and has nothing frozen is left out
+   * @note a holder that holds nothing, has nothing frozen and is not frozen outright is left out
    */
   public async getHoldings(
     opts: MiddlewarePaginationOptions & {
@@ -95,21 +96,30 @@ export class AssetHolders extends Namespace<FungibleAsset> {
     );
 
     const data = nodes.map(
-      ({ holderKind, portfolioId, accountId, identityId, amount, frozen, frozenSince }) => ({
-        holder:
-          holderKind === HolderKind.Account
-            ? // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-              new Account({ address: accountId! }, context)
-            : middlewarePortfolioToPortfolio(
-                // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-                portfolioIdStringToPortfolio(portfolioId!),
-                context
-              ),
-        identity: identityId ? new Identity({ did: identityId }, context) : undefined,
-        amount: new BigNumber(amount).shiftedBy(-6),
-        frozen: new BigNumber(frozen).shiftedBy(-6),
-        frozenSince: frozenSince ? middlewareDateToDate(frozenSince) : null,
-      })
+      ({ holderKind, portfolioId, accountId, identityId, amount, frozen, frozenSince }) => {
+        const isAccount = holderKind === HolderKind.Account;
+        const holderId = isAccount ? accountId : portfolioId;
+
+        if (!holderId) {
+          throw new PolymeshError({
+            code: ErrorCode.DataUnavailable,
+            message: `The middleware returned a holding with no ${
+              isAccount ? 'Account' : 'portfolio'
+            } for its holder kind`,
+            data: { holderKind, portfolioId, accountId, identityId },
+          });
+        }
+
+        return {
+          holder: isAccount
+            ? new Account({ address: holderId }, context)
+            : middlewarePortfolioToPortfolio(portfolioIdStringToPortfolio(holderId), context),
+          identity: identityId ? new Identity({ did: identityId }, context) : undefined,
+          amount: new BigNumber(amount).shiftedBy(-6),
+          frozen: new BigNumber(frozen).shiftedBy(-6),
+          frozenSince: frozenSince ? middlewareDateToDate(frozenSince) : null,
+        };
+      }
     );
 
     const count = new BigNumber(totalCount);
