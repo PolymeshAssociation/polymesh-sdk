@@ -72,11 +72,12 @@ export async function getAuthorization(
 
   return {
     roles: hasRoles || 'Only the subsidizer or the beneficiary are allowed to quit a Subsidy',
-    permissions: {
-      // every `relayer` extrinsic is gated by `ensure_signed` alone, so the chain never
-      // consults `ExtrinsicPermissions` - no permission grant can satisfy this tag
-      transactions: [],
-    },
+    /*
+     * every `relayer` extrinsic is gated by `ensure_signed` alone, so the chain consults no
+     *   `ExtrinsicPermissions` and accepts a signer with no Identity. `true` rather than empty
+     *   arrays, which would still require an Identity
+     */
+    permissions: true,
   };
 }
 

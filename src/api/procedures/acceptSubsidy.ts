@@ -54,12 +54,10 @@ export async function prepareAcceptSubsidy(
  */
 export const acceptSubsidy = (): Procedure<AcceptSubsidyParams, void> =>
   new Procedure(prepareAcceptSubsidy, {
-    roles: [],
-    permissions: {
-      assets: [],
-      portfolios: [],
-      // every `relayer` extrinsic is gated by `ensure_signed` alone, so the chain never
-      // consults `ExtrinsicPermissions` - no permission grant can satisfy this tag
-      transactions: [],
-    },
+    /*
+     * every `relayer` extrinsic is gated by `ensure_signed` alone, so the chain consults no
+     *   `ExtrinsicPermissions` and accepts a signer with no Identity. `true` and no `roles`: empty
+     *   permission arrays or an empty role list would each require an Identity
+     */
+    permissions: true,
   });

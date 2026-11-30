@@ -109,13 +109,13 @@ export async function getAuthorization(
 
   return {
     roles: hasRoles || 'Only the subsidizer is allowed to modify the allowance of a Subsidy',
-    permissions: {
-      // every `relayer` extrinsic is gated by `ensure_signed` alone, so the chain never consults
-      // `ExtrinsicPermissions` for them — no permission grant can satisfy these tags, and
-      // declaring them would only make pre-flight stricter than the chain. Being the subsidizer,
-      // checked by `roles` above, is the real requirement.
-      transactions: [],
-    },
+    /*
+     * every `relayer` extrinsic is gated by `ensure_signed` alone, so the chain consults no
+     *   `ExtrinsicPermissions` and accepts a signer with no Identity. `true` rather than empty
+     *   arrays, which would still require an Identity. Being the subsidizer, checked by `roles`
+     *   above, is the real requirement
+     */
+    permissions: true,
   };
 }
 
