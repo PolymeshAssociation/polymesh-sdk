@@ -5566,10 +5566,11 @@ export function middlewareAssetTransactionToHistoricHolderTransaction(
   const { asset, nftIds, id } = transaction;
 
   // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-  const assetId = getAssetIdFromMiddleware(asset!.id);
+  const { id: middlewareAssetId, isNftCollection } = asset!;
+  const assetId = getAssetIdFromMiddleware(middlewareAssetId);
   const base = middlewareAssetTransactionToHistoricTransaction(transaction, context);
 
-  if (asset?.isNftCollection) {
+  if (isNftCollection) {
     if (!nftIds) {
       throw new PolymeshError({
         code: ErrorCode.DataUnavailable,
