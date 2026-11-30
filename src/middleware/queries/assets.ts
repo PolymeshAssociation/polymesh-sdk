@@ -215,7 +215,7 @@ export function heldNftsQuery(
  * @hidden
  */
 export interface AssetTransactionFilters {
-  assetId: string;
+  assetId?: string | undefined;
   /**
    * a holder on either side, by the middleware column it is stored under
    */
@@ -224,23 +224,41 @@ export interface AssetTransactionFilters {
    * an Identity on either side
    */
   identityId?: string | undefined;
+  /**
+   * only the transactions whose event was emitted by an extrinsic this Account signed. The
+   *   transaction's own `address` column is not the signer
+   */
+  signer?: string | undefined;
 }
 
 /**
  * @hidden
  *
- * Get the transactions of an Asset, optionally only those with a given holder or Identity on
- *   either side
+ * Get asset transactions, optionally only those of an Asset, with a given holder or Identity on
+ *   either side, or from an extrinsic a given Account signed
  */
 export function assetTransactionQuery(
-  { assetId, holder, identityId }: AssetTransactionFilters,
+  { assetId, holder, identityId, signer }: AssetTransactionFilters,
   size?: BigNumber,
   start?: BigNumber,
   orderBy?: AssetTransactionsOrderBy | AssetTransactionsOrderBy[]
 ): QueryOptions<PaginatedQueryArgs<Record<string, unknown>>> {
-  const args = ['$assetId: String!', '$size: Int', '$start: Int'];
-  const variables: Record<string, unknown> = { assetId };
+  const args = ['$size: Int', '$start: Int'];
+  const variables: Record<string, unknown> = {};
+  const filters: string[] = [];
   const sideFilters: string[] = [];
+
+  if (assetId) {
+    args.push('$assetId: String!');
+    variables.assetId = assetId;
+    filters.push('assetId: { equalTo: $assetId }');
+  }
+
+  if (signer) {
+    args.push('$signer: String!');
+    variables.signer = signer;
+    filters.push('createdEvent: { extrinsic: { address: { equalTo: $signer } } }');
+  }
 
   if (holder) {
     const [column, value] =
@@ -264,7 +282,9 @@ export function assetTransactionQuery(
   }
 
   // each side condition is an `or`, and an input object can name `or` only once
-  const sides = sideFilters.length ? `, and: [${sideFilters.join(', ')}]` : '';
+  if (sideFilters.length) {
+    filters.push(`and: [${sideFilters.join(', ')}]`);
+  }
 
   // `id` is `<block>/<event index>`, zero padded: block order, and unique
   const ordering = orderByClause(orderBy, [AssetTransactionsOrderBy.IdAsc]);
@@ -272,7 +292,7 @@ export function assetTransactionQuery(
   const query = gql`
     query AssetTransactionQuery(${args.join(', ')}) {
       assetTransactions(
-        filter: { assetId: { equalTo: $assetId }${sides} }
+        filter: { ${filters.join(', ')} }
         first: $size
         offset: $start
         orderBy:  [${ordering}]
@@ -282,6 +302,7 @@ export function assetTransactionQuery(
           asset {
             id
             ticker
+            isNftCollection
           }
           amount
           nftIds

@@ -152,7 +152,6 @@ import {
   DefaultPortfolio,
   FungibleAsset,
   Identity,
-  Instruction,
   KnownPermissionGroup,
   MultiSig,
   Nft,
@@ -183,7 +182,6 @@ import {
   ClaimScopeTypeEnum,
   MiddlewareScope,
   MultiSigProposalStatusEnum,
-  SettlementDirectionEnum,
 } from '~/middleware/typesV1';
 import {
   AccountWithSignature,
@@ -229,8 +227,8 @@ import {
   EventIdentifier,
   ExternalAgentCondition,
   FungiblePortfolioMovement,
+  HistoricHolderTransaction,
   HistoricInstruction,
-  HistoricSettlement,
   IdentityCondition,
   IdentityWithClaims,
   InputCondition,
@@ -283,7 +281,6 @@ import {
   SectionPermissions,
   SecurityIdentifier,
   SecurityIdentifierType,
-  SettlementLeg,
   Signer,
   SignerKeyRingType,
   SignerType,
@@ -5500,75 +5497,6 @@ export function toCustomClaimTypeWithIdentity(
 /**
  * @hidden
  *
- * Whose history a transfer is read for: an Identity's, one of its portfolios', or an Account
- *   holder's
- */
-export type HistoryPerspective =
-  | { identityId: string; portfolio?: number; account?: undefined }
-  | { account: string; identityId?: undefined; portfolio?: undefined };
-
-/**
- * @hidden
- *
- * The direction of a leg or a movement, seen from the history it is read for. A portfolio's
- *   history reports what left or entered that portfolio, even when the other side belongs to the
- *   same Identity. An Identity's history reports what left or entered the Identity, so a transfer
- *   between its own holders has none
- */
-export function middlewareTransferToSettlementDirection(
-  sides: {
-    fromId?: string | null | undefined;
-    fromPortfolioId?: string | null | undefined;
-    fromAccountId?: string | null | undefined;
-    toId?: string | null | undefined;
-    toPortfolioId?: string | null | undefined;
-    toAccountId?: string | null | undefined;
-  },
-  perspective: HistoryPerspective
-): SettlementDirectionEnum {
-  const { fromId, fromPortfolioId, fromAccountId, toId, toPortfolioId, toAccountId } = sides;
-
-  // an Account's history reports what left or entered that Account
-  if (perspective.account !== undefined) {
-    if (fromAccountId === perspective.account) {
-      return SettlementDirectionEnum.Outgoing;
-    }
-    if (toAccountId === perspective.account) {
-      return SettlementDirectionEnum.Incoming;
-    }
-    return SettlementDirectionEnum.None;
-  }
-
-  const { identityId, portfolio } = perspective;
-
-  // 0 is the default portfolio, so only an absent portfolio means the Identity's history
-  if (portfolio !== undefined) {
-    const portfolioId = portfolioToMiddlewarePortfolioId(identityId, portfolio);
-
-    if (fromPortfolioId === portfolioId) {
-      return SettlementDirectionEnum.Outgoing;
-    }
-    if (toPortfolioId === portfolioId) {
-      return SettlementDirectionEnum.Incoming;
-    }
-    return SettlementDirectionEnum.None;
-  }
-
-  if (fromId === toId) {
-    return SettlementDirectionEnum.None;
-  }
-  if (fromId === identityId) {
-    return SettlementDirectionEnum.Outgoing;
-  }
-  if (toId === identityId) {
-    return SettlementDirectionEnum.Incoming;
-  }
-  return SettlementDirectionEnum.None;
-}
-
-/**
- * @hidden
- *
  * The fields an Asset's transaction has whether the Asset is fungible or an NFT collection
  */
 export function middlewareAssetTransactionToHistoricTransaction(
@@ -5627,108 +5555,42 @@ export function middlewareAssetTransactionToHistoricTransaction(
 /**
  * @hidden
  *
- * A transfer no instruction made: a movement between two holders of one Identity, or a transfer
- *   between Identities such as a controller transfer or a distribution payout. Both of its sides
- *   are there, and either may be an Account
- */
-export function middlewareTransferToHistoricSettlement(
-  transfer: MiddlewareAssetTransaction,
-  perspective: HistoryPerspective,
-  context: Context
-): HistoricSettlement {
-  const {
-    createdEvent,
-    fromIdentityId,
-    fromPortfolioId,
-    fromAccountId,
-    toIdentityId,
-    toPortfolioId,
-    toAccountId,
-    assetId,
-    amount,
-    nftIds,
-    address,
-    memo,
-  } = transfer;
-
-  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-  const { blockId, hash } = createdEvent!.block!;
-  const from = middlewareSideToAssetHolder(fromPortfolioId, fromAccountId, context);
-  const to = middlewareSideToAssetHolder(toPortfolioId, toAccountId, context);
-  const direction = middlewareTransferToSettlementDirection(
-    {
-      fromId: fromIdentityId,
-      fromPortfolioId,
-      fromAccountId,
-      toId: toIdentityId,
-      toPortfolioId,
-      toAccountId,
-    },
-    perspective
-  );
-  const id = getAssetIdFromMiddleware(assetId);
-
-  const leg: SettlementLeg = nftIds
-    ? {
-        asset: new NftCollection({ assetId: id }, context),
-        nfts: (nftIds as string[]).map(
-          nftId => new Nft({ assetId: id, id: new BigNumber(nftId) }, context)
-        ),
-        direction,
-        from,
-        to,
-      }
-    : {
-        asset: new FungibleAsset({ assetId: id }, context),
-        amount: new BigNumber(amount).shiftedBy(-6),
-        direction,
-        from,
-        to,
-      };
-
-  return {
-    blockNumber: new BigNumber(blockId),
-    blockHash: hash,
-    status: InstructionStatusEnum.Executed,
-    accounts: address ? [new Account({ address }, context)] : [],
-    legs: [leg],
-    ...(memo ? { memo } : {}),
-  };
-}
-
-/**
- * @hidden
+ * A transaction of a holder, which is of a fungible Asset or of an NFT collection
  *
- * An instruction with a leg that moves the assets of the history it is read for
+ * @throws if the transaction is of an NFT collection but the middleware gave no NFT IDs
  */
-export function middlewareInstructionToHistoricSettlement(
-  instruction: MiddlewareInstruction,
-  perspective: HistoryPerspective,
+export function middlewareAssetTransactionToHistoricHolderTransaction(
+  transaction: MiddlewareAssetTransaction,
   context: Context
-): HistoricSettlement {
-  const {
-    id,
-    createdEvent,
-    status,
-    memo,
-    legs: { nodes: legs },
-  } = instruction;
+): HistoricHolderTransaction {
+  const { asset, nftIds, id } = transaction;
 
   // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-  const { blockId, hash } = createdEvent!.block!;
+  const assetId = getAssetIdFromMiddleware(asset!.id);
+  const base = middlewareAssetTransactionToHistoricTransaction(transaction, context);
+
+  if (asset?.isNftCollection) {
+    if (!nftIds) {
+      throw new PolymeshError({
+        code: ErrorCode.DataUnavailable,
+        message: 'The middleware returned a transaction of an NFT collection with no NFT IDs',
+        data: { id, assetId },
+      });
+    }
+
+    return {
+      ...base,
+      asset: new NftCollection({ assetId }, context),
+      nfts: (nftIds as string[]).map(
+        nftId => new Nft({ assetId, id: new BigNumber(nftId) }, context)
+      ),
+    };
+  }
 
   return {
-    blockNumber: new BigNumber(blockId),
-    blockHash: hash,
-    status,
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    accounts: legs[0]!.addresses.map((address: string) => new Account({ address }, context)),
-    instruction: new Instruction({ id: new BigNumber(id) }, context),
-    legs: legs.map(leg => ({
-      ...middlewareLegToLeg(leg, context),
-      direction: middlewareTransferToSettlementDirection(leg, perspective),
-    })),
-    ...(memo ? { memo } : {}),
+    ...base,
+    asset: new FungibleAsset({ assetId }, context),
+    amount: new BigNumber(transaction.amount).shiftedBy(-6),
   };
 }
 

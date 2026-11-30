@@ -9,7 +9,7 @@ import {
   nftCollectionHolders,
   nftHoldersQuery,
 } from '~/middleware/queries/assets';
-import { AssetHoldersOrderBy } from '~/middleware/types';
+import { AssetHoldersOrderBy, AssetTransactionsOrderBy } from '~/middleware/types';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 
 describe('assetQuery', () => {
@@ -140,6 +140,45 @@ describe('assetTransactionQuery', () => {
     expect(printed).toContain(
       '{or: [{fromIdentityId: {equalTo: $identityId}}, {toIdentityId: {equalTo: $identityId}}]}]'
     );
+  });
+
+  it('should leave out the Asset filter when there is no Asset ID', () => {
+    const result = assetTransactionQuery({ identityId: 'someDid' });
+
+    expect(result.variables).toEqual({
+      identityId: 'someDid',
+      size: DEFAULT_GQL_PAGE_SIZE,
+      start: 0,
+    });
+
+    const printed = print(result.query);
+    expect(printed).not.toContain('$assetId');
+    expect(printed).toContain('isNftCollection');
+
+    expect(print(assetTransactionQuery({}).query)).toContain('filter: {}');
+  });
+
+  it('should match the Account that signed the extrinsic of the event', () => {
+    const result = assetTransactionQuery({ assetId: 'SOME_TICKER', signer: 'someSigner' });
+
+    expect(result.variables).toEqual({
+      assetId: 'SOME_TICKER',
+      signer: 'someSigner',
+      size: DEFAULT_GQL_PAGE_SIZE,
+      start: 0,
+    });
+
+    const printed = print(result.query);
+    expect(printed).toContain('$signer: String!');
+    expect(printed).toContain('createdEvent: {extrinsic: {address: {equalTo: $signer}}}');
+  });
+
+  it('should order by id ascending by default, and as given otherwise', () => {
+    expect(print(assetTransactionQuery({}).query)).toContain('orderBy: [ID_ASC]');
+
+    const result = assetTransactionQuery({}, undefined, undefined, AssetTransactionsOrderBy.IdDesc);
+
+    expect(print(result.query)).toContain('orderBy: [ID_DESC]');
   });
 });
 

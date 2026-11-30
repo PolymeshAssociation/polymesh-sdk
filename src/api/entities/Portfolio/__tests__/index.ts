@@ -7,7 +7,7 @@ import {
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
-import * as settlementHistoryModule from '~/api/entities/common/settlementHistory';
+import * as holderHistoryModule from '~/api/entities/common/holderTransactionHistory';
 import {
   Context,
   Entity,
@@ -16,16 +16,9 @@ import {
   PolymeshTransaction,
   Portfolio,
 } from '~/internal';
-import { portfolioMovementsQuery } from '~/middleware/queries/portfolios';
-import { settlementsQuery } from '~/middleware/queries/settlements';
-import { LegTypeEnum } from '~/middleware/types';
+import { AssetTransactionsOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
-import {
-  FungibleLeg,
-  InstructionStatusEnum,
-  MoveFundsParams,
-  SettlementDirectionEnum,
-} from '~/types';
+import { HistoricHolderTransaction, MoveFundsParams, ResultSet } from '~/types';
 import { tuple } from '~/types/utils';
 import { hexToUuid, uuidToHex } from '~/utils';
 import * as utilsConversionModule from '~/utils/conversion';
@@ -379,33 +372,6 @@ describe('Portfolio class', () => {
       expect(result[1]!.total).toEqual(new BigNumber(0));
       expect(result[1]!.locked).toEqual(new BigNumber(0));
       expect(result[1]!.free).toEqual(new BigNumber(0));
-    });
-
-    it('should filter by the ticker when the Asset ID is empty', async () => {
-      const getSettlementHistorySpy = jest
-        .spyOn(settlementHistoryModule, 'getSettlementHistory')
-        .mockResolvedValue({ data: [], next: null });
-      const getAssetIdForMiddlewareSpy = jest
-        .spyOn(utilsInternalModule, 'getAssetIdForMiddleware')
-        .mockResolvedValue('0x1234');
-      exists = true;
-
-      const portfolio = new NonAbstract({ did, id }, context);
-      await portfolio.getTransactionHistory({ assetId: '', ticker: 'SOME_TICKER' });
-
-      expect(getAssetIdForMiddlewareSpy).toHaveBeenCalledWith('SOME_TICKER', context);
-      expect(
-        getSettlementHistorySpy.mock.calls[0]![1].instructions(new BigNumber(100), new BigNumber(0))
-      ).toEqual(
-        settlementsQuery(
-          { identityId: did, portfolioId: id, assetId: '0x1234' },
-          new BigNumber(100),
-          new BigNumber(0)
-        )
-      );
-
-      getSettlementHistorySpy.mockRestore();
-      getAssetIdForMiddlewareSpy.mockRestore();
     });
 
     it('should throw an error if the portfolio does not exist', () => {
@@ -843,506 +809,67 @@ describe('Portfolio class', () => {
   });
 
   describe('method: getTransactionHistory', () => {
-    let did: string;
-    let id: BigNumber;
+    const did = 'someDid';
 
-    const account = 'someAccount';
+    let historySpy: jest.SpyInstance;
+    const fakeResult = 'someHistory' as unknown as ResultSet<HistoricHolderTransaction>;
 
-    const blockNumber1 = new BigNumber(1);
-    const blockNumber2 = new BigNumber(2);
-
-    const blockHash1 = 'someHash';
-    const blockHash2 = 'otherHash';
-
-    const assetId1 = '0x1111';
-    const ticker1 = 'TICKER_1';
-    const assetId2 = '0x2222';
-    const ticker2 = 'TICKER_2';
-
-    const amount1 = new BigNumber(1000);
-    const amount2 = new BigNumber(2000);
-
-    const portfolioDid1 = 'portfolioDid1';
-    const portfolioNumber1 = '0';
-
-    const portfolioDid2 = 'someDid';
-    const portfolioNumber2 = '1';
-
-    const portfolioId2 = new BigNumber(portfolioNumber2);
-
-    beforeAll(() => {
-      did = 'someDid';
-      id = new BigNumber(1);
+    beforeEach(() => {
+      historySpy = jest
+        .spyOn(holderHistoryModule, 'getHolderTransactionHistory')
+        .mockResolvedValue(fakeResult);
     });
 
-    afterAll(() => {
-      jest.restoreAllMocks();
+    afterEach(() => {
+      historySpy.mockRestore();
     });
 
-    it('should return a list of transactions', async () => {
-      let portfolio = new NonAbstract({ id, did }, context);
+    it('should read the transactions with the portfolio on either side', async () => {
+      let portfolio = new NonAbstract({ did, id: new BigNumber(2) }, context);
 
-      const getAssetIdFromMiddlewareSpy = jest.spyOn(
-        utilsInternalModule,
-        'getAssetIdFromMiddleware'
+      expect(await portfolio.getTransactionHistory()).toBe(fakeResult);
+      expect(historySpy).toHaveBeenLastCalledWith(
+        context,
+        { holder: { portfolioId: 'someDid/2' }, signer: undefined },
+        {}
       );
-      when(getAssetIdFromMiddlewareSpy).calledWith(assetId1).mockReturnValue(assetId1);
-      when(getAssetIdFromMiddlewareSpy).calledWith(assetId2).mockReturnValue(assetId2);
 
-      const legs1 = [
-        {
-          legType: LegTypeEnum.Fungible,
-          assetId: assetId1,
-          ticker: ticker1,
-          amount: amount1,
-          direction: SettlementDirectionEnum.Incoming,
-          addresses: ['5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY'],
-          fromPortfolioId: `${portfolioDid1}/${portfolioNumber1}`,
-          fromId: portfolioDid1,
-          toPortfolioId: `${portfolioDid2}/${portfolioNumber2}`,
-          toId: portfolioDid2,
-        },
-      ];
-      const legs2 = [
-        {
-          legType: LegTypeEnum.Fungible,
-          assetId: assetId2,
-          ticker: ticker2,
-          amount: amount2,
-          direction: SettlementDirectionEnum.Outgoing,
-          addresses: ['5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY'],
-          toPortfolioId: `${portfolioDid1}/${portfolioNumber1}`,
-          toId: portfolioDid1,
-          fromPortfolioId: `${portfolioDid2}/${portfolioNumber2}`,
-          fromId: portfolioDid2,
-        },
-      ];
+      // the default portfolio is number 0
+      portfolio = new NonAbstract({ did }, context);
 
-      const settlementsResponse = {
-        nodes: [
-          {
-            createdEvent: {
-              eventIdx: 0,
-              block: {
-                blockId: blockNumber1.toNumber(),
-                hash: blockHash1,
-              },
-            },
-            id: '1',
-            status: InstructionStatusEnum.Executed,
-            legs: { nodes: legs1, totalCount: legs1.length },
-          },
-          {
-            createdEvent: {
-              eventIdx: 0,
-              block: {
-                blockId: blockNumber2.toNumber(),
-                hash: blockHash2,
-              },
-            },
-            id: '2',
-            status: InstructionStatusEnum.Executed,
-            legs: { nodes: legs2, totalCount: legs2.length },
-          },
-        ],
-        totalCount: 2,
+      await portfolio.getTransactionHistory();
+
+      expect(historySpy).toHaveBeenLastCalledWith(
+        context,
+        { holder: { portfolioId: 'someDid/0' }, signer: undefined },
+        {}
+      );
+    });
+
+    it('should pass the signer, the Asset, the page and the order on', async () => {
+      const portfolio = new NonAbstract({ did, id: new BigNumber(1) }, context);
+      const opts = {
+        ticker: 'SOME_TICKER',
+        assetId: '',
+        size: new BigNumber(10),
+        start: new BigNumber(20),
+        orderBy: [AssetTransactionsOrderBy.AmountDesc, AssetTransactionsOrderBy.IdAsc],
       };
 
-      const middlewareAssetId = '0x12341234123412341234123412341234';
+      await portfolio.getTransactionHistory({ ...opts, account: 'someSigner' });
 
-      dsMockUtils.createApolloMultipleQueriesMock([
-        {
-          query: settlementsQuery(
-            {
-              identityId: did,
-              portfolioId: id,
-              address: account,
-              assetId: middlewareAssetId,
-            },
-            new BigNumber(25),
-            new BigNumber(0)
-          ),
-          returnData: {
-            instructions: settlementsResponse,
-          },
-        },
-        {
-          query: portfolioMovementsQuery(
-            {
-              identityId: did,
-              portfolioId: id,
-              address: account,
-              assetId: middlewareAssetId,
-            },
-            new BigNumber(25),
-            new BigNumber(0)
-          ),
-          returnData: {
-            assetTransactions: {
-              nodes: [],
-              totalCount: 0,
-            },
-          },
-        },
-      ]);
-
-      const getAssetIdForMiddlewareSpy = jest.spyOn(utilsInternalModule, 'getAssetIdForMiddleware');
-      when(getAssetIdForMiddlewareSpy)
-        .calledWith(middlewareAssetId, context)
-        .mockResolvedValue(middlewareAssetId);
-
-      let result = await portfolio.getTransactionHistory({
-        account,
-        assetId: middlewareAssetId,
-      });
-
-      expect(result.data[0]!.blockNumber).toEqual(blockNumber1);
-      expect(result.data[1]!.blockNumber).toEqual(blockNumber2);
-      expect(result.data[0]!.blockHash).toBe(blockHash1);
-      expect(result.data[1]!.blockHash).toBe(blockHash2);
-      expect((result.data[0]!.legs[0] as FungibleLeg).asset.id).toBe(assetId1);
-      expect((result.data[1]!.legs[0] as FungibleLeg).asset.id).toBe(assetId2);
-      expect((result.data[0]!.legs[0] as FungibleLeg).amount).toEqual(amount1.div(Math.pow(10, 6)));
-      expect((result.data[1]!.legs[0] as FungibleLeg).amount).toEqual(amount2.div(Math.pow(10, 6)));
-      expect(((result.data[0]!.legs[0] as FungibleLeg).from as Portfolio).owner.did).toBe(
-        portfolioDid1
+      expect(historySpy).toHaveBeenLastCalledWith(
+        context,
+        { holder: { portfolioId: 'someDid/1' }, signer: 'someSigner' },
+        opts
       );
-      expect(((result.data[0]!.legs[0] as FungibleLeg).to as Portfolio).owner.did).toBe(
-        portfolioDid2
-      );
-      expect((result.data[0]!.legs[0]!.to as NumberedPortfolio).id).toEqual(portfolioId2);
-      expect(((result.data[1]!.legs[0] as FungibleLeg).from as Portfolio).owner.did).toBe(
-        portfolioDid2
-      );
-      expect((result.data[1]!.legs[0]!.from as NumberedPortfolio).id).toEqual(portfolioId2);
-      expect(((result.data[1]!.legs[0] as FungibleLeg).to as Portfolio).owner.did).toEqual(
-        portfolioDid1
-      );
-
-      dsMockUtils.createApolloMultipleQueriesMock([
-        {
-          query: settlementsQuery(
-            {
-              identityId: did,
-              assetId: middlewareAssetId,
-            },
-            new BigNumber(25),
-            new BigNumber(0)
-          ),
-          returnData: {
-            instructions: {
-              nodes: [],
-              totalCount: 0,
-            },
-          },
-        },
-        {
-          query: portfolioMovementsQuery(
-            {
-              identityId: did,
-              assetId: middlewareAssetId,
-            },
-            new BigNumber(25),
-            new BigNumber(0)
-          ),
-          returnData: {
-            assetTransactions: {
-              nodes: [
-                {
-                  createdEvent: {
-                    eventIdx: 0,
-                    block: {
-                      blockId: blockNumber1.toNumber(),
-                      hash: 'someHash',
-                    },
-                  },
-                  assetId: assetId2,
-                  amount: amount2,
-                  address: '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY',
-                  fromPortfolioId: `${portfolioDid1}/${portfolioNumber1}`,
-                  toPortfolioId: `${portfolioDid1}/${portfolioNumber2}`,
-                },
-              ],
-              totalCount: 1,
-            },
-          },
-        },
-      ]);
-
-      when(getAssetIdForMiddlewareSpy)
-        .calledWith('SOME_TICKER', context)
-        .mockResolvedValue('0x12341234123412341234123412341234');
-
-      portfolio = new NonAbstract({ did, id: new BigNumber(0) }, context);
-      result = await portfolio.getTransactionHistory({
-        ticker: 'SOME_TICKER',
-      });
-
-      expect(result.data[0]!.blockNumber).toEqual(blockNumber1);
-      expect(result.data[0]!.blockHash).toBe(blockHash1);
-      expect((result.data[0]!.legs[0] as FungibleLeg).asset.id).toBe(assetId2);
-      expect((result.data[0]!.legs[0] as FungibleLeg).amount).toEqual(amount2.div(Math.pow(10, 6)));
-      expect(((result.data[0]!.legs[0] as FungibleLeg).from as Portfolio).owner.did).toBe(
-        portfolioDid1
-      );
-      expect(((result.data[0]!.legs[0] as FungibleLeg).to as Portfolio).owner.did).toBe(
-        portfolioDid1
-      );
-      expect((result.data[0]!.legs[0]!.to as NumberedPortfolio).id).toEqual(portfolioId2);
     });
 
-    it('should return a list of transactions when portfolioId is not provided', async () => {
-      let portfolio = new NonAbstract({ did }, context);
-
-      const getAssetIdFromMiddlewareSpy = jest.spyOn(
-        utilsInternalModule,
-        'getAssetIdFromMiddleware'
-      );
-      when(getAssetIdFromMiddlewareSpy).calledWith(assetId1).mockReturnValue(assetId1);
-      when(getAssetIdFromMiddlewareSpy).calledWith(assetId2).mockReturnValue(assetId2);
-
-      const legs1 = [
-        {
-          legType: LegTypeEnum.Fungible,
-          assetId: assetId1,
-          ticker: ticker1,
-          amount: amount1,
-          direction: SettlementDirectionEnum.Incoming,
-          addresses: ['5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY'],
-          fromPortfolioId: `${portfolioDid1}/${portfolioNumber1}`,
-          fromId: portfolioDid1,
-          toPortfolioId: `${portfolioDid2}/${portfolioNumber2}`,
-          toId: portfolioDid2,
-        },
-      ];
-      const legs2 = [
-        {
-          legType: LegTypeEnum.Fungible,
-          assetId: assetId2,
-          ticker: ticker2,
-          amount: amount2,
-          direction: SettlementDirectionEnum.Outgoing,
-          addresses: ['5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY'],
-          toPortfolioId: `${portfolioDid1}/${portfolioNumber1}`,
-          toId: portfolioDid1,
-          fromPortfolioId: `${portfolioDid2}/${portfolioNumber2}`,
-          fromId: portfolioDid2,
-        },
-      ];
-
-      const settlementsResponse = {
-        nodes: [
-          {
-            createdEvent: {
-              eventIdx: 0,
-              block: {
-                blockId: blockNumber1.toNumber(),
-                hash: blockHash1,
-              },
-            },
-            id: '1',
-            status: InstructionStatusEnum.Executed,
-            legs: { nodes: legs1, totalCount: legs1.length },
-          },
-          {
-            createdEvent: {
-              eventIdx: 0,
-              block: {
-                blockId: blockNumber2.toNumber(),
-                hash: blockHash2,
-              },
-            },
-            id: '2',
-            status: InstructionStatusEnum.Executed,
-            legs: { nodes: legs2, totalCount: legs2.length },
-          },
-        ],
-        totalCount: 2,
-      };
-
-      const middlewareAssetId = '0x12341234123412341234123412341234';
-
-      dsMockUtils.createApolloMultipleQueriesMock([
-        {
-          query: settlementsQuery(
-            {
-              identityId: did,
-              portfolioId: undefined,
-              address: account,
-              assetId: middlewareAssetId,
-            },
-            new BigNumber(25),
-            new BigNumber(0)
-          ),
-          returnData: {
-            instructions: settlementsResponse,
-          },
-        },
-        {
-          query: portfolioMovementsQuery(
-            {
-              identityId: did,
-              portfolioId: undefined,
-              address: account,
-              assetId: middlewareAssetId,
-            },
-            new BigNumber(25),
-            new BigNumber(0)
-          ),
-          returnData: {
-            assetTransactions: {
-              nodes: [],
-              totalCount: 0,
-            },
-          },
-        },
-      ]);
-
-      const getAssetIdForMiddlewareSpy = jest.spyOn(utilsInternalModule, 'getAssetIdForMiddleware');
-      when(getAssetIdForMiddlewareSpy)
-        .calledWith(middlewareAssetId, context)
-        .mockResolvedValue(middlewareAssetId);
-
-      let result = await portfolio.getTransactionHistory({
-        account,
-        assetId: middlewareAssetId,
-      });
-
-      expect(result.data[0]!.blockNumber).toEqual(blockNumber1);
-      expect(result.data[1]!.blockNumber).toEqual(blockNumber2);
-      expect(result.data[0]!.blockHash).toBe(blockHash1);
-      expect(result.data[1]!.blockHash).toBe(blockHash2);
-      expect((result.data[0]!.legs[0] as FungibleLeg).asset.id).toBe(assetId1);
-      expect((result.data[1]!.legs[0] as FungibleLeg).asset.id).toBe(assetId2);
-      expect((result.data[0]!.legs[0] as FungibleLeg).amount).toEqual(amount1.div(Math.pow(10, 6)));
-      expect((result.data[1]!.legs[0] as FungibleLeg).amount).toEqual(amount2.div(Math.pow(10, 6)));
-      expect(((result.data[0]!.legs[0] as FungibleLeg).from as Portfolio).owner.did).toBe(
-        portfolioDid1
-      );
-      expect(((result.data[0]!.legs[0] as FungibleLeg).to as Portfolio).owner.did).toBe(
-        portfolioDid2
-      );
-      expect((result.data[0]!.legs[0]!.to as NumberedPortfolio).id).toEqual(portfolioId2);
-      expect(((result.data[1]!.legs[0] as FungibleLeg).from as Portfolio).owner.did).toBe(
-        portfolioDid2
-      );
-      expect((result.data[1]!.legs[0]!.from as NumberedPortfolio).id).toEqual(portfolioId2);
-      expect(((result.data[1]!.legs[0] as FungibleLeg).to as Portfolio).owner.did).toEqual(
-        portfolioDid1
-      );
-
-      dsMockUtils.createApolloMultipleQueriesMock([
-        {
-          query: settlementsQuery(
-            {
-              identityId: did,
-              assetId: middlewareAssetId,
-            },
-            new BigNumber(25),
-            new BigNumber(0)
-          ),
-          returnData: {
-            instructions: {
-              nodes: [],
-              totalCount: 0,
-            },
-          },
-        },
-        {
-          query: portfolioMovementsQuery(
-            {
-              identityId: did,
-              assetId: middlewareAssetId,
-            },
-            new BigNumber(25),
-            new BigNumber(0)
-          ),
-          returnData: {
-            assetTransactions: {
-              nodes: [
-                {
-                  createdEvent: {
-                    eventIdx: 0,
-                    block: {
-                      blockId: blockNumber1.toNumber(),
-                      hash: 'someHash',
-                    },
-                  },
-                  assetId: assetId2,
-                  amount: amount2,
-                  address: '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY',
-                  fromPortfolioId: `${portfolioDid1}/${portfolioNumber1}`,
-                  toPortfolioId: `${portfolioDid1}/${portfolioNumber2}`,
-                },
-              ],
-              totalCount: 1,
-            },
-          },
-        },
-      ]);
-
-      when(getAssetIdForMiddlewareSpy)
-        .calledWith('SOME_TICKER', context)
-        .mockResolvedValue('0x12341234123412341234123412341234');
-
-      portfolio = new NonAbstract({ did, id: new BigNumber(0) }, context);
-      result = await portfolio.getTransactionHistory({
-        ticker: 'SOME_TICKER',
-      });
-
-      expect(result.data[0]!.blockNumber).toEqual(blockNumber1);
-      expect(result.data[0]!.blockHash).toBe(blockHash1);
-      expect((result.data[0]!.legs[0] as FungibleLeg).asset.id).toBe(assetId2);
-      expect((result.data[0]!.legs[0] as FungibleLeg).amount).toEqual(amount2.div(Math.pow(10, 6)));
-      expect(((result.data[0]!.legs[0] as FungibleLeg).from as Portfolio).owner.did).toBe(
-        portfolioDid1
-      );
-      expect(((result.data[0]!.legs[0] as FungibleLeg).to as Portfolio).owner.did).toBe(
-        portfolioDid1
-      );
-      expect((result.data[0]!.legs[0]!.to as NumberedPortfolio).id).toEqual(portfolioId2);
-    });
-
-    it('should throw an error if the portfolio does not exist', () => {
-      const portfolio = new NonAbstract({ did, id }, context);
+    it('should throw an error if the portfolio does not exist', async () => {
+      const portfolio = new NonAbstract({ did, id: new BigNumber(1) }, context);
       exists = false;
 
-      dsMockUtils.createApolloMultipleQueriesMock([
-        {
-          query: settlementsQuery(
-            {
-              identityId: did,
-              portfolioId: id,
-            },
-            new BigNumber(25),
-            new BigNumber(0)
-          ),
-          returnData: {
-            instructions: {
-              nodes: [],
-              totalCount: 0,
-            },
-          },
-        },
-        {
-          query: portfolioMovementsQuery(
-            {
-              identityId: did,
-              portfolioId: id,
-            },
-            new BigNumber(25),
-            new BigNumber(0)
-          ),
-          returnData: {
-            assetTransactions: {
-              nodes: [],
-              totalCount: 0,
-            },
-          },
-        },
-      ]);
-
-      return expect(portfolio.getTransactionHistory()).rejects.toThrow(
+      await expect(portfolio.getTransactionHistory()).rejects.toThrow(
         "The Portfolio doesn't exist or was removed by its owner"
       );
     });

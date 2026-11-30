@@ -303,6 +303,11 @@ export interface HistoricNftTransaction extends BaseHistoricAssetTransaction {
 }
 
 /**
+ * A transaction of a holder, who holds both fungible Assets and NFTs: `asset` tells the two apart
+ */
+export type HistoricHolderTransaction = HistoricAssetTransaction | HistoricNftTransaction;
+
+/**
  * The data needed to uniquely identify a metadata specification
  */
 export type MetadataKeyId =
