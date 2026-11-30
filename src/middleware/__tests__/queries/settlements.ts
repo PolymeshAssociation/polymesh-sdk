@@ -4,7 +4,6 @@ import { when } from 'jest-when';
 
 import { Context } from '~/internal';
 import {
-  accountSettlementsQuery,
   buildHistoricalInstructionsQueryFilter,
   historicalInstructionsQuery,
   instructionAffirmationsQuery,
@@ -12,8 +11,6 @@ import {
   instructionsQuery,
   legsQuery,
   offChainAffirmationsQuery,
-  settlementsForAllPortfoliosQuery,
-  settlementsQuery,
   withAllLegs,
 } from '~/middleware/queries/settlements';
 import { InstructionEventEnum, InstructionStatusEnum, LegTypeEnum } from '~/middleware/types';
@@ -377,60 +374,6 @@ describe('instructionEventsQuery', () => {
   });
 });
 
-describe('settlementsQuery', () => {
-  it('should pass the variables to the grapqhl query', () => {
-    const variables = {
-      identityId: 'someDid',
-      portfolioId: new BigNumber(1),
-      assetId: '0x12341234123412341234123412341234',
-      address: 'someAddress',
-    };
-
-    const result = settlementsQuery(variables);
-
-    expect(result.query).toBeDefined();
-    expect(result.variables).toEqual({
-      addresses: ['someAddress'],
-      assetId: '0x12341234123412341234123412341234',
-      fromPortfolio: 'someDid/1',
-      toPortfolio: 'someDid/1',
-      size: DEFAULT_GQL_PAGE_SIZE,
-      start: 0,
-    });
-    expect(print(result.query)).toContain('addresses: {contains: $addresses}');
-    expect(print(result.query)).toContain('fromPortfolioId: {equalTo: $fromPortfolio}');
-    expect(print(result.query)).toContain('legs: {some: {or:');
-    expect(print(result.query)).toContain('instructions(');
-
-    expect(settlementsQuery(variables, new BigNumber(10), new BigNumber(20)).variables).toEqual(
-      expect.objectContaining({ size: 10, start: 20 })
-    );
-  });
-});
-
-describe('settlementsForAllPortfoliosQuery', () => {
-  it('should pass the variables to the grapqhl query', () => {
-    const variables = {
-      identityId: 'someDid',
-      assetId: '0x12341234123412341234123412341234',
-      address: 'someAddress',
-    };
-
-    const result = settlementsForAllPortfoliosQuery(variables);
-
-    expect(result.query).toBeDefined();
-    expect(result.variables).toEqual({
-      addresses: ['someAddress'],
-      assetId: '0x12341234123412341234123412341234',
-      from: 'someDid',
-      to: 'someDid',
-      size: DEFAULT_GQL_PAGE_SIZE,
-      start: 0,
-    });
-    expect(print(result.query)).toContain('fromId: {equalTo: $from}');
-  });
-});
-
 describe('withAllLegs', () => {
   let context: Context;
 
@@ -484,25 +427,5 @@ describe('withAllLegs', () => {
 
     expect(result[0]).toBe(whole);
     expect(result[1]).toEqual({ ...cut, legs: { nodes: legsUpTo(120), totalCount: 120 } });
-  });
-});
-
-describe('accountSettlementsQuery', () => {
-  it('should match an Account holder on either side of a leg', () => {
-    const result = accountSettlementsQuery(
-      { accountId: 'someAddress', assetId: '0x1234' },
-      new BigNumber(10),
-      new BigNumber(0)
-    );
-
-    expect(result.variables).toEqual({
-      fromAccount: 'someAddress',
-      toAccount: 'someAddress',
-      assetId: '0x1234',
-      size: 10,
-      start: 0,
-    });
-    expect(print(result.query)).toContain('fromAccountId: {equalTo: $fromAccount}');
-    expect(print(result.query)).toContain('toAccountId: {equalTo: $toAccount}');
   });
 });

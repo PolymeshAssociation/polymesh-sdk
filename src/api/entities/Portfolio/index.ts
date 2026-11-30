@@ -5,12 +5,11 @@ import {
 } from '@polkadot/types/lookup';
 import BigNumber from 'bignumber.js';
 
-import { getSettlementHistory } from '~/api/entities/common/settlementHistory';
 import {
-  HistoricSettlement,
-  PortfolioBalance,
-  PortfolioCollection,
-} from '~/api/entities/Portfolio/types';
+  getHolderTransactionHistory,
+  HolderTransactionHistoryOptions,
+} from '~/api/entities/common/holderTransactionHistory';
+import { PortfolioBalance, PortfolioCollection } from '~/api/entities/Portfolio/types';
 import {
   BaseAsset,
   Context,
@@ -24,12 +23,10 @@ import {
   quitCustody,
   togglePortfolioPreApproval,
 } from '~/internal';
-import { portfolioMovementsQuery } from '~/middleware/queries/portfolios';
-import { settlementsQuery } from '~/middleware/queries/settlements';
 import {
   Asset,
   ErrorCode,
-  MiddlewarePaginationOptions,
+  HistoricHolderTransaction,
   MoveFundsParams,
   NoArgsProcedureMethod,
   PaginationOptions,
@@ -44,6 +41,7 @@ import {
   boolToBoolean,
   identityIdToString,
   portfolioIdToMeshPortfolioId,
+  portfolioToMiddlewarePortfolioId,
   stringToAssetId,
   u64ToBigNumber,
 } from '~/utils/conversion';
@@ -56,7 +54,6 @@ import {
   assembleHolderBalance,
   balanceEntriesByAssetId,
   createProcedureMethod,
-  getAssetIdForMiddleware,
   getIdentity,
   requestPaginated,
   toHumanReadable,
@@ -595,62 +592,48 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
   }
 
   /**
-   * Retrieve, oldest first, the settlements and transfers that sent assets from or to this
-   *   portfolio: the instructions with a leg that moves its assets, and the transfers no instruction
-   *   made. Those are movements between holders of the owner, and transfers between Identities such
-   *   as a controller transfer or a distribution payout. Each leg's direction is seen from this
-   *   portfolio, so a movement to another of the owner's portfolios or Accounts is `Outgoing`
+   * Retrieve the transfers of assets from or to this portfolio, newest first by default. Every
+   *   transfer is one row: the legs of settlements (which carry their `instructionId`), the
+   *   transfers no instruction made, such as a movement to another of the owner's portfolios, and
+   *   the issuances and redemptions of Assets. A row is dated by its own event and holds a fungible
+   *   Asset or an NFT collection, which `asset` tells apart
    *
-   * @param filters.account - only the settlements and transfers this Account signed, such as by
-   *   creating, affirming or executing an instruction. It does not select the Account as a holder
+   * @param filters.account - only the transfers whose event was emitted by an extrinsic this
+   *   Account signed. A transfer no extrinsic made, such as one the scheduler executed, never
+   *   matches. It does not select the Account as a holder
    * @param filters.ticker - ticker involved in the transaction
    * @param filters.assetId - Asset ID to filter by (overrides ticker if both provided)
    * @param filters.size - page size
    * @param filters.start - page offset
+   * @param filters.orderBy - how to order the rows, `AssetTransactionsOrderBy.IdDesc` (newest
+   *   first) by default. `id` is the block and the index of the event in it, so it is chain order
    *
    * @note uses the middlewareV2
-   * @note supports pagination. A later page takes more middleware requests than an earlier one
+   * @note supports pagination
+   * @note to read settlements with their outcome, including failed, rejected and unexecuted
+   *   Instructions, the other legs of an Instruction and its off-chain legs, use
+   *   `settlements.getHistoricalInstructions` with this portfolio as its `senderHolder` or
+   *   `receiverHolder` filter
    */
   public async getTransactionHistory(
-    filters: MiddlewarePaginationOptions & {
-      account?: string;
-      ticker?: string;
-      assetId?: string;
-    } = {}
-  ): Promise<ResultSet<HistoricSettlement>> {
+    filters: HolderTransactionHistoryOptions & { account?: string } = {}
+  ): Promise<ResultSet<HistoricHolderTransaction>> {
     const {
       context,
       owner: { did: identityId },
       _id: portfolioId,
     } = this;
 
-    const { account, ticker, assetId, size, start } = filters;
-
-    let middlewareAssetId;
-    const assetIdValue = assetId || ticker;
-
-    if (assetIdValue) {
-      middlewareAssetId = await getAssetIdForMiddleware(assetIdValue, context);
-    }
-
-    const queryFilters = {
-      identityId,
-      portfolioId,
-      address: account,
-      assetId: middlewareAssetId,
-    };
+    const { account, ...opts } = filters;
 
     const [history, exists] = await Promise.all([
-      getSettlementHistory(
+      getHolderTransactionHistory(
         context,
         {
-          instructions: (pageSize, pageStart) =>
-            settlementsQuery(queryFilters, pageSize, pageStart),
-          transfers: (pageSize, pageStart) =>
-            portfolioMovementsQuery(queryFilters, pageSize, pageStart),
+          holder: { portfolioId: portfolioToMiddlewarePortfolioId(identityId, portfolioId) },
+          signer: account,
         },
-        { identityId, portfolio: new BigNumber(portfolioId || 0).toNumber() },
-        { size, start }
+        opts
       ),
       this.exists(),
     ]);

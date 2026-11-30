@@ -1,8 +1,7 @@
 import BigNumber from 'bignumber.js';
 
-import { Account, FungibleAsset, Instruction, Nft } from '~/internal';
-import { SettlementDirectionEnum as SettlementDirection } from '~/middleware/typesV1';
-import { Balance, Leg, NftCollection, SettlementResultEnum } from '~/types';
+import { FungibleAsset, Nft } from '~/internal';
+import { Balance, NftCollection } from '~/types';
 
 /**
  * A holder's balance of a fungible Asset
@@ -40,29 +39,4 @@ export interface PortfolioCollection {
    * Total number of NFTs held for a collection
    */
   total: BigNumber;
-}
-
-export type SettlementLeg = Leg & {
-  direction: SettlementDirection;
-};
-
-export interface HistoricSettlement {
-  blockNumber: BigNumber;
-  blockHash: string;
-  status: SettlementResultEnum;
-  /**
-   * Array of Accounts that participated by affirming the settlement
-   */
-  accounts: Account[];
-  legs: SettlementLeg[];
-  /**
-   * The Instruction that made this settlement. Absent (`undefined`) for a movement between holders
-   *   of one Identity, which no Instruction made
-   */
-  instruction?: Instruction;
-  /**
-   * The memo of the Instruction, or of a transfer no Instruction made, such as a portfolio movement
-   *   or a `settlement.transferFunds` call. Absent when it had none
-   */
-  memo?: string;
 }

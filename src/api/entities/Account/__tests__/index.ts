@@ -9,12 +9,15 @@ import {
   EvmAddressType,
   HistoricPolyxTransaction,
 } from '~/api/entities/Account/types';
-import * as settlementHistoryModule from '~/api/entities/common/settlementHistory';
+import * as holderHistoryModule from '~/api/entities/common/holderTransactionHistory';
 import { Account, Context, Entity, PolymeshError } from '~/internal';
 import { extrinsicsByArgs } from '~/middleware/queries/extrinsics';
-import { accountTransfersQuery } from '~/middleware/queries/portfolios';
-import { accountSettlementsQuery } from '~/middleware/queries/settlements';
-import { CallIdEnum, ExtrinsicsOrderBy, ModuleIdEnum } from '~/middleware/types';
+import {
+  AssetTransactionsOrderBy,
+  CallIdEnum,
+  ExtrinsicsOrderBy,
+  ModuleIdEnum,
+} from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import {
   createMockAccountId,
@@ -27,7 +30,7 @@ import { Mocked } from '~/testUtils/types';
 import {
   AccountBalance,
   ErrorCode,
-  HistoricSettlement,
+  HistoricHolderTransaction,
   ModuleName,
   MultiSigTx,
   NftOwnerStatus,
@@ -938,75 +941,36 @@ describe('Account class', () => {
   });
 
   describe('method: getAssetTransactions', () => {
-    it("should read the Account holder's settlements and transfers, seen from the Account", async () => {
-      const fakeResult = 'someHistory' as unknown as ResultSet<HistoricSettlement>;
-      const getSettlementHistorySpy = jest
-        .spyOn(settlementHistoryModule, 'getSettlementHistory')
+    it('should read the transactions with the Account on either side, newest first', async () => {
+      const fakeResult = 'someHistory' as unknown as ResultSet<HistoricHolderTransaction>;
+      const historySpy = jest
+        .spyOn(holderHistoryModule, 'getHolderTransactionHistory')
         .mockResolvedValue(fakeResult);
-      const getAssetIdForMiddlewareSpy = jest
-        .spyOn(utilsInternalModule, 'getAssetIdForMiddleware')
-        .mockResolvedValue('0x1234');
 
       account = new Account({ address }, context);
 
-      let result = await account.getAssetTransactions({
+      let result = await account.getAssetTransactions();
+
+      expect(result).toBe(fakeResult);
+      expect(historySpy).toHaveBeenLastCalledWith(context, { holder: { accountId: address } }, {});
+
+      const opts = {
         ticker: 'TICKER',
+        assetId: '',
         size: new BigNumber(10),
         start: new BigNumber(20),
-      });
+        orderBy: AssetTransactionsOrderBy.IdAsc,
+      };
+      result = await account.getAssetTransactions(opts);
 
       expect(result).toBe(fakeResult);
-      expect(getAssetIdForMiddlewareSpy).toHaveBeenCalledWith('TICKER', context);
-
-      const [, queries, perspective, opts] = getSettlementHistorySpy.mock.calls[0]!;
-      expect(perspective).toEqual({ account: address });
-      expect(opts).toEqual({ size: new BigNumber(10), start: new BigNumber(20) });
-      expect(queries.instructions(new BigNumber(100), new BigNumber(0))).toEqual(
-        accountSettlementsQuery(
-          { accountId: address, assetId: '0x1234' },
-          new BigNumber(100),
-          new BigNumber(0)
-        )
-      );
-      expect(queries.transfers(new BigNumber(100), new BigNumber(0))).toEqual(
-        accountTransfersQuery(
-          { accountId: address, assetId: '0x1234' },
-          new BigNumber(100),
-          new BigNumber(0)
-        )
+      expect(historySpy).toHaveBeenLastCalledWith(
+        context,
+        { holder: { accountId: address } },
+        opts
       );
 
-      // an Asset ID wins over a ticker
-      await account.getAssetTransactions({ assetId: '0x5678', ticker: 'TICKER' });
-
-      expect(getAssetIdForMiddlewareSpy).toHaveBeenLastCalledWith('0x5678', context);
-
-      // an empty Asset ID does not win: the ticker's Asset filters the history
-      await account.getAssetTransactions({ assetId: '', ticker: 'TICKER' });
-
-      expect(getAssetIdForMiddlewareSpy).toHaveBeenLastCalledWith('TICKER', context);
-      expect(
-        getSettlementHistorySpy.mock.calls[2]![1].instructions(new BigNumber(100), new BigNumber(0))
-      ).toEqual(
-        accountSettlementsQuery(
-          { accountId: address, assetId: '0x1234' },
-          new BigNumber(100),
-          new BigNumber(0)
-        )
-      );
-
-      result = await account.getAssetTransactions();
-
-      expect(result).toBe(fakeResult);
-      expect(getAssetIdForMiddlewareSpy).toHaveBeenCalledTimes(3);
-      expect(
-        getSettlementHistorySpy.mock.calls[3]![1].instructions(new BigNumber(100), new BigNumber(0))
-      ).toEqual(
-        accountSettlementsQuery({ accountId: address }, new BigNumber(100), new BigNumber(0))
-      );
-
-      getSettlementHistorySpy.mockRestore();
-      getAssetIdForMiddlewareSpy.mockRestore();
+      historySpy.mockRestore();
     });
   });
 

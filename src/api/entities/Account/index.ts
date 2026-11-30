@@ -21,7 +21,10 @@ import {
   EvmAddressType,
   HistoricPolyxTransaction,
 } from '~/api/entities/Account/types';
-import { getSettlementHistory } from '~/api/entities/common/settlementHistory';
+import {
+  getHolderTransactionHistory,
+  HolderTransactionHistoryOptions,
+} from '~/api/entities/common/holderTransactionHistory';
 import { Subsidies } from '~/api/entities/Subsidies';
 import {
   Authorizations,
@@ -37,8 +40,6 @@ import {
   Staking,
 } from '~/internal';
 import { extrinsicsByArgs } from '~/middleware/queries/extrinsics';
-import { accountTransfersQuery } from '~/middleware/queries/portfolios';
-import { accountSettlementsQuery } from '~/middleware/queries/settlements';
 import { ExtrinsicsOrderBy, PolyxEntriesOrderBy, Query } from '~/middleware/types';
 import {
   AccountBalance,
@@ -48,7 +49,7 @@ import {
   CheckPermissionsResult,
   ErrorCode,
   ExtrinsicData,
-  HistoricSettlement,
+  HistoricHolderTransaction,
   MiddlewarePaginationOptions,
   MultiSigTx,
   NftOperatorApproval,
@@ -99,7 +100,6 @@ import {
   assertAddressValid,
   balanceEntriesByAssetId,
   calculateNextKey,
-  getAssetIdForMiddleware,
   getIdentityFromKeyRecord,
   getSecondaryAccountPermissions,
   requestMulti,
@@ -693,48 +693,34 @@ export class Account extends Entity<UniqueIdentifiers, string> {
   }
 
   /**
-   * Retrieve, oldest first, the settlements and transfers that sent assets from or to this Account
-   *   as a holder: the instructions with a leg that moves its assets, and the transfers no
-   *   instruction made, such as a `settlement.transferFunds` between holders of its Identity. Each
-   *   leg's direction is seen from this Account
+   * Retrieve the transfers of assets from or to this Account as a holder, newest first by default.
+   *   Every transfer is one row: the legs of settlements (which carry their `instructionId`), the
+   *   transfers no instruction made, such as a `settlement.transferFunds` between holders of its
+   *   Identity, and the issuances and redemptions of Assets. A row is dated by its own event and
+   *   holds a fungible Asset or an NFT collection, which `asset` tells apart
    *
    * @param filters.ticker - ticker involved in the transaction
    * @param filters.assetId - Asset ID to filter by (overrides ticker if both provided)
    * @param filters.size - page size
    * @param filters.start - page offset
+   * @param filters.orderBy - how to order the rows, `AssetTransactionsOrderBy.IdDesc` (newest
+   *   first) by default. `id` is the block and the index of the event in it, so it is chain order
    *
    * @note uses the middlewareV2
-   * @note supports pagination. A later page takes more middleware requests than an earlier one
+   * @note supports pagination
    * @note this is the Account as a holder of assets. `getTransactionHistory` lists the extrinsics
    *   it signed
+   * @note to read settlements with their outcome, including failed, rejected and unexecuted
+   *   Instructions, the other legs of an Instruction and its off-chain legs, use
+   *   `settlements.getHistoricalInstructions` with this Account as its `senderHolder` or
+   *   `receiverHolder` filter
    */
-  public async getAssetTransactions(
-    filters: MiddlewarePaginationOptions & {
-      ticker?: string;
-      assetId?: string;
-    } = {}
-  ): Promise<ResultSet<HistoricSettlement>> {
+  public getAssetTransactions(
+    filters: HolderTransactionHistoryOptions = {}
+  ): Promise<ResultSet<HistoricHolderTransaction>> {
     const { context, address } = this;
-    const { ticker, assetId, size, start } = filters;
 
-    const assetIdValue = assetId || ticker;
-    const middlewareAssetId = assetIdValue
-      ? await getAssetIdForMiddleware(assetIdValue, context)
-      : undefined;
-
-    const queryFilters = { accountId: address, assetId: middlewareAssetId };
-
-    return getSettlementHistory(
-      context,
-      {
-        instructions: (pageSize, pageStart) =>
-          accountSettlementsQuery(queryFilters, pageSize, pageStart),
-        transfers: (pageSize, pageStart) =>
-          accountTransfersQuery(queryFilters, pageSize, pageStart),
-      },
-      { account: address },
-      { size, start }
-    );
+    return getHolderTransactionHistory(context, { holder: { accountId: address } }, filters);
   }
 
   /**

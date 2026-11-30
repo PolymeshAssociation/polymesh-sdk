@@ -99,7 +99,10 @@ import {
   Account,
   Context,
   DefaultPortfolio,
+  FungibleAsset,
   Identity,
+  Nft,
+  NftCollection,
   NumberedPortfolio,
   PolymeshError,
   Portfolio,
@@ -120,11 +123,7 @@ import {
   ModuleIdEnum,
   Portfolio as MiddlewarePortfolio,
 } from '~/middleware/types';
-import {
-  ClaimScopeTypeEnum,
-  MultiSigProposalStatusEnum,
-  SettlementDirectionEnum,
-} from '~/middleware/typesV1';
+import { ClaimScopeTypeEnum, MultiSigProposalStatusEnum } from '~/middleware/typesV1';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
 import {
   createMockAssetHolder,
@@ -340,13 +339,13 @@ import {
   metadataValueToMeshMetadataValue,
   middlewareAgentGroupDataToPermissionGroup,
   middlewareAssetHolderToAssetHolder,
+  middlewareAssetTransactionToHistoricHolderTransaction,
   middlewareAssetTransactionToHistoricTransaction,
   middlewareAuthorizationDataToAuthorization,
   middlewareClaimToClaimData,
   middlewareDateToDate,
   middlewareEventToEventIdentifier,
   middlewareInstructionToHistoricInstruction,
-  middlewareInstructionToHistoricSettlement,
   middlewareLegToLeg,
   middlewarePermissionsDataToPermissions,
   middlewarePortfolioDataToPortfolio,
@@ -354,7 +353,6 @@ import {
   middlewareProposalStateToProposalStatus,
   middlewareScopeToScope,
   middlewareSideToAssetHolder,
-  middlewareTransferToHistoricSettlement,
   moduleAddressToString,
   momentToDate,
   nameToAssetName,
@@ -5257,323 +5255,84 @@ describe('middlewareAssetTransactionToHistoricTransaction', () => {
   });
 });
 
-describe('middlewareTransferToHistoricSettlement', () => {
-  it('should list an NFT movement between portfolios as an NFT leg', () => {
-    const context = dsMockUtils.getContextInstance();
-    const assetId = '0x12341234123412341234123412341234';
-
-    const [settlement] = (
-      [
-        {
-          createdEvent: { eventIdx: 1, block: { blockId: 10, hash: 'someHash' } },
-          assetId,
-          nftIds: ['1', '3'],
-          fromIdentityId: 'someDid',
-          fromPortfolioId: 'someDid/0',
-          toIdentityId: 'someDid',
-          toPortfolioId: 'someDid/1',
-          address: null,
-        },
-      ] as unknown as AssetTransaction[]
-    ).map(transfer =>
-      middlewareTransferToHistoricSettlement(transfer, { identityId: 'someDid' }, context)
-    );
-
-    expect(settlement!.blockNumber).toEqual(new BigNumber(10));
-    expect(settlement!.instruction).toBeUndefined();
-    expect(settlement!.accounts).toEqual([]);
-    expect(settlement!.legs).toEqual([
-      expect.objectContaining({
-        nfts: [
-          expect.objectContaining({ id: new BigNumber(1) }),
-          expect.objectContaining({ id: new BigNumber(3) }),
-        ],
-        direction: SettlementDirectionEnum.None,
-      }),
-    ]);
+describe('middlewareAssetTransactionToHistoricHolderTransaction', () => {
+  beforeAll(() => {
+    dsMockUtils.initMocks();
   });
 
-  it('should list a movement to or from an Account of the Identity, with the Account as its holder', () => {
-    const context = dsMockUtils.getContextInstance();
-    const assetId = '0x12341234123412341234123412341234';
-
-    const result = (
-      [
-        {
-          // `settlement.transfer_funds` between two Accounts of one Identity
-          createdEvent: { eventIdx: 1, block: { blockId: 10, hash: 'someHash' } },
-          assetId,
-          amount: '1000000',
-          fromIdentityId: 'someDid',
-          fromAccountId: 'fromAddress',
-          toIdentityId: 'someDid',
-          toAccountId: 'toAddress',
-          address: 'fromAddress',
-          memo: 'rebalance',
-        },
-        {
-          // from a portfolio to an Account of the same Identity
-          createdEvent: { eventIdx: 1, block: { blockId: 11, hash: 'otherHash' } },
-          assetId,
-          amount: '2000000',
-          fromIdentityId: 'someDid',
-          fromPortfolioId: 'someDid/2',
-          toIdentityId: 'someDid',
-          toAccountId: 'toAddress',
-          address: 'signerAddress',
-        },
-      ] as unknown as AssetTransaction[]
-    ).map(transfer =>
-      middlewareTransferToHistoricSettlement(transfer, { identityId: 'someDid' }, context)
-    );
-
-    expect(result).toHaveLength(2);
-
-    const [betweenAccounts, fromPortfolio] = result.map(({ legs }) => legs[0] as FungibleLeg);
-
-    expect(betweenAccounts!.amount).toEqual(new BigNumber(1));
-    expect((betweenAccounts!.from as Account).address).toBe('fromAddress');
-    expect((betweenAccounts!.to as Account).address).toBe('toAddress');
-    expect((fromPortfolio!.from as NumberedPortfolio).id).toEqual(new BigNumber(2));
-    expect((fromPortfolio!.from as NumberedPortfolio).owner.did).toBe('someDid');
-    expect((fromPortfolio!.to as Account).address).toBe('toAddress');
-    expect(result[1]!.accounts).toEqual([expect.objectContaining({ address: 'signerAddress' })]);
-    expect(result[0]!.memo).toBe('rebalance');
-    expect(result[1]!.memo).toBeUndefined();
+  afterAll(() => {
+    dsMockUtils.cleanup();
   });
 
-  it('should list a transfer between Identities with its direction', () => {
+  const assetId = '0x12341234123412341234123412341234';
+  const createdEvent = {
+    eventIdx: 2,
+    extrinsicIdx: 1,
+    block: { blockId: 10, hash: 'someHash', datetime: '2024-01-01T00:00:00' },
+  };
+  const transaction = {
+    id: '0000000010/00002',
+    amount: '1500000',
+    fromPortfolioId: 'someDid/0',
+    fromIdentityId: 'someDid',
+    toPortfolioId: 'otherDid/0',
+    toIdentityId: 'otherDid',
+    eventId: EventIdEnum.Transfer,
+    instructionId: '0000000007',
+    createdEvent,
+  };
+
+  it('should read a fungible transaction with its amount shifted', () => {
     const context = dsMockUtils.getContextInstance();
 
-    // a controller transfer, which no instruction makes
-    const transfer = {
-      createdEvent: { eventIdx: 1, block: { blockId: 10, hash: 'someHash' } },
-      assetId: '0x12341234123412341234123412341234',
-      amount: '1000000',
-      fromIdentityId: 'holderDid',
-      fromPortfolioId: 'holderDid/0',
-      toIdentityId: 'agentDid',
-      toPortfolioId: 'agentDid/0',
-      address: 'agentAddress',
-    } as unknown as AssetTransaction;
-
-    const direction = (perspective: { identityId: string; portfolio?: number }): unknown =>
-      middlewareTransferToHistoricSettlement(transfer, perspective, context).legs[0]!.direction;
-
-    expect(direction({ identityId: 'holderDid' })).toBe(SettlementDirectionEnum.Outgoing);
-    expect(direction({ identityId: 'agentDid', portfolio: 0 })).toBe(
-      SettlementDirectionEnum.Incoming
-    );
-  });
-});
-
-describe('middlewareInstructionToHistoricSettlement', () => {
-  it('should list every leg of the instruction, with its status and signers', () => {
-    const context = dsMockUtils.getContextInstance();
-    const assetId = '0x12341234123412341234123412341234';
-    const legs = ['1000000', '2000000'].map(amount => ({
-      legType: LegTypeEnum.Fungible,
-      assetId,
-      amount,
-      fromId: 'someDid',
-      fromPortfolioId: 'someDid/0',
-      toId: 'otherDid',
-      toPortfolioId: 'otherDid/0',
-      addresses: ['someAddress'],
-    }));
-
-    const result = middlewareInstructionToHistoricSettlement(
+    const result = middlewareAssetTransactionToHistoricHolderTransaction(
       {
-        id: '0000000001',
-        status: InstructionStatusEnum.Executed,
-        memo: 'Investor Distribution',
-        createdEvent: { eventIdx: 1, block: { blockId: 10, hash: 'someHash' } },
-        legs: { nodes: legs, totalCount: 2 },
-      } as unknown as Instruction,
-      { identityId: 'someDid' },
+        ...transaction,
+        asset: { id: assetId, isNftCollection: false },
+      } as unknown as AssetTransaction,
       context
     );
 
+    expect(result.asset).toBeInstanceOf(FungibleAsset);
+    expect((result as { amount: BigNumber }).amount).toEqual(new BigNumber(1.5));
+    expect(result.instructionId).toEqual(new BigNumber(7));
     expect(result.blockNumber).toEqual(new BigNumber(10));
-    expect(result.blockHash).toBe('someHash');
-    expect(result.status).toBe(InstructionStatusEnum.Executed);
-    expect(result.memo).toBe('Investor Distribution');
-    expect(result.instruction!.id).toEqual(new BigNumber(1));
-    expect(result.accounts).toEqual([expect.objectContaining({ address: 'someAddress' })]);
-    expect(result.legs.map(leg => [(leg as FungibleLeg).amount, leg.direction])).toEqual([
-      [new BigNumber(1), SettlementDirectionEnum.Outgoing],
-      [new BigNumber(2), SettlementDirectionEnum.Outgoing],
-    ]);
   });
-});
 
-describe('settlement history directions', () => {
-  const context = (): ReturnType<typeof dsMockUtils.getContextInstance> =>
-    dsMockUtils.getContextInstance();
-  const assetId = '0x12341234123412341234123412341234';
+  it('should read an NFT transaction with its NFTs', () => {
+    const context = dsMockUtils.getContextInstance();
 
-  const settlement = (legs: Record<string, unknown>[]): Instruction =>
-    ({
-      id: '0000000001',
-      status: InstructionStatusEnum.Executed,
-      createdEvent: { eventIdx: 1, block: { blockId: 10, hash: 'someHash' } },
-      legs: {
-        nodes: legs.map(leg => ({
-          legType: LegTypeEnum.Fungible,
-          assetId,
-          amount: '1000000',
-          addresses: [],
-          ...leg,
-        })),
-        totalCount: legs.length,
-      },
-    } as unknown as Instruction);
-
-  const directions = (
-    legs: Record<string, unknown>[],
-    filter: { identityId: string; portfolio?: number }
-  ): SettlementDirectionEnum[] =>
-    middlewareInstructionToHistoricSettlement(settlement(legs), filter, context()).legs.map(
-      ({ direction }) => direction
+    const result = middlewareAssetTransactionToHistoricHolderTransaction(
+      {
+        ...transaction,
+        asset: { id: assetId, isNftCollection: true },
+        nftIds: ['1', '2'],
+      } as unknown as AssetTransaction,
+      context
     );
 
-  const leg = (from: string, to: string): Record<string, unknown> => ({
-    fromId: from.split('/')[0],
-    fromPortfolioId: from,
-    toId: to.split('/')[0],
-    toPortfolioId: to,
+    expect(result.asset).toBeInstanceOf(NftCollection);
+
+    const { nfts } = result as { nfts: Nft[] };
+
+    expect(nfts).toHaveLength(2);
+    expect(nfts[0]).toBeInstanceOf(Nft);
+    expect(nfts.map(({ id }) => id)).toEqual([new BigNumber(1), new BigNumber(2)]);
   });
 
-  it('should report a leg sent by the portfolio as outgoing, and one it receives as incoming', () => {
-    expect(
-      directions([leg('me/0', 'other/0'), leg('other/0', 'me/0')], {
-        identityId: 'me',
-        portfolio: 0,
-      })
-    ).toEqual([SettlementDirectionEnum.Outgoing, SettlementDirectionEnum.Incoming]);
-  });
+  it('should throw if an NFT transaction has no NFT IDs', () => {
+    const context = dsMockUtils.getContextInstance();
 
-  it('should not give a direction to a leg of another portfolio of the same Identity', () => {
-    expect(
-      directions([leg('me/2', 'other/0'), leg('other/0', 'me/2')], {
-        identityId: 'me',
-        portfolio: 0,
-      })
-    ).toEqual([SettlementDirectionEnum.None, SettlementDirectionEnum.None]);
-  });
-
-  it("should count any of the Identity's portfolios when no portfolio is given", () => {
-    expect(
-      directions([leg('me/2', 'other/0'), leg('other/0', 'me/0')], { identityId: 'me' })
-    ).toEqual([SettlementDirectionEnum.Outgoing, SettlementDirectionEnum.Incoming]);
-  });
-
-  it("should give no direction to another party's leg of the same instruction", () => {
-    expect(directions([leg('other/0', 'third/0')], { identityId: 'me' })).toEqual([
-      SettlementDirectionEnum.None,
-    ]);
-  });
-
-  it("should give no direction to a leg between the Identity's own portfolios", () => {
-    // the chain has rejected such a leg since v6.2, but older instructions have them
-    expect(directions([leg('me/0', 'me/1')], { identityId: 'me' })).toEqual([
-      SettlementDirectionEnum.None,
-    ]);
-  });
-
-  it("should give a portfolio's direction to a leg between it and the Identity's other portfolio", () => {
-    expect(directions([leg('me/0', 'me/1')], { identityId: 'me', portfolio: 0 })).toEqual([
-      SettlementDirectionEnum.Outgoing,
-    ]);
-    expect(directions([leg('me/0', 'me/1')], { identityId: 'me', portfolio: 1 })).toEqual([
-      SettlementDirectionEnum.Incoming,
-    ]);
-  });
-
-  it('should give a direction to an Account leg only in the history of its Identity', () => {
-    const accountLeg = {
-      fromId: 'me',
-      fromAccountId: 'myAddress',
-      toId: 'other',
-      toPortfolioId: 'other/0',
-    };
-
-    expect(directions([accountLeg], { identityId: 'me' })).toEqual([
-      SettlementDirectionEnum.Outgoing,
-    ]);
-    expect(directions([accountLeg], { identityId: 'me', portfolio: 0 })).toEqual([
-      SettlementDirectionEnum.None,
-    ]);
-  });
-
-  it("should report an Account's legs from its side in the Account's history", () => {
-    const accountLegs = [
-      { fromId: 'me', fromAccountId: 'myAddress', toId: 'other', toPortfolioId: 'other/0' },
-      { fromId: 'other', fromPortfolioId: 'other/0', toId: 'me', toAccountId: 'myAddress' },
-      { fromId: 'me', fromPortfolioId: 'me/0', toId: 'other', toPortfolioId: 'other/0' },
-    ];
-
-    expect(directions(accountLegs, { account: 'myAddress' } as never)).toEqual([
-      SettlementDirectionEnum.Outgoing,
-      SettlementDirectionEnum.Incoming,
-      SettlementDirectionEnum.None,
-    ]);
-  });
-
-  describe('of a movement', () => {
-    const movementDirections = (
-      sides: Record<string, unknown>,
-      filter: { identityId: string; portfolio?: number }
-    ): SettlementDirectionEnum[] =>
-      middlewareTransferToHistoricSettlement(
+    expect(() =>
+      middlewareAssetTransactionToHistoricHolderTransaction(
         {
-          createdEvent: { eventIdx: 1, block: { blockId: 10, hash: 'someHash' } },
-          assetId,
-          amount: '1000000',
-          fromIdentityId: 'me',
-          toIdentityId: 'me',
-          address: null,
-          ...sides,
+          ...transaction,
+          asset: { id: assetId, isNftCollection: true },
+          nftIds: null,
         } as unknown as AssetTransaction,
-        filter,
-        context()
-      ).legs.map(({ direction }) => direction);
-
-    const betweenPortfolios = { fromPortfolioId: 'me/0', toPortfolioId: 'me/1' };
-    const portfolioToAccount = { fromPortfolioId: 'me/1', toAccountId: 'myAddress' };
-    const accountToPortfolio = { fromAccountId: 'myAddress', toPortfolioId: 'me/0' };
-
-    it('should report it from the portfolio whose history it is', () => {
-      expect(movementDirections(betweenPortfolios, { identityId: 'me', portfolio: 0 })).toEqual([
-        SettlementDirectionEnum.Outgoing,
-      ]);
-      expect(movementDirections(betweenPortfolios, { identityId: 'me', portfolio: 1 })).toEqual([
-        SettlementDirectionEnum.Incoming,
-      ]);
-      expect(movementDirections(portfolioToAccount, { identityId: 'me', portfolio: 1 })).toEqual([
-        SettlementDirectionEnum.Outgoing,
-      ]);
-      expect(movementDirections(accountToPortfolio, { identityId: 'me', portfolio: 0 })).toEqual([
-        SettlementDirectionEnum.Incoming,
-      ]);
-    });
-
-    it("should report it from the Account's side in the Account's history", () => {
-      expect(movementDirections(portfolioToAccount, { account: 'myAddress' } as never)).toEqual([
-        SettlementDirectionEnum.Incoming,
-      ]);
-      expect(movementDirections(accountToPortfolio, { account: 'myAddress' } as never)).toEqual([
-        SettlementDirectionEnum.Outgoing,
-      ]);
-    });
-
-    it("should give it no direction in the Identity's history", () => {
-      [betweenPortfolios, portfolioToAccount, accountToPortfolio].forEach(sides =>
-        expect(movementDirections(sides, { identityId: 'me' })).toEqual([
-          SettlementDirectionEnum.None,
-        ])
-      );
-    });
+        context
+      )
+    ).toThrow('The middleware returned a transaction of an NFT collection with no NFT IDs');
   });
 });
 
