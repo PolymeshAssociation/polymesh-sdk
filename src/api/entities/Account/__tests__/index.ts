@@ -981,12 +981,26 @@ describe('Account class', () => {
 
       expect(getAssetIdForMiddlewareSpy).toHaveBeenLastCalledWith('0x5678', context);
 
+      // an empty Asset ID does not win: the ticker's Asset filters the history
+      await account.getAssetTransactions({ assetId: '', ticker: 'TICKER' });
+
+      expect(getAssetIdForMiddlewareSpy).toHaveBeenLastCalledWith('TICKER', context);
+      expect(
+        getSettlementHistorySpy.mock.calls[2]![1].instructions(new BigNumber(100), new BigNumber(0))
+      ).toEqual(
+        accountSettlementsQuery(
+          { accountId: address, assetId: '0x1234' },
+          new BigNumber(100),
+          new BigNumber(0)
+        )
+      );
+
       result = await account.getAssetTransactions();
 
       expect(result).toBe(fakeResult);
-      expect(getAssetIdForMiddlewareSpy).toHaveBeenCalledTimes(2);
+      expect(getAssetIdForMiddlewareSpy).toHaveBeenCalledTimes(3);
       expect(
-        getSettlementHistorySpy.mock.calls[2]![1].instructions(new BigNumber(100), new BigNumber(0))
+        getSettlementHistorySpy.mock.calls[3]![1].instructions(new BigNumber(100), new BigNumber(0))
       ).toEqual(
         accountSettlementsQuery({ accountId: address }, new BigNumber(100), new BigNumber(0))
       );

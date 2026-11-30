@@ -254,7 +254,7 @@ export class Portfolios extends Namespace<Identity> {
     const { account, ticker, assetId, size, start } = filters;
 
     let middlewareAssetId;
-    const assetIdValue = assetId ?? ticker;
+    const assetIdValue = assetId || ticker;
 
     if (assetIdValue) {
       middlewareAssetId = await getAssetIdForMiddleware(assetIdValue, context);

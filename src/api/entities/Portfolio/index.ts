@@ -627,7 +627,7 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
     const { account, ticker, assetId, size, start } = filters;
 
     let middlewareAssetId;
-    const assetIdValue = assetId ?? ticker;
+    const assetIdValue = assetId || ticker;
 
     if (assetIdValue) {
       middlewareAssetId = await getAssetIdForMiddleware(assetIdValue, context);

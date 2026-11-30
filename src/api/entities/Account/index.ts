@@ -717,7 +717,7 @@ export class Account extends Entity<UniqueIdentifiers, string> {
     const { context, address } = this;
     const { ticker, assetId, size, start } = filters;
 
-    const assetIdValue = assetId ?? ticker;
+    const assetIdValue = assetId || ticker;
     const middlewareAssetId = assetIdValue
       ? await getAssetIdForMiddleware(assetIdValue, context)
       : undefined;
