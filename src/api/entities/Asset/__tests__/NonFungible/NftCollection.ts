@@ -14,6 +14,7 @@ import {
   PolymeshTransaction,
 } from '~/internal';
 import { assetQuery, assetTransactionQuery } from '~/middleware/queries/assets';
+import { AssetTransactionsOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import {
   ErrorCode,
@@ -783,7 +784,12 @@ describe('NftCollection class', () => {
       };
 
       dsMockUtils.createApolloQueryMock(
-        assetTransactionQuery({ assetId: middlewareAssetId }, new BigNumber(3), new BigNumber(0)),
+        assetTransactionQuery(
+          { assetId: middlewareAssetId },
+          new BigNumber(3),
+          new BigNumber(0),
+          AssetTransactionsOrderBy.IdDesc
+        ),
         {
           assetTransactions: transactionResponse,
         }
@@ -833,7 +839,8 @@ describe('NftCollection class', () => {
         assetTransactionQuery(
           { assetId, holder: { accountId: 'someAddress' }, identityId: 'someDid' },
           new BigNumber(25),
-          new BigNumber(0)
+          new BigNumber(0),
+          AssetTransactionsOrderBy.IdDesc
         ),
         { assetTransactions: { totalCount: 0, nodes: [] } }
       );
@@ -847,6 +854,22 @@ describe('NftCollection class', () => {
 
       expect(result.data).toEqual([]);
       expect(result.count).toEqual(new BigNumber(0));
+    });
+
+    it('should order the transactions as asked', async () => {
+      const assetId = '12341234-1234-1234-1234-123412341234';
+      const context = dsMockUtils.getContextInstance();
+      const asset = new NftCollection({ assetId }, context);
+      when(getAssetIdForMiddlewareSpy).calledWith(assetId, context).mockResolvedValue(assetId);
+
+      dsMockUtils.createApolloQueryMock(
+        assetTransactionQuery({ assetId }, undefined, undefined, AssetTransactionsOrderBy.IdAsc),
+        { assetTransactions: { totalCount: 0, nodes: [] } }
+      );
+
+      const result = await asset.getTransactionHistory({ orderBy: AssetTransactionsOrderBy.IdAsc });
+
+      expect(result.data).toEqual([]);
     });
   });
 

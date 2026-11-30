@@ -563,7 +563,7 @@ export async function historicalInstructionsQuery(
   );
 
   // `createdEventId` is `<block>/<event index>`, zero padded: block order, and unique
-  const ordering = orderByClause(orderBy, [InstructionsOrderBy.CreatedEventIdAsc]);
+  const ordering = orderByClause(orderBy, [InstructionsOrderBy.CreatedEventIdDesc]);
 
   const query = gql`
     query InstructionsQuery

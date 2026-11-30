@@ -6,7 +6,7 @@ import { when } from 'jest-when';
 
 import { Context, Namespace } from '~/internal';
 import { authorizationsQuery } from '~/middleware/queries/authorizations';
-import { AuthorizationStatusEnum, AuthTypeEnum } from '~/middleware/types';
+import { AuthorizationsOrderBy, AuthorizationStatusEnum, AuthTypeEnum } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
 import { AuthorizationType, Identity, SignerValue } from '~/types';
 import { hexToUuid } from '~/utils';
@@ -365,12 +365,20 @@ describe('Authorizations class', () => {
         toId: did,
       }));
 
-      dsMockUtils.createApolloQueryMock(authorizationsQuery({ toId: did }), {
-        authorizations: {
-          nodes: fakeAuths,
-          totalCount: new BigNumber(10),
-        },
-      });
+      dsMockUtils.createApolloQueryMock(
+        authorizationsQuery(
+          { toId: did },
+          undefined,
+          undefined,
+          AuthorizationsOrderBy.CreatedEventIdDesc
+        ),
+        {
+          authorizations: {
+            nodes: fakeAuths,
+            totalCount: new BigNumber(10),
+          },
+        }
+      );
 
       const expectedAuthorizations = authParams.map(({ authId, target, issuer, expiry, data }) =>
         entityMockUtils.getAuthorizationRequestInstance({
@@ -407,7 +415,8 @@ describe('Authorizations class', () => {
             toAccountId: DUMMY_ACCOUNT_ID,
           },
           new BigNumber(10),
-          new BigNumber(3)
+          new BigNumber(3),
+          AuthorizationsOrderBy.CreatedEventIdDesc
         ),
         {
           authorizations: {
@@ -435,6 +444,29 @@ describe('Authorizations class', () => {
       ]);
       expect(result.next).toBeNull();
       expect(result.count).toEqual(new BigNumber(4));
+    });
+
+    it('should order the authorizations as asked', async () => {
+      const did = 'someDid';
+      const context = dsMockUtils.getContextInstance({ did });
+      const identity = entityMockUtils.getIdentityInstance({ did });
+      const authsNamespace = new Authorizations(identity, context);
+
+      dsMockUtils.createApolloQueryMock(
+        authorizationsQuery(
+          { toId: did },
+          undefined,
+          undefined,
+          AuthorizationsOrderBy.CreatedEventIdAsc
+        ),
+        { authorizations: { nodes: [], totalCount: new BigNumber(0) } }
+      );
+
+      const result = await authsNamespace.getHistoricalAuthorizations({
+        orderBy: AuthorizationsOrderBy.CreatedEventIdAsc,
+      });
+
+      expect(result.data).toEqual([]);
     });
   });
 });

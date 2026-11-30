@@ -13,7 +13,7 @@ import {
   updateVenueSigners,
 } from '~/internal';
 import { instructionsQuery, withAllLegs } from '~/middleware/queries/settlements';
-import { Query } from '~/middleware/types';
+import { InstructionsOrderBy, Query } from '~/middleware/types';
 import {
   AddInstructionParams,
   AddInstructionsParams,
@@ -245,7 +245,8 @@ export class Venue extends Entity<UniqueIdentifiers, string> {
   }
 
   /**
-   * Retrieve all Instructions that have been associated with this Venue instance
+   * Retrieve all Instructions that have been associated with this Venue instance, newest first
+   *   unless `opts.orderBy` says otherwise
    *
    * @param opts.size - page size
    * @param opts.start - page offset
@@ -257,11 +258,13 @@ export class Venue extends Entity<UniqueIdentifiers, string> {
    * @note supports pagination
    */
   public async getHistoricalInstructions(
-    opts: MiddlewarePaginationOptions = {}
+    opts: MiddlewarePaginationOptions & {
+      orderBy?: InstructionsOrderBy | InstructionsOrderBy[];
+    } = {}
   ): Promise<ResultSet<HistoricInstruction>> {
     const { context, id } = this;
 
-    const { size, start } = opts;
+    const { size, start, orderBy } = opts;
 
     const {
       data: {
@@ -273,7 +276,8 @@ export class Venue extends Entity<UniqueIdentifiers, string> {
           venueId: id,
         },
         size,
-        start
+        start,
+        orderBy
       )
     );
 

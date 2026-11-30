@@ -1,5 +1,4 @@
 import BigNumber from 'bignumber.js';
-import { groupBy, map } from 'lodash';
 
 import { BaseAsset } from '~/api/entities/Asset/Base';
 import { FungibleSettlements } from '~/api/entities/Asset/Base/Settlements';
@@ -21,7 +20,7 @@ import {
 } from '~/internal';
 import { assetQuery, assetTransactionQuery } from '~/middleware/queries/assets';
 import { assetAgentHistoryQuery } from '~/middleware/queries/externalAgents';
-import { AssetTransactionsOrderBy, Query } from '~/middleware/types';
+import { AssetAgentHistoriesOrderBy, AssetTransactionsOrderBy, Query } from '~/middleware/types';
 import {
   ApproveAllowanceParams,
   AssetAllowance,
@@ -58,7 +57,6 @@ import {
   getAssetIdForMiddleware,
   getAssetIdFromMiddleware,
   optionize,
-  queryAllMiddlewarePages,
   requestPaginated,
 } from '~/utils/internal';
 
@@ -248,44 +246,65 @@ export class FungibleAsset extends BaseAsset {
   public controllerTransfer: ProcedureMethod<ControllerTransferParams, void>;
 
   /**
-   * Retrieve this Asset's Operation History
+   * Retrieve this Asset's Operation History: one row per operation, with the agent Identity that
+   *   performed it and the event it triggered, newest first unless `opts.orderBy` says otherwise
    *
-   * @note Operations are grouped by the agent Identity who performed them
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
+   *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
+   *   that paging cannot repeat or skip a row
    *
+   * @note `identity.assetPermissions.getOperationHistory()` gives the operations of one agent
    * @note uses the middlewareV2
+   * @note supports pagination
    */
-  public async getOperationHistory(): Promise<HistoricAgentOperation[]> {
+  public async getOperationHistory(
+    opts: MiddlewarePaginationOptions & {
+      orderBy?: AssetAgentHistoriesOrderBy | AssetAgentHistoriesOrderBy[];
+    } = {}
+  ): Promise<ResultSet<HistoricAgentOperation>> {
     const { context, id: assetId } = this;
+    const { size, start, orderBy } = opts;
 
     const middlewareAssetId = await getAssetIdForMiddleware(assetId, context);
 
-    const nodes = await queryAllMiddlewarePages(
-      context,
-      (size, start) => assetAgentHistoryQuery({ assetId: middlewareAssetId }, size, start),
-      'assetAgentHistories'
+    const {
+      data: {
+        assetAgentHistories: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'assetAgentHistories'>>(
+      assetAgentHistoryQuery({ assetId: middlewareAssetId }, size, start, orderBy)
     );
 
-    const groupedData = groupBy(nodes, 'identityId');
-
-    return map(groupedData, (history, did) => ({
-      identity: new Identity({ did }, context),
-      history: history.map(({ createdEvent }) =>
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-        middlewareEventToEventIdentifier(createdEvent!)
-      ),
+    const data = nodes.map(({ identityId, createdEvent }) => ({
+      identity: new Identity({ did: identityId }, context),
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+      event: middlewareEventToEventIdentifier(createdEvent!),
     }));
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data,
+      next: calculateNextKey(count, data.length, start),
+      count,
+    };
   }
 
   /**
-   * Retrieve this Asset's transaction history
+   * Retrieve this Asset's transaction history, newest first unless ordered otherwise
    *
    * @param opts.holder - only the transactions with this portfolio or Account on either side. A hex
    *   string means that Identity's default portfolio
    * @param opts.identity - only the transactions with this Identity on either side, whichever of
    *   its holders it was
-   * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
-   *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
-   *   that paging cannot repeat or skip a row
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   * @param opts.orderBy - how to order the results, newest first by default
+   *   (`AssetTransactionsOrderBy.IdDesc`): one key, or several to decide the rows a single key
+   *   leaves tied. The read's own unique key is appended to whatever is passed, so that paging
+   *   cannot repeat or skip a row
    *
    * @note uses the middlewareV2
    * @note supports pagination
@@ -295,10 +314,10 @@ export class FungibleAsset extends BaseAsset {
       holder?: AssetHolderLike;
       identity?: string | Identity;
       orderBy?: AssetTransactionsOrderBy | AssetTransactionsOrderBy[];
-    }
+    } = {}
   ): Promise<ResultSet<HistoricAssetTransaction>> {
     const { context, id } = this;
-    const { size, start, orderBy, holder, identity } = opts;
+    const { size, start, orderBy = AssetTransactionsOrderBy.IdDesc, holder, identity } = opts;
 
     const middlewareAssetId = await getAssetIdForMiddleware(id, context);
 

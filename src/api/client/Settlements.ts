@@ -128,18 +128,24 @@ export class Settlements {
   public affirmInstruction: ProcedureMethod<InstructionIdParams, Instruction>;
 
   /**
-   * Retrieve all Instructions that have been associated with this Identity's DID
+   * Retrieve all Instructions that match the filter, newest first unless `filter.orderBy` says
+   *   otherwise
+   *
+   * @param filter.orderBy - how to order the results: one key, or several to decide the rows a
+   *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
+   *   that paging cannot repeat or skip a row
+   * @param filter.size - page size
+   * @param filter.start - page offset
    *
    * @note uses the middleware V2
    * @note supports pagination
-   *
    */
   public async getHistoricalInstructions(
     filter: HistoricalInstructionFilters
   ): Promise<ResultSet<HistoricInstruction>> {
     const { context } = this;
 
-    const query = await historicalInstructionsQuery(filter, context);
+    const query = await historicalInstructionsQuery(filter, context, filter.orderBy);
 
     const {
       data: {

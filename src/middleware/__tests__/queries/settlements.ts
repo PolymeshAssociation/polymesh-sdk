@@ -13,7 +13,12 @@ import {
   offChainAffirmationsQuery,
   withAllLegs,
 } from '~/middleware/queries/settlements';
-import { InstructionEventEnum, InstructionStatusEnum, LegTypeEnum } from '~/middleware/types';
+import {
+  InstructionEventEnum,
+  InstructionsOrderBy,
+  InstructionStatusEnum,
+  LegTypeEnum,
+} from '~/middleware/types';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 import * as utilsConversionModule from '~/utils/conversion';
@@ -338,6 +343,16 @@ describe('historicalInstructionsQuery', () => {
       size: 10,
       start: 2,
     });
+  });
+
+  it('should order newest first by default, and as given otherwise', async () => {
+    let result = await historicalInstructionsQuery({}, context);
+
+    expect(print(result.query)).toContain('orderBy: [CREATED_EVENT_ID_DESC]');
+
+    result = await historicalInstructionsQuery({}, context, InstructionsOrderBy.CreatedEventIdAsc);
+
+    expect(print(result.query)).toContain('orderBy: [CREATED_EVENT_ID_ASC]');
   });
 });
 

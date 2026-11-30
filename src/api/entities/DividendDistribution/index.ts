@@ -486,11 +486,15 @@ export class DividendDistribution extends CorporateActionBase {
   }
 
   /**
-   * Retrieve the payment history for this Distribution
-   * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
-   *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
-   *   that paging cannot repeat or skip a row
+   * Retrieve the payment history for this Distribution, newest first unless `opts.orderBy` says
+   *   otherwise
    *
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   * @param opts.orderBy - how to order the results, newest first by default
+   *   (`DistributionPaymentsOrderBy.IdDesc`): one key, or several to decide the rows a single key
+   *   leaves tied. The read's own unique key is appended to whatever is passed, so that paging
+   *   cannot repeat or skip a row
    *
    * @note uses the middleware V2
    * @note supports pagination
@@ -505,7 +509,7 @@ export class DividendDistribution extends CorporateActionBase {
       asset: { id: assetId },
       context,
     } = this;
-    const { size, start, orderBy } = opts;
+    const { size, start, orderBy = DistributionPaymentsOrderBy.IdDesc } = opts;
 
     const middlewareAssetId = await getAssetIdForMiddleware(assetId, context);
 

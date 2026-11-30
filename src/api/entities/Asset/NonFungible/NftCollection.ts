@@ -471,15 +471,18 @@ export class NftCollection extends BaseAsset {
   }
 
   /**
-   * Retrieve this Collection's transaction history
+   * Retrieve this Collection's transaction history, newest first unless ordered otherwise
    *
    * @param opts.holder - only the transactions with this portfolio or Account on either side. A hex
    *   string means that Identity's default portfolio
    * @param opts.identity - only the transactions with this Identity on either side, whichever of
    *   its holders it was
-   * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
-   *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
-   *   that paging cannot repeat or skip a row
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   * @param opts.orderBy - how to order the results, newest first by default
+   *   (`AssetTransactionsOrderBy.IdDesc`): one key, or several to decide the rows a single key
+   *   leaves tied. The read's own unique key is appended to whatever is passed, so that paging
+   *   cannot repeat or skip a row
    *
    * @note uses the middlewareV2
    * @note supports pagination
@@ -489,10 +492,10 @@ export class NftCollection extends BaseAsset {
       holder?: AssetHolderLike;
       identity?: string | Identity;
       orderBy?: AssetTransactionsOrderBy | AssetTransactionsOrderBy[];
-    }
+    } = {}
   ): Promise<ResultSet<HistoricNftTransaction>> {
     const { context, id } = this;
-    const { size, start, orderBy, holder, identity } = opts;
+    const { size, start, orderBy = AssetTransactionsOrderBy.IdDesc, holder, identity } = opts;
 
     const middlewareAssetId = await getAssetIdForMiddleware(id, context);
 

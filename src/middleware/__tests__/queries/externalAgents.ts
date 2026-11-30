@@ -6,6 +6,7 @@ import {
   assetAgentHistoryQuery,
   assetAgentQuery,
 } from '~/middleware/queries/externalAgents';
+import { AssetAgentHistoriesOrderBy } from '~/middleware/types';
 import { EventIdEnum } from '~/types';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 
@@ -39,12 +40,32 @@ describe('assetAgentHistoryQuery', () => {
 
     expect(result.query).toBeDefined();
     expect(result.variables).toEqual({ ...variables, size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
-    expect(print(result.query)).toContain('orderBy: [CREATED_EVENT_ID_ASC, ID_ASC]');
+    expect(print(result.query)).toContain('orderBy: [CREATED_EVENT_ID_DESC, ID_DESC]');
     expect(print(result.query)).toContain('totalCount');
 
     result = assetAgentHistoryQuery(variables, new BigNumber(100), new BigNumber(200));
 
     expect(result.variables).toEqual({ ...variables, size: 100, start: 200 });
+  });
+
+  it('should order as given, keeping the unique key behind it', () => {
+    let result = assetAgentHistoryQuery(
+      { assetId: 'SOME_TICKER' },
+      undefined,
+      undefined,
+      AssetAgentHistoriesOrderBy.CreatedEventIdAsc
+    );
+
+    expect(print(result.query)).toContain('orderBy: [CREATED_EVENT_ID_ASC, ID_DESC]');
+
+    result = assetAgentHistoryQuery({ assetId: 'SOME_TICKER' }, undefined, undefined, [
+      AssetAgentHistoriesOrderBy.IdentityIdAsc,
+      AssetAgentHistoriesOrderBy.IdAsc,
+    ]);
+
+    expect(print(result.query)).toContain(
+      'orderBy: [IDENTITY_ID_ASC, ID_ASC, CREATED_EVENT_ID_DESC]'
+    );
   });
 });
 

@@ -4,6 +4,7 @@ import { when } from 'jest-when';
 import { Settlements } from '~/api/client/Settlements';
 import { addInstructionTransformer, Context, PolymeshTransaction, Venue } from '~/internal';
 import { historicalInstructionsQuery } from '~/middleware/queries/settlements';
+import { InstructionsOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
 import {
@@ -215,6 +216,23 @@ describe('Settlements Class', () => {
         next: new BigNumber(1),
         count: new BigNumber(5),
       });
+    });
+
+    it('should read the instructions in the order the filter asks for', async () => {
+      jest
+        .spyOn(utilsConversionModule, 'middlewareInstructionToHistoricInstruction')
+        .mockReturnValue('mockData' as unknown as HistoricInstruction);
+
+      dsMockUtils.createApolloQueryMock(
+        await historicalInstructionsQuery({}, context, InstructionsOrderBy.CreatedEventIdAsc),
+        { instructions: { totalCount: 0, nodes: [] } }
+      );
+
+      const result = await settlements.getHistoricalInstructions({
+        orderBy: InstructionsOrderBy.CreatedEventIdAsc,
+      });
+
+      expect(result.count).toEqual(new BigNumber(0));
     });
   });
 });
