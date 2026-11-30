@@ -154,13 +154,15 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
   }
 
   /**
-   * Fetch all historical Authorization Requests for which this Signer is the target
+   * Fetch all historical Authorization Requests for which this Signer is the target, newest first
+   *   unless `opts.orderBy` says otherwise
    *
    * @param opts.type - fetch only authorizations of this type. Fetches all types if not passed
    * @param opts.status - fetch only authorizations with this status. Fetches all statuses if not passed
    * @param opts.size - page size
    * @param opts.start - page offset
-   * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
+   * @param opts.orderBy - how to order the results, newest first by default
+   *   (`AuthorizationsOrderBy.CreatedEventIdDesc`): one key, or several to decide the rows a
    *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
    *   that paging cannot repeat or skip a row
    *
@@ -178,7 +180,7 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
 
     const signerValue = signerToSignerValue(parent);
 
-    const { status, type, start, size, orderBy } = opts;
+    const { status, type, start, size, orderBy = AuthorizationsOrderBy.CreatedEventIdDesc } = opts;
 
     const filters: QueryArgs<MiddlewareAuthorization, AuthorizationArgs> = {
       type,

@@ -12,6 +12,7 @@ import {
   Venue,
 } from '~/internal';
 import { instructionsQuery } from '~/middleware/queries/settlements';
+import { InstructionsOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
 import { HistoricInstruction, InstructionStatus, VenueType } from '~/types';
@@ -214,6 +215,19 @@ describe('Venue class', () => {
 
       expect(result.count).toEqual(new BigNumber(5));
       expect(result.next).toEqual(new BigNumber(result.data.length));
+
+      dsMockUtils.createApolloQueryMock(
+        instructionsQuery({ venueId }, undefined, undefined, InstructionsOrderBy.CreatedEventIdAsc),
+        {
+          instructions: instructionsResponse,
+        }
+      );
+
+      result = await venue.getHistoricalInstructions({
+        orderBy: InstructionsOrderBy.CreatedEventIdAsc,
+      });
+
+      expect(result.count).toEqual(new BigNumber(5));
     });
   });
 

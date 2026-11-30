@@ -10,6 +10,7 @@ import {
   PolymeshTransaction,
 } from '~/internal';
 import { distributionPaymentsQuery, distributionQuery } from '~/middleware/queries/distributions';
+import { DistributionPaymentsOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import {
   CorporateActionKind,
@@ -568,7 +569,8 @@ describe('DividendDistribution class', () => {
             distributionId: `${assetId}/${id.toString()}`,
           },
           size,
-          start
+          start,
+          DistributionPaymentsOrderBy.IdDesc
         ),
         {
           distributionPayments: {
@@ -609,9 +611,14 @@ describe('DividendDistribution class', () => {
 
     it('should return null if the query result is empty', async () => {
       dsMockUtils.createApolloQueryMock(
-        distributionPaymentsQuery({
-          distributionId: `${assetId}/${id.toString()}`,
-        }),
+        distributionPaymentsQuery(
+          {
+            distributionId: `${assetId}/${id.toString()}`,
+          },
+          undefined,
+          undefined,
+          DistributionPaymentsOrderBy.IdDesc
+        ),
         {
           distributionPayments: {
             totalCount: 0,
@@ -624,15 +631,40 @@ describe('DividendDistribution class', () => {
       expect(result.next).toBeNull();
     });
 
+    it('should order the payments as asked', async () => {
+      dsMockUtils.createApolloQueryMock(
+        distributionPaymentsQuery(
+          {
+            distributionId: `${assetId}/${id.toString()}`,
+          },
+          undefined,
+          undefined,
+          DistributionPaymentsOrderBy.IdAsc
+        ),
+        { distributionPayments: { totalCount: 0, nodes: [] } }
+      );
+
+      const result = await dividendDistribution.getPaymentHistory({
+        orderBy: DistributionPaymentsOrderBy.IdAsc,
+      });
+
+      expect(result.data).toEqual([]);
+    });
+
     it('should throw an error if the Dividend Distribution does not exist', () => {
       dsMockUtils.createQueryMock('capitalDistribution', 'distributions', {
         returnValue: dsMockUtils.createMockOption(),
       });
 
       dsMockUtils.createApolloQueryMock(
-        distributionPaymentsQuery({
-          distributionId: `${assetId}/${id.toString()}`,
-        }),
+        distributionPaymentsQuery(
+          {
+            distributionId: `${assetId}/${id.toString()}`,
+          },
+          undefined,
+          undefined,
+          DistributionPaymentsOrderBy.IdDesc
+        ),
         {
           distributionPayments: {
             totalCount: 0,

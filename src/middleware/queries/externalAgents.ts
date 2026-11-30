@@ -51,22 +51,26 @@ export function assetAgentQuery(
 /**
  * @hidden
  *
- * Get the agent history of an Asset
+ * Get the agent history of an Asset, newest first unless ordered otherwise
  */
 export function assetAgentHistoryQuery(
   variables: QueryArgs<AssetAgentHistory, 'assetId'>,
   size?: BigNumber,
-  start?: BigNumber
+  start?: BigNumber,
+  orderBy?: AssetAgentHistoriesOrderBy | AssetAgentHistoriesOrderBy[]
 ): QueryOptions<PaginatedQueryArgs<QueryArgs<AssetAgentHistory, 'assetId'>>> {
   // one event can change several agents. `id` is `<block>/<event index>/<did>`, zero padded, so it
   // breaks the tie and keeps the order total
-  const orderBy = `${AssetAgentHistoriesOrderBy.CreatedEventIdAsc}, ${AssetAgentHistoriesOrderBy.IdAsc}`;
+  const ordering = orderByClause(orderBy, [
+    AssetAgentHistoriesOrderBy.CreatedEventIdDesc,
+    AssetAgentHistoriesOrderBy.IdDesc,
+  ]);
 
   const query = gql`
     query AssetAgentHistoryQuery($assetId: String!, $size: Int, $start: Int) {
       assetAgentHistories(
         filter: { assetId: { equalTo: $assetId } }
-        orderBy: [${orderBy}]
+        orderBy: [${ordering}]
         first: $size
         offset: $start
       ) {

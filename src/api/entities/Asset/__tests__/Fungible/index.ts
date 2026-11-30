@@ -20,7 +20,11 @@ import {
 } from '~/internal';
 import { assetQuery, assetTransactionQuery } from '~/middleware/queries/assets';
 import { assetAgentHistoryQuery } from '~/middleware/queries/externalAgents';
-import { EventIdEnum } from '~/middleware/types';
+import {
+  AssetAgentHistoriesOrderBy,
+  AssetTransactionsOrderBy,
+  EventIdEnum,
+} from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { ErrorCode, SecurityIdentifier, SecurityIdentifierType } from '~/types';
 import { tuple } from '~/types/utils';
@@ -810,65 +814,99 @@ describe('Fungible class', () => {
   });
 
   describe('method: getOperationHistory', () => {
-    it('should return a list of agent operations', async () => {
-      const assetId = '12341234-1234-1234-1234-123412341234';
+    const assetId = '12341234-1234-1234-1234-123412341234';
+    const datetime = '2020-10-10';
+
+    const node = (
+      identityId: string,
+      eventIdx: number,
+      blockId: number
+    ): Record<string, unknown> => ({
+      identityId,
+      createdEvent: { eventIdx, block: { blockId, datetime, hash: `hash${blockId}` } },
+    });
+
+    it('should return one row per operation, newest first by default', async () => {
       const context = dsMockUtils.getContextInstance();
       const asset = new FungibleAsset({ assetId }, context);
       when(getAssetIdForMiddlewareSpy).calledWith(assetId, context).mockResolvedValue(assetId);
 
-      const did = 'someDid';
-      const blockId = new BigNumber(1);
-      const blockHash = 'someHash';
-      const eventIndex = new BigNumber(1);
-      const datetime = '2020-10-10';
-
       dsMockUtils.createApolloQueryMock(
-        assetAgentHistoryQuery({ assetId }, new BigNumber(100), new BigNumber(0)),
+        assetAgentHistoryQuery(
+          { assetId },
+          undefined,
+          undefined,
+          AssetAgentHistoriesOrderBy.CreatedEventIdDesc
+        ),
         {
           assetAgentHistories: {
-            nodes: [
-              {
-                identityId: did,
-                createdEvent: {
-                  eventIdx: eventIndex.toNumber(),
-                  block: {
-                    blockId: blockId.toNumber(),
-                    datetime,
-                    hash: blockHash,
-                  },
-                },
-              },
-            ],
-            totalCount: 1,
+            nodes: [node('someDid', 1, 3), node('otherDid', 2, 2), node('someDid', 1, 1)],
+            totalCount: 3,
           },
         }
       );
 
-      let result = await asset.getOperationHistory();
+      const result = await asset.getOperationHistory();
 
-      expect(result.length).toEqual(1);
-      expect(result[0]!.identity.did).toEqual(did);
-      expect(result[0]!.history.length).toEqual(1);
-      expect(result[0]!.history[0]).toEqual({
-        blockNumber: blockId,
-        blockHash,
+      expect(result.data.map(({ identity }) => identity.did)).toEqual([
+        'someDid',
+        'otherDid',
+        'someDid',
+      ]);
+      expect(result.data[0]!.event).toEqual({
+        blockNumber: new BigNumber(3),
+        blockHash: 'hash3',
         blockDate: new Date(`${datetime}Z`),
-        eventIndex,
+        eventIndex: new BigNumber(1),
+      });
+      expect(result.count).toEqual(new BigNumber(3));
+      expect(result.next).toBeNull();
+    });
+
+    it('should page and order the operations as asked', async () => {
+      const context = dsMockUtils.getContextInstance();
+      const asset = new FungibleAsset({ assetId }, context);
+      when(getAssetIdForMiddlewareSpy).calledWith(assetId, context).mockResolvedValue(assetId);
+
+      dsMockUtils.createApolloQueryMock(
+        assetAgentHistoryQuery(
+          { assetId },
+          new BigNumber(1),
+          new BigNumber(2),
+          AssetAgentHistoriesOrderBy.CreatedEventIdAsc
+        ),
+        { assetAgentHistories: { nodes: [node('someDid', 1, 1)], totalCount: 5 } }
+      );
+
+      const result = await asset.getOperationHistory({
+        size: new BigNumber(1),
+        start: new BigNumber(2),
+        orderBy: AssetAgentHistoriesOrderBy.CreatedEventIdAsc,
       });
 
+      expect(result.data).toHaveLength(1);
+      expect(result.count).toEqual(new BigNumber(5));
+      expect(result.next).toEqual(new BigNumber(3));
+    });
+
+    it('should return an empty page when the Asset has no operations', async () => {
+      const context = dsMockUtils.getContextInstance();
+      const asset = new FungibleAsset({ assetId }, context);
+      when(getAssetIdForMiddlewareSpy).calledWith(assetId, context).mockResolvedValue(assetId);
+
       dsMockUtils.createApolloQueryMock(
-        assetAgentHistoryQuery({ assetId }, new BigNumber(100), new BigNumber(0)),
-        {
-          assetAgentHistories: {
-            nodes: [],
-            totalCount: 0,
-          },
-        }
+        assetAgentHistoryQuery(
+          { assetId },
+          undefined,
+          undefined,
+          AssetAgentHistoriesOrderBy.CreatedEventIdDesc
+        ),
+        { assetAgentHistories: { nodes: [], totalCount: 0 } }
       );
 
-      result = await asset.getOperationHistory();
+      const result = await asset.getOperationHistory();
 
-      expect(result.length).toEqual(0);
+      expect(result).toEqual({ data: [], next: null, count: new BigNumber(0) });
     });
   });
 
@@ -944,7 +982,12 @@ describe('Fungible class', () => {
         .mockReturnValue(assetId);
 
       dsMockUtils.createApolloQueryMock(
-        assetTransactionQuery({ assetId }, new BigNumber(3), new BigNumber(0)),
+        assetTransactionQuery(
+          { assetId },
+          new BigNumber(3),
+          new BigNumber(0),
+          AssetTransactionsOrderBy.IdDesc
+        ),
         {
           assetTransactions: transactionResponse,
         }
@@ -996,7 +1039,8 @@ describe('Fungible class', () => {
         assetTransactionQuery(
           { assetId, holder: { accountId: 'someAddress' }, identityId: 'someDid' },
           new BigNumber(25),
-          new BigNumber(0)
+          new BigNumber(0),
+          AssetTransactionsOrderBy.IdDesc
         ),
         { assetTransactions: { totalCount: 0, nodes: [] } }
       );
@@ -1010,6 +1054,22 @@ describe('Fungible class', () => {
 
       expect(result.data).toEqual([]);
       expect(result.count).toEqual(new BigNumber(0));
+    });
+
+    it('should order the transactions as asked', async () => {
+      const assetId = '12341234-1234-1234-1234-123412341234';
+      const context = dsMockUtils.getContextInstance();
+      const asset = new FungibleAsset({ assetId }, context);
+      when(getAssetIdForMiddlewareSpy).calledWith(assetId, context).mockResolvedValue(assetId);
+
+      dsMockUtils.createApolloQueryMock(
+        assetTransactionQuery({ assetId }, undefined, undefined, AssetTransactionsOrderBy.IdAsc),
+        { assetTransactions: { totalCount: 0, nodes: [] } }
+      );
+
+      const result = await asset.getTransactionHistory({ orderBy: AssetTransactionsOrderBy.IdAsc });
+
+      expect(result.data).toEqual([]);
     });
   });
 

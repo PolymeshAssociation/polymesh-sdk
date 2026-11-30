@@ -17,6 +17,7 @@ import { when } from 'jest-when';
 
 import { Context, Entity, Offering, PolymeshTransaction } from '~/internal';
 import { investmentsQuery } from '~/middleware/queries/stos';
+import { InvestmentsOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import {
   OfferingBalanceStatus,
@@ -314,7 +315,8 @@ describe('Offering class', () => {
             stoId: `${assetId}/${id.toString()}`,
           },
           new BigNumber(5),
-          new BigNumber(0)
+          new BigNumber(0),
+          InvestmentsOrderBy.IdDesc
         ),
         {
           investments: investmentQueryResponse,
@@ -333,9 +335,14 @@ describe('Offering class', () => {
       expect(data[0]!.investedAmount).toEqual(raiseTokenAmount.div(Math.pow(10, 6)));
 
       dsMockUtils.createApolloQueryMock(
-        investmentsQuery({
-          stoId: `${assetId}/${id.toString()}`,
-        }),
+        investmentsQuery(
+          {
+            stoId: `${assetId}/${id.toString()}`,
+          },
+          undefined,
+          undefined,
+          InvestmentsOrderBy.IdDesc
+        ),
         {
           investments: {
             totalCount: 0,
@@ -347,6 +354,26 @@ describe('Offering class', () => {
       result = await offering.getInvestments();
       expect(result.data).toEqual([]);
       expect(result.next).toBeNull();
+
+      dsMockUtils.createApolloQueryMock(
+        investmentsQuery(
+          {
+            stoId: `${assetId}/${id.toString()}`,
+          },
+          undefined,
+          undefined,
+          InvestmentsOrderBy.IdAsc
+        ),
+        {
+          investments: {
+            totalCount: 0,
+            nodes: [],
+          },
+        }
+      );
+
+      result = await offering.getInvestments({ orderBy: InvestmentsOrderBy.IdAsc });
+      expect(result.data).toEqual([]);
     });
   });
 

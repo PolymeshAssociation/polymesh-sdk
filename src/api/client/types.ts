@@ -300,7 +300,7 @@ export interface HistoricalInstructionFilters extends MiddlewarePaginationOption
    */
   party?: string | Identity;
   /**
-   * The ordering of the results. Defaults to oldest first
+   * The ordering of the results. Defaults to newest first (`InstructionsOrderBy.CreatedEventIdDesc`)
    */
   orderBy?: InstructionsOrderBy | InstructionsOrderBy[];
 }

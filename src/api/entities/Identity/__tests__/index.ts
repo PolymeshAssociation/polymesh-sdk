@@ -24,7 +24,7 @@ import {
 import { assetHoldersQuery, heldNftsQuery, nftHoldersQuery } from '~/middleware/queries/assets';
 import { trustingAssetsQuery } from '~/middleware/queries/claims';
 import { historicalInstructionsQuery } from '~/middleware/queries/settlements';
-import { AssetHoldersOrderBy } from '~/middleware/types';
+import { AssetHoldersOrderBy, InstructionsOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { MockContext } from '~/testUtils/mocks/dataSources';
 import {
@@ -1528,6 +1528,30 @@ describe('Identity class', () => {
         count: new BigNumber(5),
       });
       expect(calculateNextSpy).toHaveBeenCalledWith(new BigNumber(5), 1, start);
+    });
+
+    it('should read the instructions in the order the filter asks for', async () => {
+      const identity = new Identity({ did: 'someDid' }, context);
+
+      jest
+        .spyOn(utilsConversionModule, 'middlewareInstructionToHistoricInstruction')
+        .mockReturnValue('mockData' as unknown as HistoricInstruction);
+
+      const query = await historicalInstructionsQuery(
+        { identity: identity.did },
+        context,
+        InstructionsOrderBy.CreatedEventIdAsc
+      );
+
+      dsMockUtils.createApolloQueryMock(query, {
+        instructions: { totalCount: 0, nodes: [] },
+      });
+
+      const result = await identity.getHistoricalInstructions({
+        orderBy: InstructionsOrderBy.CreatedEventIdAsc,
+      });
+
+      expect(result.count).toEqual(new BigNumber(0));
     });
   });
 

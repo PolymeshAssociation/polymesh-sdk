@@ -242,13 +242,15 @@ export class Offering extends Entity<UniqueIdentifiers, HumanReadable> {
   public invest: ProcedureMethod<InvestInOfferingParams, void>;
 
   /**
-   * Retrieve all investments made on this Offering
+   * Retrieve all investments made on this Offering, newest first unless `opts.orderBy` says
+   *   otherwise
    *
    * @param opts.size - page size
    * @param opts.start - page offset
-   * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
-   *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
-   *   that paging cannot repeat or skip a row
+   * @param opts.orderBy - how to order the results, newest first by default
+   *   (`InvestmentsOrderBy.IdDesc`): one key, or several to decide the rows a single key leaves
+   *   tied. The read's own unique key is appended to whatever is passed, so that paging cannot
+   *   repeat or skip a row
    *
    * @note supports pagination
    * @note uses the middleware V2
@@ -264,7 +266,7 @@ export class Offering extends Entity<UniqueIdentifiers, HumanReadable> {
 
     const middlewareAssetId = await getAssetIdForMiddleware(assetId, context);
 
-    const { size, start, orderBy } = opts;
+    const { size, start, orderBy = InvestmentsOrderBy.IdDesc } = opts;
 
     const {
       data: {
