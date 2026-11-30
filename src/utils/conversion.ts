@@ -5125,13 +5125,52 @@ export function legToOffChainLeg(
 
 /**
  * @hidden
+ *
+ * Rows created before the chain had Asset IDs hold the 12 byte ticker of the Asset instead of its ID
+ */
+export function isLegacyTickerHex(value: string): boolean {
+  return /^0x[0-9a-fA-F]{24}$/.test(value);
+}
+
+/**
+ * @hidden
+ *
+ * Read the Asset ID of an authorization row. An Asset ID is read as is, a legacy ticker is
+ *   looked up in `legacyAssetIds`, which maps the lowercase ticker hex to the Asset ID the chain gave it
+ */
+export function middlewareAssetValueToAssetId(
+  value: string,
+  legacyAssetIds?: Record<string, string>
+): string {
+  if (!isLegacyTickerHex(value)) {
+    return getAssetIdFromMiddleware(value);
+  }
+
+  const assetId = legacyAssetIds?.[value.toLowerCase()];
+
+  if (!assetId) {
+    const ticker = coerceHexToString(value).trim();
+
+    throw new PolymeshError({
+      code: ErrorCode.DataUnavailable,
+      message: `The authorization refers to the Asset by its ticker "${ticker}", and there is no Asset with that ticker`,
+      data: { ticker },
+    });
+  }
+
+  return assetId;
+}
+
+/**
+ * @hidden
  */
 export function middlewareAgentGroupDataToPermissionGroup(
   middlewareAssetId: string,
   agentGroup: Record<string, null | number>,
-  context: Context
+  context: Context,
+  legacyAssetIds?: Record<string, string>
 ): KnownPermissionGroup | CustomPermissionGroup {
-  const asset = getAssetIdFromMiddleware(middlewareAssetId);
+  const asset = middlewareAssetValueToAssetId(middlewareAssetId, legacyAssetIds);
 
   let permissionGroupIdentifier: PermissionGroupIdentifier;
   if ('full' in agentGroup) {
@@ -5309,7 +5348,8 @@ export function middlewarePermissionsDataToPermissions(
 export function middlewareAuthorizationDataToAuthorization(
   context: Context,
   type: AuthTypeEnum,
-  data?: string
+  data?: string,
+  legacyAssetIds?: Record<string, string>
 ): Authorization {
   // the middleware stores the data of every authorization type JSON encoded
   const parsed = data === undefined ? null : JSON.parse(data);
@@ -5370,7 +5410,12 @@ export function middlewareAuthorizationDataToAuthorization(
       const [assetId, agentGroup] = parsed;
       return {
         type: AuthorizationType.BecomeAgent,
-        value: middlewareAgentGroupDataToPermissionGroup(assetId, agentGroup, context),
+        value: middlewareAgentGroupDataToPermissionGroup(
+          assetId,
+          agentGroup,
+          context,
+          legacyAssetIds
+        ),
       };
     }
     case AuthTypeEnum.TransferTicker:
@@ -5382,7 +5427,7 @@ export function middlewareAuthorizationDataToAuthorization(
     case AuthTypeEnum.TransferAssetOwnership: {
       return {
         type: AuthorizationType.TransferAssetOwnership,
-        value: getAssetIdFromMiddleware(parsed),
+        value: middlewareAssetValueToAssetId(parsed, legacyAssetIds),
       };
     }
     case AuthTypeEnum.PortfolioCustody: {
