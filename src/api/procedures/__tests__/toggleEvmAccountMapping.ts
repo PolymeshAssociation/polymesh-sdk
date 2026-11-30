@@ -3,8 +3,8 @@ import { encodeAddress, ethereumEncode, keccakAsU8a } from '@polkadot/util-crypt
 import BigNumber from 'bignumber.js';
 
 import {
-  getAuthorization,
   prepareToggleEvmAccountMapping,
+  toggleEvmAccountMapping,
   ToggleEvmAccountMappingParams,
 } from '~/api/procedures/toggleEvmAccountMapping';
 import { Context } from '~/internal';
@@ -119,17 +119,24 @@ describe('toggleEvmAccountMapping procedure', () => {
     expect(originalAccountMock).not.toHaveBeenCalled();
   });
 
-  describe('getAuthorization', () => {
-    it('should return no required permissions, since the chain does not check them', () => {
-      const proc = procedureMockUtils.getInstance<ToggleEvmAccountMappingParams, void>(mockContext);
-      const boundFunc = getAuthorization.bind(proc);
+  describe('authorization', () => {
+    it('should authorize a signing Account with no Identity', async () => {
+      const signingAccount = entityMockUtils.getAccountInstance({ getIdentity: null });
+      // reading the permissions of an Account with no Identity throws
+      signingAccount.checkPermissions.mockRejectedValue(
+        new Error('There is no Identity associated with this Account')
+      );
+      mockContext.getSigningAccount.mockReturnValue(signingAccount);
+      mockContext.getActingAccount.mockResolvedValue(signingAccount);
 
-      expect(boundFunc()).toEqual({
-        permissions: {
-          transactions: [],
-          assets: [],
-          portfolios: [],
-        },
+      const result = await toggleEvmAccountMapping().checkAuthorization({ map: true }, mockContext);
+
+      expect(result).toEqual({
+        roles: { result: true },
+        signerPermissions: { result: true },
+        agentPermissions: { result: true },
+        accountFrozen: false,
+        noIdentity: false,
       });
     });
   });
