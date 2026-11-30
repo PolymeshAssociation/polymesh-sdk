@@ -5131,9 +5131,35 @@ describe('assetHolderLikeToMiddlewareHolder', () => {
     expect(
       assetHolderLikeToMiddlewareHolder({ identity: 'someDid', id: new BigNumber(2) }, context)
     ).toEqual({ portfolioId: 'someDid/2' });
-    expect(assetHolderLikeToMiddlewareHolder('0x1234', context)).toEqual({
-      portfolioId: '0x1234/0',
+    const did = `0x${'ab'.repeat(32)}`;
+    expect(assetHolderLikeToMiddlewareHolder(did, context)).toEqual({
+      portfolioId: `${did}/0`,
     });
+  });
+
+  it('should read a SS58 address string as an Account', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    expect(assetHolderLikeToMiddlewareHolder('someAddress', context)).toEqual({
+      accountId: 'someAddress',
+    });
+  });
+
+  it('should throw if a hex string is not a 32-byte DID', () => {
+    const context = dsMockUtils.getContextInstance();
+    const ethAddress = `0x${'ab'.repeat(20)}`;
+
+    expect(() => assetHolderLikeToMiddlewareHolder(ethAddress, context)).toThrow(
+      new PolymeshError({
+        code: ErrorCode.ValidationError,
+        message:
+          "A hex string is read as an Identity's default portfolio, so it must be a 32-byte DID. An Ethereum Account must be passed as an Account",
+        data: { value: ethAddress },
+      })
+    );
+    expect(() => assetHolderLikeToMiddlewareHolder('0x1234', context)).toThrow(
+      "A hex string is read as an Identity's default portfolio"
+    );
   });
 });
 
