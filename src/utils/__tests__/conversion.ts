@@ -11350,6 +11350,22 @@ describe('middlewareAuthorizationDataToAuthorization', () => {
     });
   });
 
+  it('should throw if an AddRelayerPayingKey Authorization holds no data', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    expect(() =>
+      middlewareAuthorizationDataToAuthorization(context, AuthTypeEnum.AddRelayerPayingKey)
+    ).toThrow('Invalid data string passed.');
+  });
+
+  it('should throw if the Authorization type is unknown', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    expect(() =>
+      middlewareAuthorizationDataToAuthorization(context, 'Unknown' as AuthTypeEnum, '"data"')
+    ).toThrow('Unsupported Authorization Type');
+  });
+
   it('should convert every agent group of a BecomeAgent Authorization', () => {
     const context = dsMockUtils.getContextInstance();
     const assetId = '0x3175523d22098ba7904b26051fbe7ed6';

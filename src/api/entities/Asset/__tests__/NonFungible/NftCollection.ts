@@ -829,6 +829,23 @@ describe('NftCollection class', () => {
       expect(result.next).toEqual(new BigNumber(2));
     });
 
+    it('should read the newest transactions when given no options', async () => {
+      const assetId = '12341234-1234-1234-1234-123412341234';
+      const context = dsMockUtils.getContextInstance();
+      const asset = new NftCollection({ assetId }, context);
+      when(getAssetIdForMiddlewareSpy).calledWith(assetId, context).mockResolvedValue(assetId);
+
+      dsMockUtils.createApolloQueryMock(
+        assetTransactionQuery({ assetId }, undefined, undefined, AssetTransactionsOrderBy.IdDesc),
+        { assetTransactions: { totalCount: 0, nodes: [] } }
+      );
+
+      const result = await asset.getTransactionHistory();
+
+      expect(result.data).toEqual([]);
+      expect(result.count).toEqual(new BigNumber(0));
+    });
+
     it('should read only the transactions of a holder and an Identity', async () => {
       const assetId = '12341234-1234-1234-1234-123412341234';
       const context = dsMockUtils.getContextInstance();
