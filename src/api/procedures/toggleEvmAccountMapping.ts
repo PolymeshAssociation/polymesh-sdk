@@ -76,14 +76,13 @@ export function getAuthorization(
   this: Procedure<ToggleEvmAccountMappingParams, void>
 ): ProcedureAuthorization {
   return {
-    permissions: {
-      // `revive.{map,unmap}_account` are gated by `ensure_signed` only — confirmed against the
-      // runtime — so they never consult `ExtrinsicPermissions`. Declaring the tags would make the
-      // pre-flight check stricter than the chain and reject secondary keys the chain accepts.
-      transactions: [],
-      assets: [],
-      portfolios: [],
-    },
+    /*
+     * `revive.{map,unmap}_account` are gated by `ensure_signed` only, so the chain consults no
+     *   `ExtrinsicPermissions` and accepts a signer with no Identity. `true` rather than empty
+     *   arrays: an empty `SimplePermissions` still reads the key's permissions from chain, which
+     *   throws for an Account with no Identity
+     */
+    permissions: true,
   };
 }
 

@@ -48,12 +48,12 @@ export async function prepareRevokeSubsidy(
  */
 export const revokeSubsidy = (): Procedure<RevokeSubsidyParams, void> =>
   new Procedure(prepareRevokeSubsidy, {
-    roles: [],
-    permissions: {
-      assets: [],
-      portfolios: [],
-      // every `relayer` extrinsic is gated by `ensure_signed` alone, so the chain never
-      // consults `ExtrinsicPermissions` - no permission grant can satisfy this tag
-      transactions: [],
-    },
+    /*
+     * every `relayer` extrinsic is gated by `ensure_signed` alone, so the chain consults no
+     *   `ExtrinsicPermissions` and accepts a signer with no Identity. `true` rather than empty
+     *   arrays: an empty `SimplePermissions` still reads the key's permissions from chain, which
+     *   throws for an Account with no Identity. No `roles` for the same reason: even an empty list
+     *   requires an Identity
+     */
+    permissions: true,
   });
