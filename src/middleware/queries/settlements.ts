@@ -126,17 +126,26 @@ function withMiddlewareIds(filters: Record<string, unknown>): Record<string, unk
   );
 }
 
+/**
+ * @hidden
+ */
 export interface InstructionsQueryFilters {
   id?: BigNumber;
   venueId?: BigNumber;
   status?: InstructionStatusEnum;
 }
 
+/**
+ * @hidden
+ */
 export interface InstructionEventsQueryFilters {
   instructionId: BigNumber;
   event?: InstructionEventEnum;
 }
 
+/**
+ * @hidden
+ */
 export interface InstructionAffirmationsQueryFilters {
   instructionId: BigNumber;
   status?: AffirmStatusEnum;
@@ -144,6 +153,9 @@ export interface InstructionAffirmationsQueryFilters {
   isMediator?: boolean;
 }
 
+/**
+ * @hidden
+ */
 export interface LegsQueryFilters {
   instructionId: BigNumber;
   legType?: LegTypeEnum;

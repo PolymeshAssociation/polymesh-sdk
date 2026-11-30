@@ -211,6 +211,9 @@ export function heldNftsQuery(
   };
 }
 
+/**
+ * @hidden
+ */
 export interface AssetTransactionFilters {
   assetId: string;
   /**
@@ -360,8 +363,9 @@ export function holdingsQuery(
   // `id` is `<asset id>/<portfolio id or address>`, unique per holder of the Asset
   const ordering = orderByClause(orderBy ?? [HoldingsOrderBy.AmountDesc], [HoldingsOrderBy.IdAsc]);
 
-  // a holding row is kept once its holder has sent everything, so a holder that holds nothing and
-  // has nothing frozen is left out here, where `totalCount` still describes the page's set
+  // a holding row is kept once its holder has sent everything, so a holder that holds nothing, has
+  // nothing frozen and is not frozen outright is left out here, where `totalCount` still describes
+  // the page's set
   const query = gql`
     query HoldingsQuery($assetId: String!, $size: Int, $start: Int) {
       holdings(

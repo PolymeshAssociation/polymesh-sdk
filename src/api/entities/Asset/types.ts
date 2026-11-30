@@ -232,12 +232,16 @@ export interface BaseHistoricAssetTransaction extends EventIdentifier {
   toAccount: Account | null;
 
   /**
-   * Identity of the sender when the transaction happened. Null for an issuance
+   * Identity of the sender when the transaction happened. Null when there is no sender (an
+   *   issuance) or when the sender is an Account the middleware knows no Identity for. Do not read
+   *   a null alone as an issuance: check `event`
    */
   fromIdentity: Identity | null;
 
   /**
-   * Identity of the receiver when the transaction happened. Null for a redemption
+   * Identity of the receiver when the transaction happened. Null when there is no receiver (a
+   *   redemption) or when the receiver is an Account the middleware knows no Identity for. Do not
+   *   read a null alone as a redemption: check `event`
    */
   toIdentity: Identity | null;
 
