@@ -138,6 +138,7 @@ describe('quitSubsidy procedure', () => {
         accountFrozen: false,
         noIdentity: false,
       });
+      expect(signingAccount.checkPermissions).not.toHaveBeenCalled();
     });
   });
 });
