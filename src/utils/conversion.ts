@@ -5717,6 +5717,31 @@ export function middlewareAssetTransactionToHistoricTransaction(
 /**
  * @hidden
  *
+ * The NFTs a transaction of an NFT collection moved
+ *
+ * @throws if the middleware gave no NFT IDs for the transaction
+ */
+export function middlewareAssetTransactionToNfts(
+  transaction: MiddlewareAssetTransaction,
+  assetId: string,
+  context: Context
+): Nft[] {
+  const { nftIds, id } = transaction;
+
+  if (!nftIds) {
+    throw new PolymeshError({
+      code: ErrorCode.DataUnavailable,
+      message: 'The middleware returned a transaction of an NFT collection with no NFT IDs',
+      data: { id, assetId },
+    });
+  }
+
+  return (nftIds as string[]).map(nftId => new Nft({ assetId, id: new BigNumber(nftId) }, context));
+}
+
+/**
+ * @hidden
+ *
  * A transaction of a holder, which is of a fungible Asset or of an NFT collection
  *
  * @throws if the transaction is of an NFT collection but the middleware gave no NFT IDs
@@ -5725,7 +5750,7 @@ export function middlewareAssetTransactionToHistoricHolderTransaction(
   transaction: MiddlewareAssetTransaction,
   context: Context
 ): HistoricHolderTransaction {
-  const { asset, nftIds, id } = transaction;
+  const { asset } = transaction;
 
   // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
   const { id: middlewareAssetId, isNftCollection } = asset!;
@@ -5733,20 +5758,10 @@ export function middlewareAssetTransactionToHistoricHolderTransaction(
   const base = middlewareAssetTransactionToHistoricTransaction(transaction, context);
 
   if (isNftCollection) {
-    if (!nftIds) {
-      throw new PolymeshError({
-        code: ErrorCode.DataUnavailable,
-        message: 'The middleware returned a transaction of an NFT collection with no NFT IDs',
-        data: { id, assetId },
-      });
-    }
-
     return {
       ...base,
       asset: new NftCollection({ assetId }, context),
-      nfts: (nftIds as string[]).map(
-        nftId => new Nft({ assetId, id: new BigNumber(nftId) }, context)
-      ),
+      nfts: middlewareAssetTransactionToNfts(transaction, assetId, context),
     };
   }
 
