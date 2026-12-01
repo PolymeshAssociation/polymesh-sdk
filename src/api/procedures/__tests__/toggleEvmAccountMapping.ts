@@ -3,6 +3,7 @@ import { encodeAddress, ethereumEncode, keccakAsU8a } from '@polkadot/util-crypt
 import BigNumber from 'bignumber.js';
 
 import {
+  getAuthorization,
   prepareToggleEvmAccountMapping,
   toggleEvmAccountMapping,
   ToggleEvmAccountMappingParams,
@@ -120,6 +121,12 @@ describe('toggleEvmAccountMapping procedure', () => {
   });
 
   describe('authorization', () => {
+    it('should require no permissions', () => {
+      const proc = procedureMockUtils.getInstance<ToggleEvmAccountMappingParams, void>(mockContext);
+
+      expect(getAuthorization.call(proc)).toEqual({ permissions: true });
+    });
+
     it('should authorize a signing Account with no Identity', async () => {
       const signingAccount = entityMockUtils.getAccountInstance({ getIdentity: null });
       // reading the permissions of an Account with no Identity throws
@@ -138,6 +145,7 @@ describe('toggleEvmAccountMapping procedure', () => {
         accountFrozen: false,
         noIdentity: false,
       });
+      expect(signingAccount.checkPermissions).not.toHaveBeenCalled();
     });
   });
 });
