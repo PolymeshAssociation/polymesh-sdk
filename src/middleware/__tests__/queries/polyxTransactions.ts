@@ -55,7 +55,7 @@ describe('polyxTransactionsQuery', () => {
       PolyxEntriesOrderBy.CreatedEventIdAsc
     );
 
-    expect(print(query)).toContain('orderBy: [CREATED_EVENT_ID_ASC, ID_DESC]');
+    expect(print(query)).toContain('orderBy: [CREATED_EVENT_ID_ASC, ID_ASC]');
   });
 
   it('should select the unsigned amount', () => {

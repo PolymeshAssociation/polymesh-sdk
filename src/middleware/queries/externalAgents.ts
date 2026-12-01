@@ -61,10 +61,11 @@ export function assetAgentHistoryQuery(
 ): QueryOptions<PaginatedQueryArgs<QueryArgs<AssetAgentHistory, 'assetId'>>> {
   // one event can change several agents. `id` is `<block>/<event index>/<did>`, zero padded, so it
   // breaks the tie and keeps the order total
-  const ordering = orderByClause(orderBy, [
-    AssetAgentHistoriesOrderBy.CreatedEventIdDesc,
-    AssetAgentHistoriesOrderBy.IdDesc,
-  ]);
+  const ordering = orderByClause(
+    orderBy,
+    [AssetAgentHistoriesOrderBy.IdDesc],
+    [AssetAgentHistoriesOrderBy.CreatedEventIdDesc, AssetAgentHistoriesOrderBy.IdDesc]
+  );
 
   const query = gql`
     query AssetAgentHistoryQuery($assetId: String!, $size: Int, $start: Int) {

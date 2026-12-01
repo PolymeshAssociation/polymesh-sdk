@@ -1,20 +1,30 @@
 import BigNumber from 'bignumber.js';
 import { print } from 'graphql';
 
-import { assetTransactionQuery } from '~/middleware/queries/assets';
+import { assetTransactionQuery, holdingsQuery } from '~/middleware/queries/assets';
+import { authorizationsQuery } from '~/middleware/queries/authorizations';
 import { customClaimTypeQuery } from '~/middleware/queries/claims';
 import { distributionPaymentsQuery } from '~/middleware/queries/distributions';
 import { eventsByArgs } from '~/middleware/queries/events';
-import { assetAgentActionsQuery } from '~/middleware/queries/externalAgents';
+import {
+  assetAgentActionsQuery,
+  assetAgentHistoryQuery,
+} from '~/middleware/queries/externalAgents';
 import { extrinsicsByArgs } from '~/middleware/queries/extrinsics';
 import { multiSigProposalsQuery } from '~/middleware/queries/multisigs';
 import { polyxTransactionsQuery } from '~/middleware/queries/polyxTransactions';
 import { instructionAffirmationsQuery } from '~/middleware/queries/settlements';
 import { investmentsQuery } from '~/middleware/queries/stos';
 import {
+  AssetAgentActionsOrderBy,
+  AssetAgentHistoriesOrderBy,
   AssetTransactionsOrderBy,
+  AuthorizationsOrderBy,
+  DistributionPaymentsOrderBy,
   EventIdEnum,
   EventsOrderBy,
+  HoldingsOrderBy,
+  InstructionAffirmationsOrderBy,
   InvestmentsOrderBy,
   ModuleIdEnum,
   MultiSigProposalsOrderBy,
@@ -105,11 +115,11 @@ describe('paginated query ordering', () => {
             AssetTransactionsOrderBy.CreatedEventIdDesc
           ).query
         ),
-        'orderBy: [CREATED_EVENT_ID_DESC, ID_ASC]',
+        'orderBy: [CREATED_EVENT_ID_DESC, ID_DESC]',
       ],
       [
         print(eventsByArgs(eventType, undefined, undefined, EventsOrderBy.BlockIdDesc).query),
-        'orderBy: [BLOCK_ID_DESC, ID_ASC]',
+        'orderBy: [BLOCK_ID_DESC, ID_DESC]',
       ],
       [
         print(
@@ -120,7 +130,7 @@ describe('paginated query ordering', () => {
             MultiSigProposalsOrderBy.StatusAsc
           ).query
         ),
-        'orderBy: [STATUS_ASC, PROPOSAL_ID_DESC]',
+        'orderBy: [STATUS_ASC, PROPOSAL_ID_ASC]',
       ],
       [
         print(
@@ -158,4 +168,147 @@ describe('paginated query ordering', () => {
   it('should order by the unique key alone when a caller supplies nothing', () => {
     expect(print(investmentsQuery({ stoId }).query)).toContain(ID_ASC);
   });
+
+  it('should break ties in the direction of the key the caller orders by', () => {
+    const asc = print(
+      assetAgentHistoryQuery({ assetId }, undefined, undefined, [
+        AssetAgentHistoriesOrderBy.CreatedEventIdAsc,
+      ]).query
+    );
+    const desc = print(
+      assetAgentHistoryQuery({ assetId }, undefined, undefined, [
+        AssetAgentHistoriesOrderBy.CreatedEventIdDesc,
+      ]).query
+    );
+
+    expect(asc).toContain('orderBy: [CREATED_EVENT_ID_ASC, ID_ASC]');
+    expect(desc).toContain('orderBy: [CREATED_EVENT_ID_DESC, ID_DESC]');
+  });
+});
+
+describe('queries that read newest first', () => {
+  const instructionId = new BigNumber(1);
+
+  type Builder = (orderBy?: string) => string;
+
+  // name, builder, default ordering, a column to order by, the unique key behind it
+  const cases: [string, Builder, string, string, string][] = [
+    [
+      'assetAgentHistoryQuery',
+      (orderBy?: string): string =>
+        print(
+          assetAgentHistoryQuery(
+            { assetId },
+            undefined,
+            undefined,
+            orderBy as AssetAgentHistoriesOrderBy
+          ).query
+        ),
+      'CREATED_EVENT_ID_DESC, ID_DESC',
+      'IDENTITY_ID',
+      'ID',
+    ],
+    [
+      'assetAgentActionsQuery',
+      (orderBy?: string): string =>
+        print(
+          assetAgentActionsQuery(
+            { assetId },
+            undefined,
+            undefined,
+            orderBy as AssetAgentActionsOrderBy
+          ).query
+        ),
+      'CREATED_EVENT_ID_DESC',
+      'CALLER_ID',
+      'CREATED_EVENT_ID',
+    ],
+    [
+      'instructionAffirmationsQuery',
+      (orderBy?: string): string =>
+        print(
+          instructionAffirmationsQuery(
+            { instructionId },
+            undefined,
+            undefined,
+            orderBy as InstructionAffirmationsOrderBy
+          ).query
+        ),
+      'CREATED_EVENT_ID_DESC, ID_DESC',
+      'IDENTITY_ID',
+      'ID',
+    ],
+    [
+      'authorizationsQuery',
+      (orderBy?: string): string =>
+        print(
+          authorizationsQuery(
+            { toId: 'someDid' },
+            undefined,
+            undefined,
+            orderBy as AuthorizationsOrderBy
+          ).query
+        ),
+      'CREATED_EVENT_ID_ASC',
+      'DATA',
+      'CREATED_EVENT_ID',
+    ],
+    [
+      'investmentsQuery',
+      (orderBy?: string): string =>
+        print(
+          investmentsQuery({ stoId }, undefined, undefined, orderBy as InvestmentsOrderBy).query
+        ),
+      'ID_ASC',
+      'OFFERING_TOKEN',
+      'ID',
+    ],
+    [
+      'distributionPaymentsQuery',
+      (orderBy?: string): string =>
+        print(
+          distributionPaymentsQuery(
+            { distributionId: '1' },
+            undefined,
+            undefined,
+            orderBy as DistributionPaymentsOrderBy
+          ).query
+        ),
+      'ID_ASC',
+      'AMOUNT',
+      'ID',
+    ],
+    [
+      'holdingsQuery',
+      (orderBy?: string): string =>
+        print(holdingsQuery({ assetId }, undefined, undefined, orderBy as HoldingsOrderBy).query),
+      'AMOUNT_DESC, ID_ASC',
+      'AMOUNT',
+      'ID',
+    ],
+    [
+      'assetTransactionQuery',
+      (orderBy?: string): string =>
+        print(
+          assetTransactionQuery(
+            { assetId },
+            undefined,
+            undefined,
+            orderBy as AssetTransactionsOrderBy
+          ).query
+        ),
+      'ID_ASC',
+      'AMOUNT',
+      'ID',
+    ],
+  ];
+
+  it.each(cases)(
+    '%s should read its default order, and tiebreak in the caller direction',
+    (_name, build, defaultOrder, column, unique) => {
+      expect(build()).toContain(`orderBy: [${defaultOrder}]`);
+      expect(build(`${column}_ASC`)).toContain(`orderBy: [${column}_ASC, ${unique}_ASC]`);
+      expect(build(`${column}_DESC`)).toContain(`orderBy: [${column}_DESC, ${unique}_DESC]`);
+    }
+  );
 });

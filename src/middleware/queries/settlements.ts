@@ -288,10 +288,11 @@ export function instructionAffirmationsQuery(
   });
 
   // every holder's row is created with the instruction, so `createdEventId` ties and `id` decides
-  const ordering = orderByClause(orderBy, [
-    InstructionAffirmationsOrderBy.CreatedEventIdDesc,
-    InstructionAffirmationsOrderBy.IdDesc,
-  ]);
+  const ordering = orderByClause(
+    orderBy,
+    [InstructionAffirmationsOrderBy.IdDesc],
+    [InstructionAffirmationsOrderBy.CreatedEventIdDesc, InstructionAffirmationsOrderBy.IdDesc]
+  );
 
   const query = gql`
     query InstructionAffirmationsQuery

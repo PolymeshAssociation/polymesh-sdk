@@ -205,9 +205,42 @@ describe('orderByClause', () => {
   });
 
   it('should append every key a query needs to decide a row', () => {
-    expect(orderByClause(AMOUNT_ASC, ['CREATED_BLOCK_ID_DESC', ID_DESC])).toBe(
-      `${AMOUNT_ASC}, CREATED_BLOCK_ID_DESC, ${ID_DESC}`
+    expect(orderByClause(AMOUNT_ASC, ['CREATED_BLOCK_ID_ASC', ID_ASC])).toBe(
+      `${AMOUNT_ASC}, CREATED_BLOCK_ID_ASC, ${ID_ASC}`
     );
+  });
+
+  it('should run the unique keys in the direction of the first key the caller supplied', () => {
+    // a query that reads newest first by default still pairs an ascending key with an ascending one
+    expect(orderByClause('CREATED_EVENT_ID_ASC', [ID_DESC])).toBe(
+      `CREATED_EVENT_ID_ASC, ${ID_ASC}`
+    );
+    expect(orderByClause('CREATED_EVENT_ID_DESC', [ID_ASC])).toBe(
+      `CREATED_EVENT_ID_DESC, ${ID_DESC}`
+    );
+    expect(orderByClause([AMOUNT_ASC, DATETIME_DESC], [ID_DESC])).toBe(
+      `${AMOUNT_ASC}, ${DATETIME_DESC}, ${ID_ASC}`
+    );
+    expect(orderByClause(DATETIME_DESC, ['CREATED_EVENT_ID_ASC', ID_ASC])).toBe(
+      `${DATETIME_DESC}, CREATED_EVENT_ID_DESC, ${ID_DESC}`
+    );
+  });
+
+  it('should leave a unique key as it is when the first key the caller supplied has no direction', () => {
+    expect(orderByClause('AMOUNT', [ID_DESC])).toBe(`AMOUNT, ${ID_DESC}`);
+  });
+
+  it('should use the default ordering only when the caller supplies none', () => {
+    const defaultOrder = ['CREATED_EVENT_ID_DESC', ID_DESC];
+
+    expect(orderByClause(undefined, [ID_DESC], defaultOrder)).toBe(
+      `CREATED_EVENT_ID_DESC, ${ID_DESC}`
+    );
+    expect(orderByClause([], [ID_DESC], defaultOrder)).toBe(`CREATED_EVENT_ID_DESC, ${ID_DESC}`);
+    expect(orderByClause('CREATED_EVENT_ID_ASC', [ID_DESC], defaultOrder)).toBe(
+      `CREATED_EVENT_ID_ASC, ${ID_ASC}`
+    );
+    expect(orderByClause(AMOUNT_ASC, [ID_DESC], defaultOrder)).toBe(`${AMOUNT_ASC}, ${ID_ASC}`);
   });
 });
 

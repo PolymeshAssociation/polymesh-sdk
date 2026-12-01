@@ -56,16 +56,14 @@ describe('assetAgentHistoryQuery', () => {
       AssetAgentHistoriesOrderBy.CreatedEventIdAsc
     );
 
-    expect(print(result.query)).toContain('orderBy: [CREATED_EVENT_ID_ASC, ID_DESC]');
+    expect(print(result.query)).toContain('orderBy: [CREATED_EVENT_ID_ASC, ID_ASC]');
 
     result = assetAgentHistoryQuery({ assetId: 'SOME_TICKER' }, undefined, undefined, [
       AssetAgentHistoriesOrderBy.IdentityIdAsc,
       AssetAgentHistoriesOrderBy.IdAsc,
     ]);
 
-    expect(print(result.query)).toContain(
-      'orderBy: [IDENTITY_ID_ASC, ID_ASC, CREATED_EVENT_ID_DESC]'
-    );
+    expect(print(result.query)).toContain('orderBy: [IDENTITY_ID_ASC, ID_ASC]');
   });
 });
 
