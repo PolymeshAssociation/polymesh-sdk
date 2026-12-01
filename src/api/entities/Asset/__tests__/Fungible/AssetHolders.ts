@@ -308,7 +308,7 @@ describe('AssetHolder class', () => {
         next: null,
         count: new BigNumber(0),
       });
-      expect(print(holdingsQuery({ assetId }).query)).toContain('orderBy: [AMOUNT_DESC, ID_ASC]');
+      expect(print(holdingsQuery({ assetId }).query)).toContain('orderBy: [AMOUNT_DESC, ID_DESC]');
       expect(
         print(holdingsQuery({ assetId }, undefined, undefined, HoldingsOrderBy.IdentityIdAsc).query)
       ).toContain('orderBy: [IDENTITY_ID_ASC, ID_ASC]');
