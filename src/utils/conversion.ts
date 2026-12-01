@@ -5342,7 +5342,153 @@ export function middlewarePermissionsDataToPermissions(
   };
 }
 
-/* eslint-disable @typescript-eslint/no-non-null-assertion */
+/**
+ * @hidden
+ */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @hidden
+ *
+ * @throws always, with the row the middleware returned
+ */
+function throwInvalidAuthorizationData(type: AuthTypeEnum, data: string | undefined): never {
+  throw new PolymeshError({
+    code: ErrorCode.UnexpectedError,
+    message: `The middleware returned data of an unexpected shape for an Authorization of type ${type}`,
+    data: { type, data },
+  });
+}
+
+/**
+ * @hidden
+ */
+function parseMiddlewareAuthorizationData(type: AuthTypeEnum, data?: string): unknown {
+  if (data === undefined) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(data);
+  } catch {
+    throw new PolymeshError({
+      code: ErrorCode.UnexpectedError,
+      message: `The middleware returned data that is not valid JSON for an Authorization of type ${type}`,
+      data: { type, data },
+    });
+  }
+}
+
+/**
+ * @hidden
+ */
+function middlewareAddRelayerPayingKeyDataToAuthorization(
+  parsed: unknown,
+  data: string | undefined,
+  context: Context
+): Authorization {
+  // data is received in the format - ["<beneficiary>","<subsidizer>",1000000000]
+  const [beneficiary, subsidizer, allowance] = Array.isArray(parsed) ? parsed : [];
+
+  if (!beneficiary || !subsidizer || allowance === undefined) {
+    throw new PolymeshError({
+      code: ErrorCode.ValidationError,
+      message: 'Invalid data string passed.',
+      data: {
+        data,
+      },
+    });
+  }
+
+  return {
+    type: AuthorizationType.OldAddRelayerPayingKey,
+    value: {
+      beneficiary: new Account({ address: beneficiary }, context),
+      subsidizer: new Account({ address: subsidizer }, context),
+      allowance: new BigNumber(allowance).shiftedBy(-6),
+    },
+  };
+}
+
+/**
+ * @hidden
+ */
+function middlewareBecomeAgentDataToAuthorization(
+  parsed: unknown,
+  invalid: () => never,
+  context: Context
+): Authorization {
+  // data is received in the format - ["<asset id>",{"full":null}]
+  if (!Array.isArray(parsed)) {
+    return invalid();
+  }
+
+  const [assetId, agentGroup] = parsed;
+
+  if (typeof assetId !== 'string' || !isObject(agentGroup)) {
+    return invalid();
+  }
+
+  return {
+    type: AuthorizationType.BecomeAgent,
+    value: middlewareAgentGroupDataToPermissionGroup(
+      assetId,
+      agentGroup as Record<string, null | number>,
+      context
+    ),
+  };
+}
+
+/**
+ * @hidden
+ */
+function middlewarePortfolioCustodyDataToAuthorization(
+  parsed: unknown,
+  invalid: () => never,
+  context: Context
+): Authorization {
+  if (!isObject(parsed) || typeof parsed.did !== 'string' || !isObject(parsed.kind)) {
+    return invalid();
+  }
+
+  return {
+    type: AuthorizationType.PortfolioCustody,
+    value: middlewarePortfolioDataToPortfolio(
+      parsed as { did: string; kind: { default: null } | { user: number } },
+      context
+    ),
+  };
+}
+
+/**
+ * @hidden
+ */
+function middlewarePermissionsAuthorizationData(
+  type: AuthorizationType.JoinIdentity | AuthorizationType.RotatePrimaryKeyToSecondary,
+  parsed: unknown,
+  data: string | undefined,
+  invalid: () => never,
+  context: Context
+): Authorization {
+  // data is received in the format - {"asset":{"whole":null},"extrinsic":{"whole":null},"portfolio":{"whole":null}}
+  if (
+    !isObject(parsed) ||
+    !isObject(parsed.asset) ||
+    !isObject(parsed.extrinsic) ||
+    !isObject(parsed.portfolio)
+  ) {
+    return invalid();
+  }
+
+  return {
+    type,
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    value: middlewarePermissionsDataToPermissions(data!, context),
+  };
+}
+
 /**
  * @hidden
  */
@@ -5352,85 +5498,61 @@ export function middlewareAuthorizationDataToAuthorization(
   data?: string
 ): Authorization {
   // the middleware stores the data of every authorization type JSON encoded
-  const parsed = data === undefined ? null : JSON.parse(data);
+  const parsed = parseMiddlewareAuthorizationData(type, data);
+
+  const invalid = (): never => throwInvalidAuthorizationData(type, data);
+  const assertString = (value: unknown): string => (typeof value === 'string' ? value : invalid());
 
   switch (type) {
     case AuthTypeEnum.AttestPrimaryKeyRotation:
       return {
         type: AuthorizationType.AttestPrimaryKeyRotation,
-        value: new Identity({ did: parsed }, context),
+        value: new Identity({ did: assertString(parsed) }, context),
       };
     case AuthTypeEnum.RotatePrimaryKey: {
       return {
         type: AuthorizationType.RotatePrimaryKey,
       };
     }
-    case AuthTypeEnum.RotatePrimaryKeyToSecondary: {
-      return {
-        type: AuthorizationType.RotatePrimaryKeyToSecondary,
-        value: middlewarePermissionsDataToPermissions(data!, context),
-      };
-    }
-    case AuthTypeEnum.JoinIdentity: {
-      return {
-        type: AuthorizationType.JoinIdentity,
-        value: middlewarePermissionsDataToPermissions(data!, context),
-      };
-    }
+    case AuthTypeEnum.RotatePrimaryKeyToSecondary:
+      return middlewarePermissionsAuthorizationData(
+        AuthorizationType.RotatePrimaryKeyToSecondary,
+        parsed,
+        data,
+        invalid,
+        context
+      );
+    case AuthTypeEnum.JoinIdentity:
+      return middlewarePermissionsAuthorizationData(
+        AuthorizationType.JoinIdentity,
+        parsed,
+        data,
+        invalid,
+        context
+      );
     case AuthTypeEnum.AddMultiSigSigner:
       return {
         type: AuthorizationType.AddMultiSigSigner,
-        value: parsed,
+        value: assertString(parsed),
       };
-    case AuthTypeEnum.AddRelayerPayingKey: {
-      // data is received in the format - ["<beneficiary>","<subsidizer>",1000000000]
-      const [beneficiary, subsidizer, allowance] = parsed ?? [];
-
-      if (!beneficiary || !subsidizer || allowance === undefined) {
-        throw new PolymeshError({
-          code: ErrorCode.ValidationError,
-          message: 'Invalid data string passed.',
-          data: {
-            data,
-          },
-        });
-      }
-
-      return {
-        type: AuthorizationType.OldAddRelayerPayingKey,
-        value: {
-          beneficiary: new Account({ address: beneficiary }, context),
-          subsidizer: new Account({ address: subsidizer }, context),
-          allowance: new BigNumber(allowance).shiftedBy(-6),
-        },
-      };
-    }
-    case AuthTypeEnum.BecomeAgent: {
-      // data is received in the format - ["<asset id>",{"full":null}]
-      const [assetId, agentGroup] = parsed;
-      return {
-        type: AuthorizationType.BecomeAgent,
-        value: middlewareAgentGroupDataToPermissionGroup(assetId, agentGroup, context),
-      };
-    }
+    case AuthTypeEnum.AddRelayerPayingKey:
+      return middlewareAddRelayerPayingKeyDataToAuthorization(parsed, data, context);
+    case AuthTypeEnum.BecomeAgent:
+      return middlewareBecomeAgentDataToAuthorization(parsed, invalid, context);
     case AuthTypeEnum.TransferTicker:
       return {
         type: AuthorizationType.TransferTicker,
         // the middleware keeps the ticker right padded with spaces
-        value: coerceHexToString(parsed).trimEnd(),
+        value: coerceHexToString(assertString(parsed)).trimEnd(),
       };
     case AuthTypeEnum.TransferAssetOwnership: {
       return {
         type: AuthorizationType.TransferAssetOwnership,
-        value: middlewareAssetValueToAssetId(parsed),
+        value: middlewareAssetValueToAssetId(assertString(parsed)),
       };
     }
-    case AuthTypeEnum.PortfolioCustody: {
-      return {
-        type: AuthorizationType.PortfolioCustody,
-        value: middlewarePortfolioDataToPortfolio(parsed, context),
-      };
-    }
+    case AuthTypeEnum.PortfolioCustody:
+      return middlewarePortfolioCustodyDataToAuthorization(parsed, invalid, context);
   }
 
   throw new PolymeshError({
@@ -5441,8 +5563,6 @@ export function middlewareAuthorizationDataToAuthorization(
     },
   });
 }
-
-/* eslint-enable @typescript-eslint/no-non-null-assertion */
 
 /**
  * @hidden

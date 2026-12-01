@@ -1475,22 +1475,38 @@ describe('warnUnexpectedSqVersion', () => {
     warnSpy.mockRestore();
   });
 
-  it('should not log a warning if SDK is initialized with the correct Middleware V2 version', async () => {
-    dsMockUtils.createApolloQueryMock(latestSqVersionQuery(), {
-      subqueryVersions: {
-        nodes: [
-          {
-            version: '19.6.0',
-          },
-        ],
-      },
-    });
-    const promise = warnUnexpectedSqVersion(dsMockUtils.getContextInstance());
+  it.each(['20.0.0-alpha.1', '20.0.0-alpha.3', '20.0.0', '20.1.2'])(
+    'should not log a warning if SDK is initialized with the correct Middleware V2 version %s',
+    async version => {
+      dsMockUtils.createApolloQueryMock(latestSqVersionQuery(), {
+        subqueryVersions: {
+          nodes: [
+            {
+              version,
+            },
+          ],
+        },
+      });
+      const promise = warnUnexpectedSqVersion(dsMockUtils.getContextInstance());
 
-    await expect(promise).resolves.not.toThrow();
+      await expect(promise).resolves.not.toThrow();
 
-    expect(warnSpy).not.toHaveBeenCalled();
-  });
+      expect(warnSpy).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['19.6.0', '20.0.0-alpha.0', '9.6.0'])(
+    'should log a warning for the older Middleware V2 version %s',
+    async version => {
+      dsMockUtils.createApolloQueryMock(latestSqVersionQuery(), {
+        subqueryVersions: { nodes: [{ version }] },
+      });
+
+      await warnUnexpectedSqVersion(dsMockUtils.getContextInstance());
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it('should log a warning for incompatible SubQuery version', async () => {
     dsMockUtils.createApolloQueryMock(latestSqVersionQuery(), {

@@ -11367,6 +11367,79 @@ describe('middlewareAuthorizationDataToAuthorization', () => {
     ).toThrow('Unsupported Authorization Type');
   });
 
+  it('should throw if the data of an Authorization is not valid JSON', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    expect.assertions(3);
+
+    try {
+      middlewareAuthorizationDataToAuthorization(context, AuthTypeEnum.BecomeAgent, '{not json');
+    } catch (error) {
+      expect(error).toBeInstanceOf(PolymeshError);
+      expect((error as PolymeshError).message).toContain('not valid JSON');
+      expect((error as PolymeshError).data).toEqual({
+        type: AuthTypeEnum.BecomeAgent,
+        data: '{not json',
+      });
+    }
+  });
+
+  it('should throw a clear error if the data of an Authorization has the wrong shape', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    const cases: [AuthTypeEnum, string | undefined][] = [
+      [AuthTypeEnum.AttestPrimaryKeyRotation, undefined],
+      [AuthTypeEnum.AttestPrimaryKeyRotation, 'null'],
+      [AuthTypeEnum.AttestPrimaryKeyRotation, '1'],
+      [AuthTypeEnum.RotatePrimaryKeyToSecondary, undefined],
+      [AuthTypeEnum.RotatePrimaryKeyToSecondary, 'null'],
+      [AuthTypeEnum.RotatePrimaryKeyToSecondary, '[]'],
+      [AuthTypeEnum.RotatePrimaryKeyToSecondary, '{"asset":{"whole":null}}'],
+      [AuthTypeEnum.JoinIdentity, 'null'],
+      [AuthTypeEnum.JoinIdentity, '"data"'],
+      [AuthTypeEnum.AddMultiSigSigner, 'null'],
+      [AuthTypeEnum.AddMultiSigSigner, '["a"]'],
+      [AuthTypeEnum.BecomeAgent, undefined],
+      [AuthTypeEnum.BecomeAgent, 'null'],
+      [AuthTypeEnum.BecomeAgent, '"data"'],
+      [AuthTypeEnum.BecomeAgent, '[]'],
+      [AuthTypeEnum.BecomeAgent, '[1,{"full":null}]'],
+      [AuthTypeEnum.BecomeAgent, '["0x3175523d22098ba7904b26051fbe7ed6",null]'],
+      [AuthTypeEnum.BecomeAgent, '["0x3175523d22098ba7904b26051fbe7ed6",[]]'],
+      [AuthTypeEnum.TransferTicker, 'null'],
+      [AuthTypeEnum.TransferTicker, '5'],
+      [AuthTypeEnum.TransferAssetOwnership, undefined],
+      [AuthTypeEnum.TransferAssetOwnership, 'null'],
+      [AuthTypeEnum.TransferAssetOwnership, '["0xd1e3a27af4768005b076457f9705565e"]'],
+      [AuthTypeEnum.PortfolioCustody, undefined],
+      [AuthTypeEnum.PortfolioCustody, 'null'],
+      [AuthTypeEnum.PortfolioCustody, '"data"'],
+      [AuthTypeEnum.PortfolioCustody, '{"did":"someDid"}'],
+      [AuthTypeEnum.PortfolioCustody, '{"did":1,"kind":{"default":null}}'],
+    ];
+
+    cases.forEach(([type, data]) => {
+      let error: PolymeshError | undefined;
+      try {
+        middlewareAuthorizationDataToAuthorization(context, type, data);
+      } catch (err) {
+        error = err as PolymeshError;
+      }
+
+      expect(error).toBeInstanceOf(PolymeshError);
+      expect(error?.message).toBe(
+        `The middleware returned data of an unexpected shape for an Authorization of type ${type}`
+      );
+      expect(error?.data).toEqual({ type, data });
+    });
+
+    ['null', '"data"', '5'].forEach(data => {
+      expect(() =>
+        middlewareAuthorizationDataToAuthorization(context, AuthTypeEnum.AddRelayerPayingKey, data)
+      ).toThrow('Invalid data string passed.');
+    });
+  });
+
   it('should convert every agent group of a BecomeAgent Authorization', () => {
     const context = dsMockUtils.getContextInstance();
     const assetId = '0x3175523d22098ba7904b26051fbe7ed6';
