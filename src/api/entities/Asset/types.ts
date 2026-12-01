@@ -9,7 +9,7 @@ import {
   NftCollection,
   NumberedPortfolio,
 } from '~/internal';
-import { EventIdEnum } from '~/middleware/types';
+import { AssetTransactionsOrderBy, EventIdEnum } from '~/middleware/types';
 import {
   Account,
   ClaimType,
@@ -18,6 +18,7 @@ import {
   EventIdentifier,
   MetadataDetails,
   MetadataType,
+  MiddlewarePaginationOptions,
   Nft,
   StatClaimIssuer,
   StatType,
@@ -306,6 +307,39 @@ export interface HistoricNftTransaction extends BaseHistoricAssetTransaction {
  * A transaction of a holder, who holds both fungible Assets and NFTs: `asset` tells the two apart
  */
 export type HistoricHolderTransaction = HistoricAssetTransaction | HistoricNftTransaction;
+
+/**
+ * The options the history of the transactions of a holder is read with
+ */
+export type HolderTransactionHistoryOptions = MiddlewarePaginationOptions & {
+  /**
+   * (optional) only the transactions of the Asset with this ticker
+   */
+  ticker?: string;
+  /**
+   * (optional) only the transactions of the Asset with this ID. It wins over `ticker` when it is
+   *   not empty
+   */
+  assetId?: string;
+  /**
+   * (optional) how to order the rows. `id` is the block and the index of the event in it, so it is
+   *   chain order. Newest first (`AssetTransactionsOrderBy.IdDesc`) by default
+   */
+  orderBy?: AssetTransactionsOrderBy | AssetTransactionsOrderBy[];
+};
+
+/**
+ * The options the history of the transactions of a portfolio or of an Identity is read with
+ */
+export type HolderTransactionHistoryFilters = HolderTransactionHistoryOptions & {
+  /**
+   * (optional) only the transfers whose event was emitted by an extrinsic this Account signed. A
+   *   transfer no extrinsic made, such as one the scheduler executed, never matches, and for a
+   *   settlement that is executed when its last affirmation is received only the Account of that
+   *   last affirmation matches. It does not select the Account as a holder
+   */
+  signer?: string;
+};
 
 /**
  * The data needed to uniquely identify a metadata specification

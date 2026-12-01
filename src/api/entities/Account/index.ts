@@ -21,10 +21,7 @@ import {
   EvmAddressType,
   HistoricPolyxTransaction,
 } from '~/api/entities/Account/types';
-import {
-  getHolderTransactionHistory,
-  HolderTransactionHistoryOptions,
-} from '~/api/entities/common/holderTransactionHistory';
+import { getHolderTransactionHistory } from '~/api/entities/common/holderTransactionHistory';
 import { Subsidies } from '~/api/entities/Subsidies';
 import {
   Authorizations,
@@ -50,6 +47,7 @@ import {
   ErrorCode,
   ExtrinsicData,
   HistoricHolderTransaction,
+  HolderTransactionHistoryOptions,
   MiddlewarePaginationOptions,
   MultiSigTx,
   NftOperatorApproval,
