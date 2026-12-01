@@ -305,6 +305,7 @@ import {
   isLeiValid,
   keyAndValueToStatUpdate,
   keyToAddress,
+  legacyTickerToAssetId,
   legToFungibleLeg,
   legToNonFungibleLeg,
   legToOffChainLeg,
@@ -11408,6 +11409,23 @@ describe('middlewareAuthorizationDataToAuthorization', () => {
   });
 });
 
+describe('legacyTickerToAssetId', () => {
+  it('should derive the Asset ID the chain gave the ticker', () => {
+    // the Asset ID that the chain holds for the ticker TICKLE
+    expect(legacyTickerToAssetId('0x5449434b4c45000000000000')).toBe(
+      'db21151a-6d43-848a-87d2-eadbc55c10d7'
+    );
+  });
+
+  it('should derive a distinct, valid v8 UUID for each ticker', () => {
+    const first = legacyTickerToAssetId('0x50524f544f41535345543100');
+    const second = legacyTickerToAssetId('0x5449434b4c45000000000000');
+
+    expect(first).not.toEqual(second);
+    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+});
+
 describe('middlewareAuthorizationDataToAuthorization of a legacy ticker', () => {
   beforeAll(() => {
     dsMockUtils.initMocks();
@@ -11421,21 +11439,17 @@ describe('middlewareAuthorizationDataToAuthorization of a legacy ticker', () => 
     dsMockUtils.cleanup();
   });
 
-  const protoTicker = '0x50524f544f41535345543100';
   const tickleTicker = '0x5449434b4c45000000000000';
-  const protoAssetId = '12341234-1234-1234-1234-123412341234';
-  const tickleAssetId = '56785678-5678-5678-5678-567856785678';
-  const legacyAssetIds = { [protoTicker]: protoAssetId, [tickleTicker]: tickleAssetId };
+  const tickleAssetId = 'db21151a-6d43-848a-87d2-eadbc55c10d7';
 
-  it('should read the Asset ID the chain gave the ticker', () => {
+  it('should give the Asset of the ticker the Asset ID derived from it', () => {
     const context = dsMockUtils.getContextInstance();
 
     expect(
       middlewareAuthorizationDataToAuthorization(
         context,
         AuthTypeEnum.TransferAssetOwnership,
-        JSON.stringify(tickleTicker),
-        legacyAssetIds
+        JSON.stringify(tickleTicker)
       )
     ).toEqual({ type: AuthorizationType.TransferAssetOwnership, value: tickleAssetId });
 
@@ -11443,13 +11457,12 @@ describe('middlewareAuthorizationDataToAuthorization of a legacy ticker', () => 
       middlewareAuthorizationDataToAuthorization(
         context,
         AuthTypeEnum.BecomeAgent,
-        JSON.stringify([protoTicker, { full: null }]),
-        legacyAssetIds
+        JSON.stringify([tickleTicker, { full: null }])
       )
     ).toEqual({
       type: AuthorizationType.BecomeAgent,
       value: expect.objectContaining({
-        asset: expect.objectContaining({ id: protoAssetId }),
+        asset: expect.objectContaining({ id: tickleAssetId }),
         type: PermissionGroupType.Full,
       }),
     });
@@ -11458,39 +11471,15 @@ describe('middlewareAuthorizationDataToAuthorization of a legacy ticker', () => 
       middlewareAuthorizationDataToAuthorization(
         context,
         AuthTypeEnum.BecomeAgent,
-        JSON.stringify([protoTicker, { custom: 2 }]),
-        legacyAssetIds
+        JSON.stringify([tickleTicker, { custom: 2 }])
       )
     ).toEqual({
       type: AuthorizationType.BecomeAgent,
       value: expect.objectContaining({
-        asset: expect.objectContaining({ id: protoAssetId }),
+        asset: expect.objectContaining({ id: tickleAssetId }),
         id: new BigNumber(2),
       }),
     });
-  });
-
-  it('should throw if the ticker has no Asset', () => {
-    const context = dsMockUtils.getContextInstance();
-    const expectedMessage =
-      'The authorization refers to the Asset by its ticker "TICKLE", and there is no Asset with that ticker';
-
-    expect(() =>
-      middlewareAuthorizationDataToAuthorization(
-        context,
-        AuthTypeEnum.TransferAssetOwnership,
-        JSON.stringify(tickleTicker),
-        {}
-      )
-    ).toThrow(expectedMessage);
-
-    expect(() =>
-      middlewareAuthorizationDataToAuthorization(
-        context,
-        AuthTypeEnum.BecomeAgent,
-        JSON.stringify([tickleTicker, { full: null }])
-      )
-    ).toThrow(expectedMessage);
   });
 });
 

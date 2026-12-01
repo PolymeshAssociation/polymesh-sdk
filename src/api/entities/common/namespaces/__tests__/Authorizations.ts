@@ -1,8 +1,5 @@
 import { bool } from '@polkadot/types';
-import {
-  PolymeshPrimitivesSecondaryKeySignatory,
-  PolymeshPrimitivesTicker,
-} from '@polkadot/types/lookup';
+import { PolymeshPrimitivesSecondaryKeySignatory } from '@polkadot/types/lookup';
 import { AuthorizationType as MeshAuthorizationType } from '@polymeshassociation/polymesh-types/polkadot/polymesh';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
@@ -453,95 +450,16 @@ describe('Authorizations class', () => {
       expect(result.count).toEqual(new BigNumber(4));
     });
 
-    it('should resolve the legacy tickers of the page to Asset IDs in one read', async () => {
+    it('should give the Asset of a legacy ticker the Asset ID derived from it', async () => {
       const did = 'someDid';
       const context = dsMockUtils.getContextInstance({ did });
       const identity = entityMockUtils.getIdentityInstance({ did });
       const authsNamespace = new Authorizations(identity, context);
 
-      const protoTicker = '0x50524f544f41535345543100';
-      const tickleTicker = '0x5449434b4c45000000000000';
-      const missingTicker = '0x4d495353494e4700000000' + '00';
-      const newAssetHex = '0xd1e3a27af4768005b076457f9705565e';
-      const protoAssetHex = '0x12341234123412341234123412341234';
-      const tickleAssetHex = '0x56785678567856785678567856785678';
-
-      const rawProto = 'rawProto' as unknown as PolymeshPrimitivesTicker;
-      const rawTickle = 'rawTickle' as unknown as PolymeshPrimitivesTicker;
-      when(context.createType)
-        .calledWith('PolymeshPrimitivesTicker', protoTicker)
-        .mockReturnValue(rawProto);
-      when(context.createType)
-        .calledWith('PolymeshPrimitivesTicker', tickleTicker)
-        .mockReturnValue(rawTickle);
-
-      const { multi } = dsMockUtils.createQueryMock('asset', 'tickerAssetId', {
-        multi: [
-          dsMockUtils.createMockOption(dsMockUtils.createMockAssetId(protoAssetHex)),
-          dsMockUtils.createMockOption(dsMockUtils.createMockAssetId(tickleAssetHex)),
-        ],
-      });
-
-      const rows = [
-        { type: AuthTypeEnum.BecomeAgent, data: JSON.stringify([protoTicker, { full: null }]) },
-        { type: AuthTypeEnum.TransferAssetOwnership, data: JSON.stringify(tickleTicker) },
-        { type: AuthTypeEnum.TransferAssetOwnership, data: JSON.stringify(newAssetHex) },
-        // the same ticker twice is read once
-        { type: AuthTypeEnum.TransferAssetOwnership, data: JSON.stringify(protoTicker) },
-        { type: AuthTypeEnum.RotatePrimaryKey, data: 'null' },
-      ];
-
       dsMockUtils.createApolloQueryMock(
         authorizationsQuery(
           { toId: did },
           undefined,
-          undefined,
-          AuthorizationsOrderBy.CreatedEventIdDesc
-        ),
-        {
-          authorizations: {
-            nodes: rows.map((row, index) => ({
-              id: new BigNumber(index + 1),
-              expiry: null,
-              fromId: 'alice',
-              toId: did,
-              ...row,
-            })),
-            totalCount: new BigNumber(rows.length),
-          },
-        }
-      );
-
-      const result = await authsNamespace.getHistoricalAuthorizations();
-
-      expect(multi).toHaveBeenCalledTimes(1);
-      expect(multi).toHaveBeenCalledWith([rawProto, rawTickle]);
-
-      expect(result.data.map(({ data }) => data)).toEqual([
-        {
-          type: AuthorizationType.BecomeAgent,
-          value: expect.objectContaining({
-            asset: expect.objectContaining({ id: hexToUuid(protoAssetHex) }),
-          }),
-        },
-        { type: AuthorizationType.TransferAssetOwnership, value: hexToUuid(tickleAssetHex) },
-        { type: AuthorizationType.TransferAssetOwnership, value: hexToUuid(newAssetHex) },
-        { type: AuthorizationType.TransferAssetOwnership, value: hexToUuid(protoAssetHex) },
-        { type: AuthorizationType.RotatePrimaryKey },
-      ]);
-
-      // a ticker with no Asset fails the read
-      const missingRaw = 'rawMissing' as unknown as PolymeshPrimitivesTicker;
-      when(context.createType)
-        .calledWith('PolymeshPrimitivesTicker', missingTicker)
-        .mockReturnValue(missingRaw);
-      dsMockUtils.createQueryMock('asset', 'tickerAssetId', {
-        multi: [dsMockUtils.createMockOption()],
-      });
-      dsMockUtils.createApolloQueryMock(
-        authorizationsQuery(
-          { toId: did },
-          new BigNumber(5),
           undefined,
           AuthorizationsOrderBy.CreatedEventIdDesc
         ),
@@ -549,12 +467,12 @@ describe('Authorizations class', () => {
           authorizations: {
             nodes: [
               {
-                id: new BigNumber(9),
+                id: new BigNumber(1),
                 expiry: null,
                 fromId: 'alice',
                 toId: did,
                 type: AuthTypeEnum.TransferAssetOwnership,
-                data: JSON.stringify(missingTicker),
+                data: JSON.stringify('0x5449434b4c45000000000000'),
               },
             ],
             totalCount: new BigNumber(1),
@@ -562,9 +480,14 @@ describe('Authorizations class', () => {
         }
       );
 
-      await expect(
-        authsNamespace.getHistoricalAuthorizations({ size: new BigNumber(5) })
-      ).rejects.toThrow('there is no Asset with that ticker');
+      const result = await authsNamespace.getHistoricalAuthorizations();
+
+      expect(result.data.map(({ data }) => data)).toEqual([
+        {
+          type: AuthorizationType.TransferAssetOwnership,
+          value: 'db21151a-6d43-848a-87d2-eadbc55c10d7',
+        },
+      ]);
     });
 
     it('should read an authorization row which holds no data', async () => {
