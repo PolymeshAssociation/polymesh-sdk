@@ -113,7 +113,7 @@ import {
   u8aToHex,
   u8aToString,
 } from '@polkadot/util';
-import { blake2AsHex, decodeAddress, encodeAddress } from '@polkadot/util-crypto';
+import { blake2AsHex, blake2AsU8a, decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import {
   AuthorizationType as MeshAuthorizationType,
   ComplianceReport,
@@ -5135,30 +5135,32 @@ export function isLegacyTickerHex(value: string): boolean {
 /**
  * @hidden
  *
- * Read the Asset ID of an authorization row. An Asset ID is read as is, a legacy ticker is
- *   looked up in `legacyAssetIds`, which maps the lowercase ticker hex to the Asset ID the chain gave it
+ * The Asset ID the chain gave to the Asset of a ticker when Asset IDs were introduced. The chain
+ *   derived it from the ticker alone (the first 16 bytes of the blake2 hash of `legacy_ticker`
+ *   followed by the 12 byte ticker, marked as a version 8 UUID), so it can be computed with no read
+ *   of the chain, and it holds for tickers that have been unlinked from their Asset since
+ *
+ * @param tickerHex - the 12 byte ticker, as a hex string
  */
-export function middlewareAssetValueToAssetId(
-  value: string,
-  legacyAssetIds?: Record<string, string>
-): string {
-  if (!isLegacyTickerHex(value)) {
-    return getAssetIdFromMiddleware(value);
-  }
+export function legacyTickerToAssetId(tickerHex: string): string {
+  const rawBytes = blake2AsU8a(u8aConcat(stringToU8a('legacy_ticker'), hexToU8a(tickerHex)), 128);
 
-  const assetId = legacyAssetIds?.[value.toLowerCase()];
+  // override the version bits to make it a valid v8 UUID
+  rawBytes[6] = (rawBytes[6]! & 0x0f) | 0x80;
+  // set the RFC4122 variant (bits 10xx)
+  rawBytes[8] = (rawBytes[8]! & 0x3f) | 0x80;
 
-  if (!assetId) {
-    const ticker = coerceHexToString(value).trim();
+  return hexToUuid(u8aToHex(rawBytes));
+}
 
-    throw new PolymeshError({
-      code: ErrorCode.DataUnavailable,
-      message: `The authorization refers to the Asset by its ticker "${ticker}", and there is no Asset with that ticker`,
-      data: { ticker },
-    });
-  }
-
-  return assetId;
+/**
+ * @hidden
+ *
+ * Read the Asset ID of an authorization row. An Asset ID is read as is, and a legacy ticker is
+ *   given the Asset ID that the chain derived from it
+ */
+export function middlewareAssetValueToAssetId(value: string): string {
+  return isLegacyTickerHex(value) ? legacyTickerToAssetId(value) : getAssetIdFromMiddleware(value);
 }
 
 /**
@@ -5167,10 +5169,9 @@ export function middlewareAssetValueToAssetId(
 export function middlewareAgentGroupDataToPermissionGroup(
   middlewareAssetId: string,
   agentGroup: Record<string, null | number>,
-  context: Context,
-  legacyAssetIds?: Record<string, string>
+  context: Context
 ): KnownPermissionGroup | CustomPermissionGroup {
-  const asset = middlewareAssetValueToAssetId(middlewareAssetId, legacyAssetIds);
+  const asset = middlewareAssetValueToAssetId(middlewareAssetId);
 
   let permissionGroupIdentifier: PermissionGroupIdentifier;
   if ('full' in agentGroup) {
@@ -5348,8 +5349,7 @@ export function middlewarePermissionsDataToPermissions(
 export function middlewareAuthorizationDataToAuthorization(
   context: Context,
   type: AuthTypeEnum,
-  data?: string,
-  legacyAssetIds?: Record<string, string>
+  data?: string
 ): Authorization {
   // the middleware stores the data of every authorization type JSON encoded
   const parsed = data === undefined ? null : JSON.parse(data);
@@ -5410,12 +5410,7 @@ export function middlewareAuthorizationDataToAuthorization(
       const [assetId, agentGroup] = parsed;
       return {
         type: AuthorizationType.BecomeAgent,
-        value: middlewareAgentGroupDataToPermissionGroup(
-          assetId,
-          agentGroup,
-          context,
-          legacyAssetIds
-        ),
+        value: middlewareAgentGroupDataToPermissionGroup(assetId, agentGroup, context),
       };
     }
     case AuthTypeEnum.TransferTicker:
@@ -5427,7 +5422,7 @@ export function middlewareAuthorizationDataToAuthorization(
     case AuthTypeEnum.TransferAssetOwnership: {
       return {
         type: AuthorizationType.TransferAssetOwnership,
-        value: middlewareAssetValueToAssetId(parsed, legacyAssetIds),
+        value: middlewareAssetValueToAssetId(parsed),
       };
     }
     case AuthTypeEnum.PortfolioCustody: {
