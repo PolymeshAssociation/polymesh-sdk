@@ -201,24 +201,38 @@ export function toOrderByList<Key>(orderBy?: Key | Key[]): Key[] {
  *
  * Build a paginated query's `orderBy` list from the ordering the caller supplied.
  *
- * What a caller asks for comes first, and the query's own ordering follows it, rather than being
- * replaced by it: `first`/`offset` paging over an order that does not decide every row repeats and
- * skips rows, so the keys that make the order unique are appended, except where the caller already
- * orders by that column and has said which direction they want it in
+ * What a caller asks for comes first, and the keys that make the order unique follow it, rather
+ * than being replaced by it: `first`/`offset` paging over an order that does not decide every row
+ * repeats and skips rows. Those keys are left out where the caller already orders by their column,
+ * and they run in the direction of the first key the caller gave, so that rows tied on what the
+ * caller asked for come back in the order the caller asked for
+ *
+ * When the caller supplies no ordering at all, `defaultOrder` is used as is
  *
  * @param orderBy - ordering the caller supplied, if any
- * @param tiebreaker - the keys that make this query's order unique, which are also its default
+ * @param unique - the keys that make this query's order unique, in the direction it reads by default
+ * @param defaultOrder - the ordering when the caller supplies none, which is `unique` unless passed
  */
 export function orderByClause<Key extends string>(
   orderBy: Key | Key[] | undefined,
-  tiebreaker: Key[]
+  unique: Key[],
+  defaultOrder: Key[] = unique
 ): string {
   const supplied = toOrderByList(orderBy);
-  const orderedColumns = new Set(supplied.map(orderByColumn));
 
-  return [...supplied, ...tiebreaker.filter(key => !orderedColumns.has(orderByColumn(key)))].join(
-    ', '
-  );
+  if (!supplied.length) {
+    return defaultOrder.join(', ');
+  }
+
+  const orderedColumns = new Set(supplied.map(orderByColumn));
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+  const direction = /_(ASC|DESC)$/.exec(supplied[0]!)?.[1];
+
+  const tiebreaker = unique
+    .filter(key => !orderedColumns.has(orderByColumn(key)))
+    .map(key => (direction ? (`${orderByColumn(key)}_${direction}` as Key) : key));
+
+  return [...supplied, ...tiebreaker].join(', ');
 }
 
 /**

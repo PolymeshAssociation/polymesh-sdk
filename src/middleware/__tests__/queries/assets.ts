@@ -255,7 +255,7 @@ describe('holder queries', () => {
         assetHoldersQuery({ identityId }, undefined, undefined, AssetHoldersOrderBy.CreatedAtDesc)
           .query
       )
-    ).toContain('orderBy: [CREATED_EVENT_ID_DESC, ASSET_ID_ASC]');
+    ).toContain('orderBy: [CREATED_EVENT_ID_DESC, ASSET_ID_DESC]');
     expect(
       print(
         nftHoldersQuery({ identityId }, undefined, undefined, AssetHoldersOrderBy.CreatedAtAsc)
@@ -267,7 +267,7 @@ describe('holder queries', () => {
         nftHoldersQuery({ identityId }, undefined, undefined, AssetHoldersOrderBy.CreatedAtDesc)
           .query
       )
-    ).toContain('orderBy: [CREATED_EVENT_ID_DESC, ASSET_ID_ASC]');
+    ).toContain('orderBy: [CREATED_EVENT_ID_DESC, ASSET_ID_DESC]');
   });
 
   it('should only read NFT collections', () => {

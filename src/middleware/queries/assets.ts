@@ -382,7 +382,11 @@ export function holdingsQuery(
   orderBy?: HoldingsOrderBy | HoldingsOrderBy[]
 ): QueryOptions<PaginatedQueryArgs<{ assetId: string }>> {
   // `id` is `<asset id>/<portfolio id or address>`, unique per holder of the Asset
-  const ordering = orderByClause(orderBy ?? [HoldingsOrderBy.AmountDesc], [HoldingsOrderBy.IdAsc]);
+  const ordering = orderByClause(
+    orderBy,
+    [HoldingsOrderBy.IdAsc],
+    [HoldingsOrderBy.AmountDesc, HoldingsOrderBy.IdAsc]
+  );
 
   // a holding row is kept once its holder has sent everything, so a holder that holds nothing, has
   // nothing frozen and is not frozen outright is left out here, where `totalCount` still describes
