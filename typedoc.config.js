@@ -115,6 +115,11 @@ const config = {
     },
   },
 
+  // Link the symbols of external packages that have no documentation of their own
+  externalSymbolLinkMappings: {
+    '@polymeshassociation/signing-manager-types': { SigningManager: '#' },
+  },
+
   // Block Tags Configuration
   // JSDoc tags that should be processed and displayed
   blockTags: [
