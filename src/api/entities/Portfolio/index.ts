@@ -596,19 +596,15 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
    *   the issuances and redemptions of Assets. A row is dated by its own event and holds a fungible
    *   Asset or an NFT collection, which `asset` tells apart
    *
-   * @param filters.signer - only the transfers whose event was emitted by an extrinsic this
-   *   Account signed. A transfer no extrinsic made, such as one the scheduler executed, never
-   *   matches, and for a settlement that is executed when its last affirmation is received only
-   *   the Account of that last affirmation matches. It does not select the Account as a holder
-   * @param filters.ticker - ticker involved in the transaction
-   * @param filters.assetId - Asset ID to filter by (overrides ticker if both provided)
-   * @param filters.size - page size
-   * @param filters.start - page offset
-   * @param filters.orderBy - how to order the rows, `AssetTransactionsOrderBy.IdDesc` (newest
-   *   first) by default. `id` is the block and the index of the event in it, so it is chain order
+   * @param filters - the signer, the Asset, the page and the order, see
+   *   `HolderTransactionHistoryFilters`
    *
    * @note uses the middlewareV2
    * @note supports pagination
+   * @note `signer` selects the transfers whose event was emitted by an extrinsic this Account
+   *   signed. A transfer no extrinsic made, such as one the scheduler executed, never matches, and
+   *   for a settlement that is executed when its last affirmation is received only the Account of
+   *   that last affirmation matches. It does not select the Account as a holder
    * @note to read settlements with their outcome, including failed, rejected and unexecuted
    *   Instructions, the other legs of an Instruction and its off-chain legs, use
    *   `settlements.getHistoricalInstructions` with this portfolio as its `senderHolder` or

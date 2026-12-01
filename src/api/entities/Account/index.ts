@@ -697,12 +697,7 @@ export class Account extends Entity<UniqueIdentifiers, string> {
    *   Identity, and the issuances and redemptions of Assets. A row is dated by its own event and
    *   holds a fungible Asset or an NFT collection, which `asset` tells apart
    *
-   * @param filters.ticker - ticker involved in the transaction
-   * @param filters.assetId - Asset ID to filter by (overrides ticker if both provided)
-   * @param filters.size - page size
-   * @param filters.start - page offset
-   * @param filters.orderBy - how to order the rows, `AssetTransactionsOrderBy.IdDesc` (newest
-   *   first) by default. `id` is the block and the index of the event in it, so it is chain order
+   * @param filters - the Asset, the page and the order, see `HolderTransactionHistoryOptions`
    *
    * @note uses the middlewareV2
    * @note supports pagination

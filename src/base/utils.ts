@@ -483,6 +483,9 @@ const buildFinalizedResult = async (
  */
 const DEFAULT_POLL_OPTIONS = { delayMs: 3000, maxAttempts: 10 };
 
+/**
+ * @hidden
+ */
 export const pollForTransactionFinalization = async (
   matcher: ExtrinsicMatcher,
   startingBlock: BigNumber,

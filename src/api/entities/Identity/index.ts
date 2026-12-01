@@ -419,8 +419,6 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
    *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
    *   that paging cannot repeat or skip a row
-   * @param opts.order - deprecated in favour of `orderBy`, which it means the same thing as.
-   *   Passing both throws, since neither can be said to have been meant
    *
    * @note uses the middlewareV2
    * @note supports pagination
@@ -533,8 +531,6 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
    *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
    *   that paging cannot repeat or skip a row
-   * @param opts.order - deprecated in favour of `orderBy`, which it means the same thing as.
-   *   Passing both throws, since neither can be said to have been meant
    *
    * @note uses the middlewareV2
    * @note supports pagination
