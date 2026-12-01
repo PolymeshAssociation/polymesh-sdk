@@ -44,6 +44,7 @@ import {
   boolToBoolean,
   meshMetadataKeyToMetadataKey,
   middlewareAssetTransactionToHistoricTransaction,
+  middlewareAssetTransactionToNfts,
   middlewareEventToEventIdentifier,
   stringToAccountId,
   u64ToBigNumber,
@@ -516,19 +517,16 @@ export class NftCollection extends BaseAsset {
       )
     );
 
-    /* eslint-disable @typescript-eslint/no-non-null-assertion */
-    const data: HistoricNftTransaction[] = nodes.map(node => ({
-      ...middlewareAssetTransactionToHistoricTransaction(node, context),
-      asset: new NftCollection({ assetId: getAssetIdFromMiddleware(node.asset!.id) }, context),
-      nfts: (node.nftIds as string[]).map(
-        nftId =>
-          new Nft(
-            { assetId: getAssetIdFromMiddleware(node.asset!.id), id: new BigNumber(nftId) },
-            context
-          )
-      ),
-    }));
-    /* eslint-enable @typescript-eslint/no-non-null-assertion */
+    const data: HistoricNftTransaction[] = nodes.map(node => {
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+      const assetId = getAssetIdFromMiddleware(node.asset!.id);
+
+      return {
+        ...middlewareAssetTransactionToHistoricTransaction(node, context),
+        asset: new NftCollection({ assetId }, context),
+        nfts: middlewareAssetTransactionToNfts(node, assetId, context),
+      };
+    });
 
     const count = new BigNumber(totalCount);
     const next = calculateNextKey(count, data.length, start);

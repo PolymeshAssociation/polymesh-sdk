@@ -846,6 +846,53 @@ describe('NftCollection class', () => {
       expect(result.count).toEqual(new BigNumber(0));
     });
 
+    it('should throw a clear error if a transaction has no NFT IDs', async () => {
+      const assetId = '12341234-1234-1234-1234-123412341234';
+      const context = dsMockUtils.getContextInstance();
+      const asset = new NftCollection({ assetId }, context);
+      const middlewareAssetId = '0x12341234123412341234123412341234';
+      when(getAssetIdForMiddlewareSpy)
+        .calledWith(assetId, context)
+        .mockResolvedValue(middlewareAssetId);
+
+      dsMockUtils.createApolloQueryMock(
+        assetTransactionQuery(
+          { assetId: middlewareAssetId },
+          undefined,
+          undefined,
+          AssetTransactionsOrderBy.IdDesc
+        ),
+        {
+          assetTransactions: {
+            totalCount: new BigNumber(1),
+            nodes: [
+              {
+                id: '0000000123/0000000001',
+                asset: { id: middlewareAssetId, ticker: 'SOME_TICKER' },
+                nftIds: null,
+                eventId: EventIdEnum.Issued,
+                toPortfolioId: 'SOME_DID/0',
+                fromPortfolioId: null,
+                createdEvent: {
+                  eventIdx: 1,
+                  extrinsicIdx: 1,
+                  block: {
+                    blockId: new BigNumber(123),
+                    hash: 'SOME_HASH',
+                    datetime: new Date('2022/12/31').toISOString(),
+                  },
+                },
+              },
+            ],
+          },
+        }
+      );
+
+      await expect(asset.getTransactionHistory()).rejects.toThrow(
+        'The middleware returned a transaction of an NFT collection with no NFT IDs'
+      );
+    });
+
     it('should read only the transactions of a holder and an Identity', async () => {
       const assetId = '12341234-1234-1234-1234-123412341234';
       const context = dsMockUtils.getContextInstance();
