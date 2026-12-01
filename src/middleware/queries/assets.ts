@@ -381,11 +381,12 @@ export function holdingsQuery(
   start?: BigNumber,
   orderBy?: HoldingsOrderBy | HoldingsOrderBy[]
 ): QueryOptions<PaginatedQueryArgs<{ assetId: string }>> {
-  // `id` is `<asset id>/<portfolio id or address>`, unique per holder of the Asset
+  // `id` is `<asset id>/<portfolio id or address>`, unique per holder of the Asset. The default
+  // breaks ties in the direction of its first key, as an explicit `AmountDesc` does
   const ordering = orderByClause(
     orderBy,
     [HoldingsOrderBy.IdAsc],
-    [HoldingsOrderBy.AmountDesc, HoldingsOrderBy.IdAsc]
+    [HoldingsOrderBy.AmountDesc, HoldingsOrderBy.IdDesc]
   );
 
   // a holding row is kept once its holder has sent everything, so a holder that holds nothing, has

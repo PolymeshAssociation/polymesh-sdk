@@ -282,7 +282,7 @@ describe('queries that read newest first', () => {
       'holdingsQuery',
       (orderBy?: string): string =>
         print(holdingsQuery({ assetId }, undefined, undefined, orderBy as HoldingsOrderBy).query),
-      'AMOUNT_DESC, ID_ASC',
+      'AMOUNT_DESC, ID_DESC',
       'AMOUNT',
       'ID',
     ],
