@@ -5,10 +5,7 @@ import {
 } from '@polkadot/types/lookup';
 import BigNumber from 'bignumber.js';
 
-import {
-  getHolderTransactionHistory,
-  HolderTransactionHistoryOptions,
-} from '~/api/entities/common/holderTransactionHistory';
+import { getHolderTransactionHistory } from '~/api/entities/common/holderTransactionHistory';
 import { PortfolioBalance, PortfolioCollection } from '~/api/entities/Portfolio/types';
 import {
   BaseAsset,
@@ -27,6 +24,7 @@ import {
   Asset,
   ErrorCode,
   HistoricHolderTransaction,
+  HolderTransactionHistoryFilters,
   MoveFundsParams,
   NoArgsProcedureMethod,
   PaginationOptions,
@@ -598,9 +596,10 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
    *   the issuances and redemptions of Assets. A row is dated by its own event and holds a fungible
    *   Asset or an NFT collection, which `asset` tells apart
    *
-   * @param filters.account - only the transfers whose event was emitted by an extrinsic this
+   * @param filters.signer - only the transfers whose event was emitted by an extrinsic this
    *   Account signed. A transfer no extrinsic made, such as one the scheduler executed, never
-   *   matches. It does not select the Account as a holder
+   *   matches, and for a settlement that is executed when its last affirmation is received only
+   *   the Account of that last affirmation matches. It does not select the Account as a holder
    * @param filters.ticker - ticker involved in the transaction
    * @param filters.assetId - Asset ID to filter by (overrides ticker if both provided)
    * @param filters.size - page size
@@ -616,7 +615,7 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
    *   `receiverHolder` filter
    */
   public async getTransactionHistory(
-    filters: HolderTransactionHistoryOptions & { account?: string } = {}
+    filters: HolderTransactionHistoryFilters = {}
   ): Promise<ResultSet<HistoricHolderTransaction>> {
     const {
       context,
@@ -624,14 +623,14 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
       _id: portfolioId,
     } = this;
 
-    const { account, ...opts } = filters;
+    const { signer, ...opts } = filters;
 
     const [history, exists] = await Promise.all([
       getHolderTransactionHistory(
         context,
         {
           holder: { portfolioId: portfolioToMiddlewarePortfolioId(identityId, portfolioId) },
-          signer: account,
+          signer,
         },
         opts
       ),

@@ -1,9 +1,6 @@
 import BigNumber from 'bignumber.js';
 
-import {
-  getHolderTransactionHistory,
-  HolderTransactionHistoryOptions,
-} from '~/api/entities/common/holderTransactionHistory';
+import { getHolderTransactionHistory } from '~/api/entities/common/holderTransactionHistory';
 import {
   Context,
   DefaultPortfolio,
@@ -16,6 +13,7 @@ import {
 import {
   ErrorCode,
   HistoricHolderTransaction,
+  HolderTransactionHistoryFilters,
   PaginationOptions,
   ProcedureMethod,
   ResultSet,
@@ -230,9 +228,10 @@ export class Portfolios extends Namespace<Identity> {
    *   row is dated by its own event and holds a fungible Asset or an NFT collection, which `asset`
    *   tells apart
    *
-   * @param filters.account - only the transfers whose event was emitted by an extrinsic this
+   * @param filters.signer - only the transfers whose event was emitted by an extrinsic this
    *   Account signed. A transfer no extrinsic made, such as one the scheduler executed, never
-   *   matches. It does not select the Account as a holder
+   *   matches, and for a settlement that is executed when its last affirmation is received only
+   *   the Account of that last affirmation matches. It does not select the Account as a holder
    * @param filters.ticker - ticker involved in the transaction
    * @param filters.assetId - Asset ID to filter by (overrides ticker if both provided)
    * @param filters.size - page size
@@ -247,15 +246,15 @@ export class Portfolios extends Namespace<Identity> {
    *   `settlements.getHistoricalInstructions` with this Identity as its `identity` filter
    */
   public getTransactionHistory(
-    filters: HolderTransactionHistoryOptions & { account?: string } = {}
+    filters: HolderTransactionHistoryFilters = {}
   ): Promise<ResultSet<HistoricHolderTransaction>> {
     const {
       context,
       parent: { did: identityId },
     } = this;
 
-    const { account, ...opts } = filters;
+    const { signer, ...opts } = filters;
 
-    return getHolderTransactionHistory(context, { identityId, signer: account }, opts);
+    return getHolderTransactionHistory(context, { identityId, signer }, opts);
   }
 }

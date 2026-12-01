@@ -251,7 +251,7 @@ describe('Portfolios class', () => {
         orderBy: AssetTransactionsOrderBy.IdAsc,
       };
 
-      await portfolios.getTransactionHistory({ ...opts, account: 'someSigner' });
+      await portfolios.getTransactionHistory({ ...opts, signer: 'someSigner' });
 
       expect(historySpy).toHaveBeenLastCalledWith(
         mockContext,

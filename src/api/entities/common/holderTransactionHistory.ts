@@ -3,21 +3,10 @@ import BigNumber from 'bignumber.js';
 import { Context } from '~/internal';
 import { AssetTransactionFilters, assetTransactionQuery } from '~/middleware/queries/assets';
 import { AssetTransactionsOrderBy, Query } from '~/middleware/types';
-import { HistoricHolderTransaction, MiddlewarePaginationOptions, ResultSet } from '~/types';
+import { HistoricHolderTransaction, HolderTransactionHistoryOptions, ResultSet } from '~/types';
 import { Ensured } from '~/types/utils';
 import { middlewareAssetTransactionToHistoricHolderTransaction } from '~/utils/conversion';
 import { calculateNextKey, getAssetIdForMiddleware } from '~/utils/internal';
-
-/**
- * @hidden
- *
- * The options the history of a holder's transactions is read with
- */
-export type HolderTransactionHistoryOptions = MiddlewarePaginationOptions & {
-  ticker?: string;
-  assetId?: string;
-  orderBy?: AssetTransactionsOrderBy | AssetTransactionsOrderBy[];
-};
 
 /**
  * @hidden

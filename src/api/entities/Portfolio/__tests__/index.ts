@@ -856,7 +856,7 @@ describe('Portfolio class', () => {
         orderBy: [AssetTransactionsOrderBy.AmountDesc, AssetTransactionsOrderBy.IdAsc],
       };
 
-      await portfolio.getTransactionHistory({ ...opts, account: 'someSigner' });
+      await portfolio.getTransactionHistory({ ...opts, signer: 'someSigner' });
 
       expect(historySpy).toHaveBeenLastCalledWith(
         context,
