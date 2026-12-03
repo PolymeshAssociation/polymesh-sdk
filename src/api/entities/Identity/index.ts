@@ -744,22 +744,25 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
     const accountHolderIdChunks = chunk(accountHolderIds, MAX_CONCURRENT_REQUESTS);
 
     for (const accountHolderIdChunk of accountHolderIdChunks) {
-      const auths = await Promise.all(
+      // each chunk waits for the last, so no more than MAX_CONCURRENT_REQUESTS reads are in flight
+      const authsRequest = Promise.all(
         accountHolderIdChunk.map(accountHolderId =>
           settlement.userAffirmations.entries(
             assetHolderIdToMeshAssetHolder(accountHolderId, context)
           )
         )
       );
+      const auths = await authsRequest; // NOSONAR
 
       const uniqueEntries = uniqBy(
         auths.flat().map(([key, status]) => ({ id: key.args[1], status })),
         ({ id, status }) => `${id.toString()}-${status.type}`
       );
 
-      const instructionStatuses = await settlement.instructionStatuses.multi(
+      const statusesRequest = settlement.instructionStatuses.multi(
         uniqueEntries.map(({ id }) => id)
       );
+      const instructionStatuses = await statusesRequest; // NOSONAR
 
       uniqueEntries.forEach(({ id, status: affirmationStatus }, index) => {
         const instruction = new Instruction({ id: u64ToBigNumber(id) }, context);

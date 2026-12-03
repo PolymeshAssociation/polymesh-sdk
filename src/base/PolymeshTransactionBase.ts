@@ -1227,7 +1227,8 @@ export abstract class PolymeshTransactionBase<
       const blockNumber = await context.getLatestBlock();
 
       for (let i = 0; i < 6; i++) {
-        const processedBlock = await this.getLatestBlockFromMiddleware();
+        // polls the middleware, waiting between attempts, so the attempts run one after another
+        const processedBlock = await this.getLatestBlockFromMiddleware(); // NOSONAR
         if (blockNumber.lte(processedBlock)) {
           emitter.emit(Event.ProcessedByMiddleware);
           break;
@@ -1243,7 +1244,7 @@ export abstract class PolymeshTransactionBase<
           );
         }
 
-        await delay(2000);
+        await delay(2000); // NOSONAR
       }
     } catch (err) {
       /* istanbul ignore next: extreme edge case */
@@ -1586,9 +1587,7 @@ export abstract class PolymeshTransactionBase<
 
     if (paidForBy && !paysOwnFees) {
       const account =
-        paidForBy instanceof Account
-          ? paidForBy
-          : (await paidForBy.getPrimaryAccount()).account;
+        paidForBy instanceof Account ? paidForBy : (await paidForBy.getPrimaryAccount()).account;
 
       return {
         type: PayingAccountType.Other,

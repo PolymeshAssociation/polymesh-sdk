@@ -303,10 +303,9 @@ export class DividendDistribution extends CorporateActionBase {
     let start: string | undefined;
 
     while (!allFetched) {
-      const { data, next } = await checkpoint.allBalances({
-        size: MAX_PAGE_SIZE,
-        start,
-      });
+      // each page starts where the previous one ended, so the pages are read one after another
+      const page = checkpoint.allBalances({ size: MAX_PAGE_SIZE, start });
+      const { data, next } = await page; // NOSONAR
       start = (next as string) || undefined;
       allFetched = !next;
       balances = [...balances, ...data];
@@ -602,7 +601,8 @@ export class DividendDistribution extends CorporateActionBase {
         return capitalDistribution.holderPaid.multi(multiParams);
       });
 
-      const results = await Promise.all(parallelMultiCalls);
+      // each bunch waits for the last, so no more than MAX_CONCURRENT_REQUESTS reads are in flight
+      const results = await Promise.all(parallelMultiCalls); // NOSONAR
 
       paidStatuses = [...paidStatuses, ...flatten(results).map(paid => boolToBoolean(paid))];
     }

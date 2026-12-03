@@ -921,18 +921,20 @@ export class Context {
     const assetChunks = chunk(assets, MAX_CONCURRENT_REQUESTS);
 
     for (const assetChunk of assetChunks) {
-      const corporateActions = await Promise.all(
+      // each chunk waits for the last, so no more than MAX_CONCURRENT_REQUESTS reads are in flight
+      const corporateActionsRequest = Promise.all(
         assetChunk.map(assetValue =>
           corporateActionQuery.corporateActions.entries(assetToMeshAssetId(assetValue, this))
         )
       );
+      const corporateActions = await corporateActionsRequest; // NOSONAR
       const eligibleCas = corporateActions.flat().filter(([, action]) => {
         const kind = action.unwrap().kind;
 
         return kind.isUnpredictableBenefit || kind.isPredictableBenefit;
       });
 
-      const corporateActionData = await Promise.all(
+      const corporateActionDataRequest = Promise.all(
         eligibleCas.map(
           async ([
             {
@@ -958,6 +960,7 @@ export class Context {
           }
         )
       );
+      const corporateActionData = await corporateActionDataRequest; // NOSONAR
 
       corporateActionData.forEach(({ assetId, localId, caId, corporateAction }) => {
         assetIds.push(assetId);
@@ -974,9 +977,11 @@ export class Context {
     const requestChunks = chunk(paramChunks, MAX_CONCURRENT_REQUESTS);
     const distributions = [];
     for (const requestChunk of requestChunks) {
-      const innerResults = await Promise.all(
+      // each chunk waits for the last, so no more than MAX_CONCURRENT_REQUESTS reads are in flight
+      const innerRequest = Promise.all(
         requestChunk.map(paramChunk => capitalDistribution.distributions.multi(paramChunk))
       );
+      const innerResults = await innerRequest; // NOSONAR
       distributions.push(innerResults);
     }
 
