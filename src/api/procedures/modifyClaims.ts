@@ -136,25 +136,20 @@ export async function prepareModifyClaims(
     PolymeshPrimitivesIdentityId,
     PolymeshPrimitivesIdentityClaimClaim,
     Moment | null
-  ][] = [];
-  let allTargets: string[] = [];
+  ][] = await Promise.all(
+    claims.map(async claimValue => {
+      const { target, expiry, claim } = claimValue as ClaimTarget;
+      const rawExpiry = expiry ? dateToMoment(expiry, context) : null;
 
-  for (const claimValue of claims) {
-    const { target, expiry, claim } = claimValue as ClaimTarget;
-    const rawExpiry = expiry ? dateToMoment(expiry, context) : null;
-
-    allTargets.push(signerToString(target));
-
-    modifyClaimArgs.push(
-      tuple(
+      return tuple(
         stringToIdentityId(signerToString(target), context),
         await claimToMeshClaim(claim, context),
         rawExpiry
-      )
-    );
-  }
+      );
+    })
+  );
 
-  allTargets = [...new Set(allTargets)];
+  const allTargets = [...new Set(claims.map(({ target }) => signerToString(target)))];
 
   const nonExistentDids = await context.getInvalidDids(allTargets);
 
