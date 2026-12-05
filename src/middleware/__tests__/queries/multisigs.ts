@@ -1,10 +1,12 @@
 import BigNumber from 'bignumber.js';
+import { print } from 'graphql';
 
 import {
   multiSigProposalQuery,
   multiSigProposalsQuery,
   multiSigProposalVotesQuery,
 } from '~/middleware/queries/multisigs';
+import { ProposalStatus } from '~/types';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 
 describe('multiSigProposalQuery', () => {
@@ -53,5 +55,65 @@ describe('multiSigProposalsQuery', () => {
       start: start.toNumber(),
       multisigId,
     });
+  });
+
+  it('should filter by the statuses asked for, an open or expired proposal by its expiry', () => {
+    const now = new Date('2026-12-05T12:00:00.000Z');
+
+    const result = multiSigProposalsQuery({
+      multisigId,
+      status: [
+        ProposalStatus.Active,
+        ProposalStatus.Expired,
+        ProposalStatus.Successful,
+        ProposalStatus.Invalid,
+      ],
+      now,
+    });
+
+    const query = print(result.query);
+
+    expect(query).toContain('$statuses: [String!]!');
+    expect(query).toContain('$now: Datetime!');
+    expect(query).toContain(
+      'filter: {multisigId: {equalTo: $multisigId}, or: [' +
+        '{status: {equalTo: "Active"}, or: [{expiresAt: {isNull: true}}, {expiresAt: {greaterThan: $now}}]}, ' +
+        '{status: {equalTo: "Active"}, expiresAt: {lessThanOrEqualTo: $now}}, ' +
+        '{status: {in: $statuses}}]}'
+    );
+    expect(result.variables).toEqual({
+      size: DEFAULT_GQL_PAGE_SIZE,
+      start: 0,
+      multisigId,
+      statuses: ['Success', 'Invalidated', 'Deleted'],
+      // the middleware's dates are UTC with no zone marker
+      now: '2026-12-05T12:00:00.000',
+    });
+  });
+
+  it('should leave out the parts of the filter no status asked for needs', () => {
+    const result = multiSigProposalsQuery({
+      multisigId,
+      status: [ProposalStatus.Rejected, ProposalStatus.Failed],
+      now: new Date(),
+    });
+
+    const query = print(result.query);
+
+    expect(query).not.toContain('$now');
+    expect(query).not.toContain('expiresAt: {');
+    expect(result.variables).toEqual({
+      size: DEFAULT_GQL_PAGE_SIZE,
+      start: 0,
+      multisigId,
+      statuses: ['Rejected', 'Failed'],
+    });
+  });
+
+  it('should not filter by status when none is asked for', () => {
+    const result = multiSigProposalsQuery({ multisigId, status: [], now: new Date() });
+
+    expect(print(result.query)).not.toContain('or:');
+    expect(result.variables).toEqual({ size: DEFAULT_GQL_PAGE_SIZE, start: 0, multisigId });
   });
 });

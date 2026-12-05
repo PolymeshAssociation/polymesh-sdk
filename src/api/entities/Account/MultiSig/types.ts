@@ -15,8 +15,29 @@ export interface MultiSigSigners {
   isPayer: boolean;
 }
 
+/**
+ * Why a MultiSig proposal's execution failed
+ */
+export interface MultiSigProposalFailureReason {
+  /**
+   * the dispatch error: `section.Name` for a pallet's error, such as `asset.InsufficientBalance`,
+   *   otherwise the error's own name, such as `BadOrigin`
+   */
+  errorType: string;
+  /**
+   * the error's documentation, or what the error carries; null when it has neither
+   */
+  details: string | null;
+}
+
 export interface HistoricalMultiSigProposal {
   proposal: MultiSigProposal;
+  /**
+   * `Active` while the proposal is open, and `Expired` once its expiry has passed without it
+   *   closing, compared with this machine's clock when the page was read. `Invalid` when a change
+   *   to the MultiSig's signers or signatures required invalidated it (from 7.0), or a runtime
+   *   upgrade cleared it
+   */
   status: ProposalStatus;
   approvalAmount: BigNumber;
   rejectionAmount: BigNumber;
@@ -59,7 +80,9 @@ export interface HistoricalMultiSigProposal {
    */
   createdAt: EventIdentifier;
   /**
-   * the event that last changed the proposal: a vote, its execution, or its closing
+   * the event that last changed the proposal: a vote, its execution or rejection, the change to
+   *   the MultiSig's signers or signatures required that invalidated it, or the runtime upgrade
+   *   that cleared it
    */
   updatedAt: EventIdentifier;
   /**
@@ -72,4 +95,11 @@ export interface HistoricalMultiSigProposal {
    * every vote cast on the proposal, oldest first, as {@link MultiSigProposal.votes} returns them
    */
   votes: MultiSigProposalVote[];
+  /**
+   * why the proposal's execution failed
+   *
+   * @note null unless `status` is `Failed`, and for a proposal executed before 7.0, whose chain
+   *   event carried no error
+   */
+  failureReason: MultiSigProposalFailureReason | null;
 }

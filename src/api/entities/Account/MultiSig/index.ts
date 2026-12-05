@@ -37,6 +37,7 @@ import {
   extrinsicIdentifierToTxTag,
   identityIdToString,
   meshProposalStateToProposalStatus,
+  middlewareDateToDate,
   middlewareEventToEventIdentifier,
   middlewareMultiSigProposalVoteToMultiSigProposalVote,
   middlewareProposalStateToProposalStatus,
@@ -68,10 +69,11 @@ interface MiddlewareProposedCall {
 /**
  * @hidden
  *
- * What a proposal dispatches, as the middleware stores it in `MultiSigProposal.params`
+ * The parts of `MultiSigProposal.params` the SDK reads: what a proposal dispatches. The middleware
+ *   also stores `isBridge`, which the call shows, `expiry`, which the `expiresAt` column holds,
+ *   and `autoClose`, which only runtimes before 7.0 had
  */
 interface MiddlewareProposalParams {
-  isBridge: boolean;
   isBatch: boolean;
   /**
    * the batch's call name in snake_case, such as `batch_all`. Null when the proposal is not a batch
@@ -81,11 +83,6 @@ interface MiddlewareProposalParams {
    * null when the middleware can't tell which call proposed to the MultiSig
    */
   proposals?: MiddlewareProposedCall[] | null;
-  /**
-   * decimal Unix milliseconds
-   */
-  expiry?: string | null;
-  autoClose?: boolean | null;
 }
 
 /**
@@ -282,28 +279,50 @@ export class MultiSig extends Account {
   }
 
   /**
-   * Return a set of {@link MultiSigProposal} for this MultiSig Account
+   * Return every {@link MultiSigProposal} this MultiSig Account has made, open or closed, newest
+   *   first unless `orderBy` says otherwise
+   *
+   * @param opts.status - only the proposals in this status, or in any of these. The filter runs in
+   *   the middleware, so `size`, `start` and `count` count only the proposals it keeps. An open
+   *   proposal is `Active` until its expiry passes and `Expired` after, compared with this
+   *   machine's clock. An empty list filters nothing out
    * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
    *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
    *   that paging cannot repeat or skip a row
    *
-   *
    * @note uses the middlewareV2
+   * @note {@link getProposals} reads the open proposals from the chain, so it includes any the
+   *   middleware has not processed yet. `getHistoricalProposals({ status: ProposalStatus.Active })`
+   *   lists them with their calls, creators and votes in one middleware request instead
    */
   public async getHistoricalProposals(
     opts?: MiddlewarePaginationOptions & {
+      status?: ProposalStatus | ProposalStatus[];
       orderBy?: MultiSigProposalsOrderBy | MultiSigProposalsOrderBy[];
     }
   ): Promise<ResultSet<HistoricalMultiSigProposal>> {
     const { context, address } = this;
-    const { size, start, orderBy } = opts ?? {};
+    const { size, start, orderBy, status: statusFilter } = opts ?? {};
+
+    // one moment for the filter and every row, so that a proposal can't be read as open by one and
+    // expired by the other
+    const now = new Date();
 
     const {
       data: {
         multiSigProposals: { nodes, totalCount },
       },
     } = await context.queryMiddleware<Ensured<Query, 'multiSigProposals'>>(
-      multiSigProposalsQuery({ multisigId: address }, size, start, orderBy)
+      multiSigProposalsQuery(
+        {
+          multisigId: address,
+          status: statusFilter === undefined ? undefined : [statusFilter].flat(),
+          now,
+        },
+        size,
+        start,
+        orderBy
+      )
     );
 
     const data = nodes.map(
@@ -313,24 +332,29 @@ export class MultiSig extends Account {
         approvalCount,
         rejectionCount,
         params,
+        expiresAt,
+        failureReason,
         creatorAccountId,
         createdEvent,
         updatedEvent,
         extrinsic,
         votes,
       }): HistoricalMultiSigProposal => {
-        const { expiry } = params as MiddlewareProposalParams;
+        const expiry = optionize(middlewareDateToDate)(expiresAt);
 
         return {
           proposal: new MultiSigProposal(
             { id: new BigNumber(proposalId), multiSigAddress: address },
             context
           ),
-          status: middlewareProposalStateToProposalStatus(status as MultiSigProposalStatusEnum),
+          status: middlewareProposalStateToProposalStatus(
+            status as MultiSigProposalStatusEnum,
+            expiry,
+            now
+          ),
           approvalAmount: new BigNumber(approvalCount),
           rejectionAmount: new BigNumber(rejectionCount),
-          // decimal Unix milliseconds
-          expiry: expiry ? new Date(Number(expiry)) : null,
+          expiry,
           ...proposalParamsToTxTagAndArgs(params),
           creator: optionize(asAccount)(creatorAccountId, context),
           // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
@@ -338,6 +362,10 @@ export class MultiSig extends Account {
           // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
           updatedAt: middlewareEventToEventIdentifier(updatedEvent!),
           extrinsicIndex: extrinsic ? new BigNumber(extrinsic.extrinsicIdx) : null,
+          failureReason: failureReason
+            ? // a pallet error with no docs has empty details
+              { errorType: failureReason.errorType, details: failureReason.details || null }
+            : null,
           votes: votes.nodes.map(vote =>
             // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
             middlewareMultiSigProposalVoteToMultiSigProposalVote(vote!, context)
