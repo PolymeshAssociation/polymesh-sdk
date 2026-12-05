@@ -1973,6 +1973,7 @@ export enum CallIdEnum {
   DispatchAs = 'dispatch_as',
   DispatchAsFallbackAccount = 'dispatch_as_fallback_account',
   Distribute = 'distribute',
+  DistributeEncryptionKey = 'distribute_encryption_key',
   EmergencyReferendum = 'emergency_referendum',
   EnableIndividualCommissions = 'enable_individual_commissions',
   EnableOffchainFunding = 'enable_offchain_funding',
@@ -2143,6 +2144,7 @@ export enum CallIdEnum {
   RegisterDid = 'register_did',
   RegisterEncryptionKeys = 'register_encryption_keys',
   RegisterFeeAccounts = 'register_fee_accounts',
+  RegisterProtocol = 'register_protocol',
   RegisterTicker = 'register_ticker',
   RegisterUniqueTicker = 'register_unique_ticker',
   Reimbursement = 'reimbursement',
@@ -2193,6 +2195,7 @@ export enum CallIdEnum {
   RemovePermissionedValidator = 'remove_permissioned_validator',
   RemovePortfolioPreApproval = 'remove_portfolio_pre_approval',
   RemovePrimaryIssuanceAgent = 'remove_primary_issuance_agent',
+  RemoveRequiredClaim = 'remove_required_claim',
   RemoveSchedule = 'remove_schedule',
   RemoveSecondaryKeys = 'remove_secondary_keys',
   RemoveSecondaryKeysOld = 'remove_secondary_keys_old',
@@ -2287,6 +2290,7 @@ export enum CallIdEnum {
   SetMinProposalDeposit = 'set_min_proposal_deposit',
   SetMinimumUntrustedScore = 'set_minimum_untrusted_score',
   SetNewGenesis = 'set_new_genesis',
+  SetNftsFrozen = 'set_nfts_frozen',
   SetPayee = 'set_payee',
   SetPayingKey = 'set_paying_key',
   SetPendingPipExpiry = 'set_pending_pip_expiry',
@@ -2296,6 +2300,7 @@ export enum CallIdEnum {
   SetProposalDuration = 'set_proposal_duration',
   SetPruneHistoricalPips = 'set_prune_historical_pips',
   SetReleaseCoordinator = 'set_release_coordinator',
+  SetRequiredClaim = 'set_required_claim',
   SetRetry = 'set_retry',
   SetRetryNamed = 'set_retry_named',
   SetSchedulesMaxComplexity = 'set_schedules_max_complexity',
@@ -2341,6 +2346,7 @@ export enum CallIdEnum {
   UnmapAccount = 'unmap_account',
   UnnotePreimage = 'unnote_preimage',
   UnrequestPreimage = 'unrequest_preimage',
+  UpdateAssetKeys = 'update_asset_keys',
   UpdateAssetType = 'update_asset_type',
   UpdateCallRuntimeWhitelist = 'update_call_runtime_whitelist',
   UpdateGlobalMetadataSpec = 'update_global_metadata_spec',
@@ -2354,6 +2360,9 @@ export enum CallIdEnum {
   UpgradeAccounts = 'upgrade_accounts',
   UpgradeApi = 'upgrade_api',
   UploadCode = 'upload_code',
+  UploadProtocolModuleCode = 'upload_protocol_module_code',
+  UploadProtocolModuleConfig = 'upload_protocol_module_config',
+  UploadProtocolModuleContext = 'upload_protocol_module_context',
   Validate = 'validate',
   ValidateCddExpiryNominators = 'validate_cdd_expiry_nominators',
   Vote = 'vote',
@@ -2765,9 +2774,13 @@ export enum CompliancesOrderBy {
 }
 export type ConfidentialAccount = Node & {
   assets: Connection<ConfidentialAccountAsset>;
+  confidentialAccountStateUpdatesByAccountId: Connection<ConfidentialAccountStateUpdate>;
+  confidentialAccountStateUpdatesByConfidentialAccountAssetAccountIdAndInitialUpdateId: Connection<ConfidentialAccountStateUpdate>;
   confidentialAssetsByConfidentialAccountAssetAccountIdAndAssetId: Connection<ConfidentialAsset>;
-  confidentialAssetsByConfidentialAssetKeyAccountIdAndAssetId: Connection<ConfidentialAsset>;
-  confidentialEncryptionKeysByConfidentialAssetKeyAccountIdAndEncryptionKeyId: Connection<ConfidentialEncryptionKey>;
+  confidentialAssetsByConfidentialAccountStateUpdateAccountIdAndAssetId: Connection<ConfidentialAsset>;
+  confidentialAssetsByConfidentialAssetMediatorAccountIdAndAssetId: Connection<ConfidentialAsset>;
+  confidentialCurveTreeLeavesByConfidentialAccountStateUpdateAccountIdAndLeafId: Connection<ConfidentialCurveTreeLeaf>;
+  confidentialLegsByConfidentialAccountStateUpdateAccountIdAndLegId: Connection<ConfidentialLeg>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
   creator?: Maybe<Identity>;
@@ -2776,9 +2789,11 @@ export type ConfidentialAccount = Node & {
   encryptionKeyId: Scalars['String']['output'];
   eventsByConfidentialAccountAssetAccountIdAndCreatedEventId: Connection<Event>;
   eventsByConfidentialAccountAssetAccountIdAndUpdatedEventId: Connection<Event>;
-  eventsByConfidentialAssetKeyAccountIdAndCreatedEventId: Connection<Event>;
+  eventsByConfidentialAccountStateUpdateAccountIdAndCreatedEventId: Connection<Event>;
+  eventsByConfidentialAssetMediatorAccountIdAndCreatedEventId: Connection<Event>;
   id: Scalars['String']['output'];
-  mediatorOf: Connection<ConfidentialAssetKey>;
+  identitiesByConfidentialAccountAssetAccountIdAndIdentityId: Connection<Identity>;
+  mediatorOf: Connection<ConfidentialAssetMediator>;
   nodeId: Scalars['ID']['output'];
   publicKey: Scalars['String']['output'];
   updatedEvent?: Maybe<Event>;
@@ -2789,9 +2804,14 @@ export type ConfidentialAccountAsset = Node & {
   accountId: Scalars['String']['output'];
   asset?: Maybe<ConfidentialAsset>;
   assetId: Scalars['String']['output'];
+  counter?: Maybe<Scalars['Int']['output']>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
   id: Scalars['String']['output'];
+  identity?: Maybe<Identity>;
+  identityId: Scalars['String']['output'];
+  initialUpdate?: Maybe<ConfidentialAccountStateUpdate>;
+  initialUpdateId?: Maybe<Scalars['String']['output']>;
   nodeId: Scalars['ID']['output'];
   updatedEvent?: Maybe<Event>;
   updatedEventId: Scalars['String']['output'];
@@ -2802,9 +2822,15 @@ export type ConfidentialAccountAssetFilter = {
   and?: InputMaybe<Array<ConfidentialAccountAssetFilter>>;
   asset?: InputMaybe<ConfidentialAssetFilter>;
   assetId?: InputMaybe<StringFilter>;
+  counter?: InputMaybe<IntFilter>;
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
   id?: InputMaybe<StringFilter>;
+  identity?: InputMaybe<IdentityFilter>;
+  identityId?: InputMaybe<StringFilter>;
+  initialUpdate?: InputMaybe<ConfidentialAccountStateUpdateFilter>;
+  initialUpdateExists?: InputMaybe<Scalars['Boolean']['input']>;
+  initialUpdateId?: InputMaybe<StringFilter>;
   not?: InputMaybe<ConfidentialAccountAssetFilter>;
   or?: InputMaybe<Array<ConfidentialAccountAssetFilter>>;
   updatedEvent?: InputMaybe<EventFilter>;
@@ -2815,10 +2841,16 @@ export enum ConfidentialAccountAssetsOrderBy {
   AccountIdDesc = 'ACCOUNT_ID_DESC',
   AssetIdAsc = 'ASSET_ID_ASC',
   AssetIdDesc = 'ASSET_ID_DESC',
+  CounterAsc = 'COUNTER_ASC',
+  CounterDesc = 'COUNTER_DESC',
   CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
   CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
+  IdentityIdAsc = 'IDENTITY_ID_ASC',
+  IdentityIdDesc = 'IDENTITY_ID_DESC',
   IdAsc = 'ID_ASC',
   IdDesc = 'ID_DESC',
+  InitialUpdateIdAsc = 'INITIAL_UPDATE_ID_ASC',
+  InitialUpdateIdDesc = 'INITIAL_UPDATE_ID_DESC',
   Natural = 'NATURAL',
   PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
   PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
@@ -2830,6 +2862,9 @@ export enum ConfidentialAccountAssetsOrderBy {
 export type ConfidentialAccountFilter = {
   and?: InputMaybe<Array<ConfidentialAccountFilter>>;
   assets?: InputMaybe<OneToManyFilter<ConfidentialAccountAssetFilter>>;
+  confidentialAccountStateUpdatesByAccountId?: InputMaybe<
+    OneToManyFilter<ConfidentialAccountStateUpdateFilter>
+  >;
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
   creator?: InputMaybe<IdentityFilter>;
@@ -2837,13 +2872,120 @@ export type ConfidentialAccountFilter = {
   encryptionKey?: InputMaybe<ConfidentialEncryptionKeyFilter>;
   encryptionKeyId?: InputMaybe<StringFilter>;
   id?: InputMaybe<StringFilter>;
-  mediatorOf?: InputMaybe<OneToManyFilter<ConfidentialAssetKeyFilter>>;
+  mediatorOf?: InputMaybe<OneToManyFilter<ConfidentialAssetMediatorFilter>>;
   not?: InputMaybe<ConfidentialAccountFilter>;
   or?: InputMaybe<Array<ConfidentialAccountFilter>>;
   publicKey?: InputMaybe<StringFilter>;
   updatedEvent?: InputMaybe<EventFilter>;
   updatedEventId?: InputMaybe<StringFilter>;
 };
+export type ConfidentialAccountStateUpdate = Node & {
+  account?: Maybe<ConfidentialAccount>;
+  accountId?: Maybe<Scalars['String']['output']>;
+  amount?: Maybe<Scalars['BigFloat']['output']>;
+  asset?: Maybe<ConfidentialAsset>;
+  assetId?: Maybe<Scalars['String']['output']>;
+  confidentialAccountAssetsByInitialUpdateId: Connection<ConfidentialAccountAsset>;
+  confidentialAccountsByConfidentialAccountAssetInitialUpdateIdAndAccountId: Connection<ConfidentialAccount>;
+  confidentialAssetsByConfidentialAccountAssetInitialUpdateIdAndAssetId: Connection<ConfidentialAsset>;
+  counter?: Maybe<Scalars['Int']['output']>;
+  createdEvent?: Maybe<Event>;
+  createdEventId: Scalars['String']['output'];
+  eventsByConfidentialAccountAssetInitialUpdateIdAndCreatedEventId: Connection<Event>;
+  eventsByConfidentialAccountAssetInitialUpdateIdAndUpdatedEventId: Connection<Event>;
+  id: Scalars['String']['output'];
+  identitiesByConfidentialAccountAssetInitialUpdateIdAndIdentityId: Connection<Identity>;
+  kind: ConfidentialAccountStateUpdateKind;
+  leaf?: Maybe<ConfidentialCurveTreeLeaf>;
+  leafId: Scalars['String']['output'];
+  leg?: Maybe<ConfidentialLeg>;
+  legId?: Maybe<Scalars['String']['output']>;
+  nodeId: Scalars['ID']['output'];
+  nullifier?: Maybe<Scalars['String']['output']>;
+  nullifierPrefix?: Maybe<Scalars['Int']['output']>;
+};
+export type ConfidentialAccountStateUpdateFilter = {
+  account?: InputMaybe<ConfidentialAccountFilter>;
+  accountExists?: InputMaybe<Scalars['Boolean']['input']>;
+  accountId?: InputMaybe<StringFilter>;
+  amount?: InputMaybe<BigFloatFilter>;
+  and?: InputMaybe<Array<ConfidentialAccountStateUpdateFilter>>;
+  asset?: InputMaybe<ConfidentialAssetFilter>;
+  assetExists?: InputMaybe<Scalars['Boolean']['input']>;
+  assetId?: InputMaybe<StringFilter>;
+  confidentialAccountAssetsByInitialUpdateId?: InputMaybe<
+    OneToManyFilter<ConfidentialAccountAssetFilter>
+  >;
+  counter?: InputMaybe<IntFilter>;
+  createdEvent?: InputMaybe<EventFilter>;
+  createdEventId?: InputMaybe<StringFilter>;
+  id?: InputMaybe<StringFilter>;
+  kind?: InputMaybe<ConfidentialAccountStateUpdateKindFilter>;
+  leaf?: InputMaybe<ConfidentialCurveTreeLeafFilter>;
+  leafId?: InputMaybe<StringFilter>;
+  leg?: InputMaybe<ConfidentialLegFilter>;
+  legExists?: InputMaybe<Scalars['Boolean']['input']>;
+  legId?: InputMaybe<StringFilter>;
+  not?: InputMaybe<ConfidentialAccountStateUpdateFilter>;
+  nullifier?: InputMaybe<StringFilter>;
+  nullifierPrefix?: InputMaybe<IntFilter>;
+  or?: InputMaybe<Array<ConfidentialAccountStateUpdateFilter>>;
+};
+export enum ConfidentialAccountStateUpdateKind {
+  AccountAssetRegistration = 'AccountAssetRegistration',
+  AssetMinting = 'AssetMinting',
+  InstantReceiverAffirmation = 'InstantReceiverAffirmation',
+  InstantSenderAffirmation = 'InstantSenderAffirmation',
+  ReceiverAffirmation = 'ReceiverAffirmation',
+  ReceiverClaim = 'ReceiverClaim',
+  ReceiverRevertAffirmation = 'ReceiverRevertAffirmation',
+  SenderAffirmation = 'SenderAffirmation',
+  SenderRevertAffirmation = 'SenderRevertAffirmation',
+  SenderUpdateCounter = 'SenderUpdateCounter',
+  Unknown = 'Unknown',
+}
+export type ConfidentialAccountStateUpdateKindFilter = {
+  distinctFrom?: InputMaybe<ConfidentialAccountStateUpdateKind>;
+  equalTo?: InputMaybe<ConfidentialAccountStateUpdateKind>;
+  greaterThan?: InputMaybe<ConfidentialAccountStateUpdateKind>;
+  greaterThanOrEqualTo?: InputMaybe<ConfidentialAccountStateUpdateKind>;
+  in?: InputMaybe<Array<ConfidentialAccountStateUpdateKind>>;
+  isNull?: InputMaybe<Scalars['Boolean']['input']>;
+  lessThan?: InputMaybe<ConfidentialAccountStateUpdateKind>;
+  lessThanOrEqualTo?: InputMaybe<ConfidentialAccountStateUpdateKind>;
+  notDistinctFrom?: InputMaybe<ConfidentialAccountStateUpdateKind>;
+  notEqualTo?: InputMaybe<ConfidentialAccountStateUpdateKind>;
+  notIn?: InputMaybe<Array<ConfidentialAccountStateUpdateKind>>;
+};
+export enum ConfidentialAccountStateUpdatesOrderBy {
+  AccountIdAsc = 'ACCOUNT_ID_ASC',
+  AccountIdDesc = 'ACCOUNT_ID_DESC',
+  AmountAsc = 'AMOUNT_ASC',
+  AmountDesc = 'AMOUNT_DESC',
+  AssetIdAsc = 'ASSET_ID_ASC',
+  AssetIdDesc = 'ASSET_ID_DESC',
+  CounterAsc = 'COUNTER_ASC',
+  CounterDesc = 'COUNTER_DESC',
+  CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
+  CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
+  IdAsc = 'ID_ASC',
+  IdDesc = 'ID_DESC',
+  KindAsc = 'KIND_ASC',
+  KindDesc = 'KIND_DESC',
+  LeafIdAsc = 'LEAF_ID_ASC',
+  LeafIdDesc = 'LEAF_ID_DESC',
+  LegIdAsc = 'LEG_ID_ASC',
+  LegIdDesc = 'LEG_ID_DESC',
+  Natural = 'NATURAL',
+  NullifierAsc = 'NULLIFIER_ASC',
+  NullifierDesc = 'NULLIFIER_DESC',
+  NullifierPrefixAsc = 'NULLIFIER_PREFIX_ASC',
+  NullifierPrefixDesc = 'NULLIFIER_PREFIX_DESC',
+  PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
+  PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
+  CreatedAtAsc = 'CREATED_AT_ASC',
+  CreatedAtDesc = 'CREATED_AT_DESC',
+}
 export enum ConfidentialAccountsOrderBy {
   CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
   CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
@@ -2884,21 +3026,30 @@ export type ConfidentialAffirmationStatusEnumFilter = {
 };
 export type ConfidentialAsset = Node & {
   assetId: Scalars['Int']['output'];
+  confidentialAccountStateUpdatesByAssetId: Connection<ConfidentialAccountStateUpdate>;
+  confidentialAccountStateUpdatesByConfidentialAccountAssetAssetIdAndInitialUpdateId: Connection<ConfidentialAccountStateUpdate>;
   confidentialAccountsByConfidentialAccountAssetAssetIdAndAccountId: Connection<ConfidentialAccount>;
-  confidentialAccountsByConfidentialAssetKeyAssetIdAndAccountId: Connection<ConfidentialAccount>;
-  confidentialEncryptionKeysByConfidentialAssetKeyAssetIdAndEncryptionKeyId: Connection<ConfidentialEncryptionKey>;
+  confidentialAccountsByConfidentialAccountStateUpdateAssetIdAndAccountId: Connection<ConfidentialAccount>;
+  confidentialAccountsByConfidentialAssetMediatorAssetIdAndAccountId: Connection<ConfidentialAccount>;
+  confidentialCurveTreeLeavesByConfidentialAccountStateUpdateAssetIdAndLeafId: Connection<ConfidentialCurveTreeLeaf>;
+  confidentialEncryptionKeysByConfidentialAssetEncryptionKeyAssetIdAndEncryptionKeyId: Connection<ConfidentialEncryptionKey>;
+  confidentialLegsByConfidentialAccountStateUpdateAssetIdAndLegId: Connection<ConfidentialLeg>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
   creator?: Maybe<Identity>;
   creatorId: Scalars['String']['output'];
   data?: Maybe<Scalars['String']['output']>;
   decimals: Scalars['Int']['output'];
+  encryptionKeys: Connection<ConfidentialAssetEncryptionKey>;
   eventsByConfidentialAccountAssetAssetIdAndCreatedEventId: Connection<Event>;
   eventsByConfidentialAccountAssetAssetIdAndUpdatedEventId: Connection<Event>;
-  eventsByConfidentialAssetKeyAssetIdAndCreatedEventId: Connection<Event>;
+  eventsByConfidentialAccountStateUpdateAssetIdAndCreatedEventId: Connection<Event>;
+  eventsByConfidentialAssetEncryptionKeyAssetIdAndCreatedEventId: Connection<Event>;
+  eventsByConfidentialAssetMediatorAssetIdAndCreatedEventId: Connection<Event>;
   holders: Connection<ConfidentialAccountAsset>;
   id: Scalars['String']['output'];
-  keys: Connection<ConfidentialAssetKey>;
+  identitiesByConfidentialAccountAssetAssetIdAndIdentityId: Connection<Identity>;
+  mediators: Connection<ConfidentialAssetMediator>;
   name?: Maybe<Scalars['String']['output']>;
   nodeId: Scalars['ID']['output'];
   symbol?: Maybe<Scalars['String']['output']>;
@@ -2906,29 +3057,7 @@ export type ConfidentialAsset = Node & {
   updatedEvent?: Maybe<Event>;
   updatedEventId: Scalars['String']['output'];
 };
-export type ConfidentialAssetFilter = {
-  and?: InputMaybe<Array<ConfidentialAssetFilter>>;
-  assetId?: InputMaybe<IntFilter>;
-  createdEvent?: InputMaybe<EventFilter>;
-  createdEventId?: InputMaybe<StringFilter>;
-  creator?: InputMaybe<IdentityFilter>;
-  creatorId?: InputMaybe<StringFilter>;
-  data?: InputMaybe<StringFilter>;
-  decimals?: InputMaybe<IntFilter>;
-  holders?: InputMaybe<OneToManyFilter<ConfidentialAccountAssetFilter>>;
-  id?: InputMaybe<StringFilter>;
-  keys?: InputMaybe<OneToManyFilter<ConfidentialAssetKeyFilter>>;
-  name?: InputMaybe<StringFilter>;
-  not?: InputMaybe<ConfidentialAssetFilter>;
-  or?: InputMaybe<Array<ConfidentialAssetFilter>>;
-  symbol?: InputMaybe<StringFilter>;
-  totalSupply?: InputMaybe<BigFloatFilter>;
-  updatedEvent?: InputMaybe<EventFilter>;
-  updatedEventId?: InputMaybe<StringFilter>;
-};
-export type ConfidentialAssetKey = Node & {
-  account?: Maybe<ConfidentialAccount>;
-  accountId?: Maybe<Scalars['String']['output']>;
+export type ConfidentialAssetEncryptionKey = Node & {
   asset?: Maybe<ConfidentialAsset>;
   assetId: Scalars['String']['output'];
   createdEvent?: Maybe<Event>;
@@ -2937,13 +3066,9 @@ export type ConfidentialAssetKey = Node & {
   encryptionKeyId: Scalars['String']['output'];
   id: Scalars['String']['output'];
   nodeId: Scalars['ID']['output'];
-  role: ConfidentialKeyRole;
 };
-export type ConfidentialAssetKeyFilter = {
-  account?: InputMaybe<ConfidentialAccountFilter>;
-  accountExists?: InputMaybe<Scalars['Boolean']['input']>;
-  accountId?: InputMaybe<StringFilter>;
-  and?: InputMaybe<Array<ConfidentialAssetKeyFilter>>;
+export type ConfidentialAssetEncryptionKeyFilter = {
+  and?: InputMaybe<Array<ConfidentialAssetEncryptionKeyFilter>>;
   asset?: InputMaybe<ConfidentialAssetFilter>;
   assetId?: InputMaybe<StringFilter>;
   createdEvent?: InputMaybe<EventFilter>;
@@ -2951,13 +3076,10 @@ export type ConfidentialAssetKeyFilter = {
   encryptionKey?: InputMaybe<ConfidentialEncryptionKeyFilter>;
   encryptionKeyId?: InputMaybe<StringFilter>;
   id?: InputMaybe<StringFilter>;
-  not?: InputMaybe<ConfidentialAssetKeyFilter>;
-  or?: InputMaybe<Array<ConfidentialAssetKeyFilter>>;
-  role?: InputMaybe<ConfidentialKeyRoleFilter>;
+  not?: InputMaybe<ConfidentialAssetEncryptionKeyFilter>;
+  or?: InputMaybe<Array<ConfidentialAssetEncryptionKeyFilter>>;
 };
-export enum ConfidentialAssetKeysOrderBy {
-  AccountIdAsc = 'ACCOUNT_ID_ASC',
-  AccountIdDesc = 'ACCOUNT_ID_DESC',
+export enum ConfidentialAssetEncryptionKeysOrderBy {
   AssetIdAsc = 'ASSET_ID_ASC',
   AssetIdDesc = 'ASSET_ID_DESC',
   CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
@@ -2969,8 +3091,67 @@ export enum ConfidentialAssetKeysOrderBy {
   Natural = 'NATURAL',
   PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
   PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
-  RoleAsc = 'ROLE_ASC',
-  RoleDesc = 'ROLE_DESC',
+  CreatedAtAsc = 'CREATED_AT_ASC',
+  CreatedAtDesc = 'CREATED_AT_DESC',
+}
+export type ConfidentialAssetFilter = {
+  and?: InputMaybe<Array<ConfidentialAssetFilter>>;
+  assetId?: InputMaybe<IntFilter>;
+  confidentialAccountStateUpdatesByAssetId?: InputMaybe<
+    OneToManyFilter<ConfidentialAccountStateUpdateFilter>
+  >;
+  createdEvent?: InputMaybe<EventFilter>;
+  createdEventId?: InputMaybe<StringFilter>;
+  creator?: InputMaybe<IdentityFilter>;
+  creatorId?: InputMaybe<StringFilter>;
+  data?: InputMaybe<StringFilter>;
+  decimals?: InputMaybe<IntFilter>;
+  encryptionKeys?: InputMaybe<OneToManyFilter<ConfidentialAssetEncryptionKeyFilter>>;
+  holders?: InputMaybe<OneToManyFilter<ConfidentialAccountAssetFilter>>;
+  id?: InputMaybe<StringFilter>;
+  mediators?: InputMaybe<OneToManyFilter<ConfidentialAssetMediatorFilter>>;
+  name?: InputMaybe<StringFilter>;
+  not?: InputMaybe<ConfidentialAssetFilter>;
+  or?: InputMaybe<Array<ConfidentialAssetFilter>>;
+  symbol?: InputMaybe<StringFilter>;
+  totalSupply?: InputMaybe<BigFloatFilter>;
+  updatedEvent?: InputMaybe<EventFilter>;
+  updatedEventId?: InputMaybe<StringFilter>;
+};
+export type ConfidentialAssetMediator = Node & {
+  account?: Maybe<ConfidentialAccount>;
+  accountId: Scalars['String']['output'];
+  asset?: Maybe<ConfidentialAsset>;
+  assetId: Scalars['String']['output'];
+  createdEvent?: Maybe<Event>;
+  createdEventId: Scalars['String']['output'];
+  id: Scalars['String']['output'];
+  nodeId: Scalars['ID']['output'];
+};
+export type ConfidentialAssetMediatorFilter = {
+  account?: InputMaybe<ConfidentialAccountFilter>;
+  accountId?: InputMaybe<StringFilter>;
+  and?: InputMaybe<Array<ConfidentialAssetMediatorFilter>>;
+  asset?: InputMaybe<ConfidentialAssetFilter>;
+  assetId?: InputMaybe<StringFilter>;
+  createdEvent?: InputMaybe<EventFilter>;
+  createdEventId?: InputMaybe<StringFilter>;
+  id?: InputMaybe<StringFilter>;
+  not?: InputMaybe<ConfidentialAssetMediatorFilter>;
+  or?: InputMaybe<Array<ConfidentialAssetMediatorFilter>>;
+};
+export enum ConfidentialAssetMediatorsOrderBy {
+  AccountIdAsc = 'ACCOUNT_ID_ASC',
+  AccountIdDesc = 'ACCOUNT_ID_DESC',
+  AssetIdAsc = 'ASSET_ID_ASC',
+  AssetIdDesc = 'ASSET_ID_DESC',
+  CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
+  CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
+  IdAsc = 'ID_ASC',
+  IdDesc = 'ID_DESC',
+  Natural = 'NATURAL',
+  PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
+  PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
   CreatedAtAsc = 'CREATED_AT_ASC',
   CreatedAtDesc = 'CREATED_AT_DESC',
 }
@@ -3020,8 +3201,13 @@ export type ConfidentialCurveTreeEnumFilter = {
   notIn?: InputMaybe<Array<ConfidentialCurveTreeEnum>>;
 };
 export type ConfidentialCurveTreeLeaf = Node & {
+  confidentialAccountStateUpdatesByLeafId: Connection<ConfidentialAccountStateUpdate>;
+  confidentialAccountsByConfidentialAccountStateUpdateLeafIdAndAccountId: Connection<ConfidentialAccount>;
+  confidentialAssetsByConfidentialAccountStateUpdateLeafIdAndAssetId: Connection<ConfidentialAsset>;
+  confidentialLegsByConfidentialAccountStateUpdateLeafIdAndLegId: Connection<ConfidentialLeg>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
+  eventsByConfidentialAccountStateUpdateLeafIdAndCreatedEventId: Connection<Event>;
   id: Scalars['String']['output'];
   leafIndex: Scalars['BigFloat']['output'];
   nodeId: Scalars['ID']['output'];
@@ -3032,6 +3218,9 @@ export type ConfidentialCurveTreeLeaf = Node & {
 };
 export type ConfidentialCurveTreeLeafFilter = {
   and?: InputMaybe<Array<ConfidentialCurveTreeLeafFilter>>;
+  confidentialAccountStateUpdatesByLeafId?: InputMaybe<
+    OneToManyFilter<ConfidentialAccountStateUpdateFilter>
+  >;
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
   id?: InputMaybe<StringFilter>;
@@ -3064,9 +3253,10 @@ export enum ConfidentialCurveTreeLeavesOrderBy {
 }
 export type ConfidentialEncryptionKey = Node & {
   accounts: Connection<ConfidentialAccount>;
-  assetRoles: Connection<ConfidentialAssetKey>;
-  confidentialAccountsByConfidentialAssetKeyEncryptionKeyIdAndAccountId: Connection<ConfidentialAccount>;
-  confidentialAssetsByConfidentialAssetKeyEncryptionKeyIdAndAssetId: Connection<ConfidentialAsset>;
+  assets: Connection<ConfidentialAssetEncryptionKey>;
+  confidentialAssetsByConfidentialAssetEncryptionKeyEncryptionKeyIdAndAssetId: Connection<ConfidentialAsset>;
+  confidentialEncryptionKeysByConfidentialSharedKeyRecipientRecipientIdAndSharedKeyId: Connection<ConfidentialEncryptionKey>;
+  confidentialEncryptionKeysByConfidentialSharedKeyRecipientSharedKeyIdAndRecipientId: Connection<ConfidentialEncryptionKey>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
   creator?: Maybe<Identity>;
@@ -3074,17 +3264,21 @@ export type ConfidentialEncryptionKey = Node & {
   encryptionKey: Scalars['String']['output'];
   eventsByConfidentialAccountEncryptionKeyIdAndCreatedEventId: Connection<Event>;
   eventsByConfidentialAccountEncryptionKeyIdAndUpdatedEventId: Connection<Event>;
-  eventsByConfidentialAssetKeyEncryptionKeyIdAndCreatedEventId: Connection<Event>;
+  eventsByConfidentialAssetEncryptionKeyEncryptionKeyIdAndCreatedEventId: Connection<Event>;
+  eventsByConfidentialSharedKeyRecipientRecipientIdAndCreatedEventId: Connection<Event>;
+  eventsByConfidentialSharedKeyRecipientSharedKeyIdAndCreatedEventId: Connection<Event>;
   id: Scalars['String']['output'];
   identitiesByConfidentialAccountEncryptionKeyIdAndCreatorId: Connection<Identity>;
   nodeId: Scalars['ID']['output'];
+  receivedKeys: Connection<ConfidentialSharedKeyRecipient>;
+  recipients: Connection<ConfidentialSharedKeyRecipient>;
   updatedEvent?: Maybe<Event>;
   updatedEventId: Scalars['String']['output'];
 };
 export type ConfidentialEncryptionKeyFilter = {
   accounts?: InputMaybe<OneToManyFilter<ConfidentialAccountFilter>>;
   and?: InputMaybe<Array<ConfidentialEncryptionKeyFilter>>;
-  assetRoles?: InputMaybe<OneToManyFilter<ConfidentialAssetKeyFilter>>;
+  assets?: InputMaybe<OneToManyFilter<ConfidentialAssetEncryptionKeyFilter>>;
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
   creator?: InputMaybe<IdentityFilter>;
@@ -3093,6 +3287,8 @@ export type ConfidentialEncryptionKeyFilter = {
   id?: InputMaybe<StringFilter>;
   not?: InputMaybe<ConfidentialEncryptionKeyFilter>;
   or?: InputMaybe<Array<ConfidentialEncryptionKeyFilter>>;
+  receivedKeys?: InputMaybe<OneToManyFilter<ConfidentialSharedKeyRecipientFilter>>;
+  recipients?: InputMaybe<OneToManyFilter<ConfidentialSharedKeyRecipientFilter>>;
   updatedEvent?: InputMaybe<EventFilter>;
   updatedEventId?: InputMaybe<StringFilter>;
 };
@@ -3113,29 +3309,17 @@ export enum ConfidentialEncryptionKeysOrderBy {
   CreatedAtAsc = 'CREATED_AT_ASC',
   CreatedAtDesc = 'CREATED_AT_DESC',
 }
-export enum ConfidentialKeyRole {
-  Auditor = 'Auditor',
-  Mediator = 'Mediator',
-}
-export type ConfidentialKeyRoleFilter = {
-  distinctFrom?: InputMaybe<ConfidentialKeyRole>;
-  equalTo?: InputMaybe<ConfidentialKeyRole>;
-  greaterThan?: InputMaybe<ConfidentialKeyRole>;
-  greaterThanOrEqualTo?: InputMaybe<ConfidentialKeyRole>;
-  in?: InputMaybe<Array<ConfidentialKeyRole>>;
-  isNull?: InputMaybe<Scalars['Boolean']['input']>;
-  lessThan?: InputMaybe<ConfidentialKeyRole>;
-  lessThanOrEqualTo?: InputMaybe<ConfidentialKeyRole>;
-  notDistinctFrom?: InputMaybe<ConfidentialKeyRole>;
-  notEqualTo?: InputMaybe<ConfidentialKeyRole>;
-  notIn?: InputMaybe<Array<ConfidentialKeyRole>>;
-};
 export type ConfidentialLeg = Node & {
+  accountStateUpdates: Connection<ConfidentialAccountStateUpdate>;
   affirmations: Connection<ConfidentialLegAffirmation>;
+  confidentialAccountsByConfidentialAccountStateUpdateLegIdAndAccountId: Connection<ConfidentialAccount>;
+  confidentialAssetsByConfidentialAccountStateUpdateLegIdAndAssetId: Connection<ConfidentialAsset>;
+  confidentialCurveTreeLeavesByConfidentialAccountStateUpdateLegIdAndLeafId: Connection<ConfidentialCurveTreeLeaf>;
   confidentialSettlementsByConfidentialLegAffirmationLegIdAndSettlementId: Connection<ConfidentialSettlement>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
   encryptedData: Scalars['String']['output'];
+  eventsByConfidentialAccountStateUpdateLegIdAndCreatedEventId: Connection<Event>;
   eventsByConfidentialLegAffirmationLegIdAndCreatedEventId: Connection<Event>;
   eventsByConfidentialLegAffirmationLegIdAndUpdatedEventId: Connection<Event>;
   id: Scalars['String']['output'];
@@ -3202,6 +3386,7 @@ export enum ConfidentialLegAffirmationsOrderBy {
   CreatedAtDesc = 'CREATED_AT_DESC',
 }
 export type ConfidentialLegFilter = {
+  accountStateUpdates?: InputMaybe<OneToManyFilter<ConfidentialAccountStateUpdateFilter>>;
   affirmations?: InputMaybe<OneToManyFilter<ConfidentialLegAffirmationFilter>>;
   and?: InputMaybe<Array<ConfidentialLegFilter>>;
   createdEvent?: InputMaybe<EventFilter>;
@@ -3307,6 +3492,43 @@ export enum ConfidentialSettlementsOrderBy {
   StatusDesc = 'STATUS_DESC',
   UpdatedEventIdAsc = 'UPDATED_EVENT_ID_ASC',
   UpdatedEventIdDesc = 'UPDATED_EVENT_ID_DESC',
+  CreatedAtAsc = 'CREATED_AT_ASC',
+  CreatedAtDesc = 'CREATED_AT_DESC',
+}
+export type ConfidentialSharedKeyRecipient = Node & {
+  createdEvent?: Maybe<Event>;
+  createdEventId: Scalars['String']['output'];
+  id: Scalars['String']['output'];
+  nodeId: Scalars['ID']['output'];
+  recipient?: Maybe<ConfidentialEncryptionKey>;
+  recipientId: Scalars['String']['output'];
+  sharedKey?: Maybe<ConfidentialEncryptionKey>;
+  sharedKeyId: Scalars['String']['output'];
+};
+export type ConfidentialSharedKeyRecipientFilter = {
+  and?: InputMaybe<Array<ConfidentialSharedKeyRecipientFilter>>;
+  createdEvent?: InputMaybe<EventFilter>;
+  createdEventId?: InputMaybe<StringFilter>;
+  id?: InputMaybe<StringFilter>;
+  not?: InputMaybe<ConfidentialSharedKeyRecipientFilter>;
+  or?: InputMaybe<Array<ConfidentialSharedKeyRecipientFilter>>;
+  recipient?: InputMaybe<ConfidentialEncryptionKeyFilter>;
+  recipientId?: InputMaybe<StringFilter>;
+  sharedKey?: InputMaybe<ConfidentialEncryptionKeyFilter>;
+  sharedKeyId?: InputMaybe<StringFilter>;
+};
+export enum ConfidentialSharedKeyRecipientsOrderBy {
+  CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
+  CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
+  IdAsc = 'ID_ASC',
+  IdDesc = 'ID_DESC',
+  Natural = 'NATURAL',
+  PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
+  PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
+  RecipientIdAsc = 'RECIPIENT_ID_ASC',
+  RecipientIdDesc = 'RECIPIENT_ID_DESC',
+  SharedKeyIdAsc = 'SHARED_KEY_ID_ASC',
+  SharedKeyIdDesc = 'SHARED_KEY_ID_DESC',
   CreatedAtAsc = 'CREATED_AT_ASC',
   CreatedAtDesc = 'CREATED_AT_DESC',
 }
@@ -4042,26 +4264,37 @@ export type Event = Node & {
   compliancesByUpdatedEventId: Connection<Compliance>;
   confidentialAccountAssetsByCreatedEventId: Connection<ConfidentialAccountAsset>;
   confidentialAccountAssetsByUpdatedEventId: Connection<ConfidentialAccountAsset>;
+  confidentialAccountStateUpdatesByConfidentialAccountAssetCreatedEventIdAndInitialUpdateId: Connection<ConfidentialAccountStateUpdate>;
+  confidentialAccountStateUpdatesByConfidentialAccountAssetUpdatedEventIdAndInitialUpdateId: Connection<ConfidentialAccountStateUpdate>;
+  confidentialAccountStateUpdatesByCreatedEventId: Connection<ConfidentialAccountStateUpdate>;
   confidentialAccountsByConfidentialAccountAssetCreatedEventIdAndAccountId: Connection<ConfidentialAccount>;
   confidentialAccountsByConfidentialAccountAssetUpdatedEventIdAndAccountId: Connection<ConfidentialAccount>;
-  confidentialAccountsByConfidentialAssetKeyCreatedEventIdAndAccountId: Connection<ConfidentialAccount>;
+  confidentialAccountsByConfidentialAccountStateUpdateCreatedEventIdAndAccountId: Connection<ConfidentialAccount>;
+  confidentialAccountsByConfidentialAssetMediatorCreatedEventIdAndAccountId: Connection<ConfidentialAccount>;
   confidentialAccountsByCreatedEventId: Connection<ConfidentialAccount>;
   confidentialAccountsByUpdatedEventId: Connection<ConfidentialAccount>;
-  confidentialAssetKeysByCreatedEventId: Connection<ConfidentialAssetKey>;
+  confidentialAssetEncryptionKeysByCreatedEventId: Connection<ConfidentialAssetEncryptionKey>;
+  confidentialAssetMediatorsByCreatedEventId: Connection<ConfidentialAssetMediator>;
   confidentialAssetsByConfidentialAccountAssetCreatedEventIdAndAssetId: Connection<ConfidentialAsset>;
   confidentialAssetsByConfidentialAccountAssetUpdatedEventIdAndAssetId: Connection<ConfidentialAsset>;
-  confidentialAssetsByConfidentialAssetKeyCreatedEventIdAndAssetId: Connection<ConfidentialAsset>;
+  confidentialAssetsByConfidentialAccountStateUpdateCreatedEventIdAndAssetId: Connection<ConfidentialAsset>;
+  confidentialAssetsByConfidentialAssetEncryptionKeyCreatedEventIdAndAssetId: Connection<ConfidentialAsset>;
+  confidentialAssetsByConfidentialAssetMediatorCreatedEventIdAndAssetId: Connection<ConfidentialAsset>;
   confidentialAssetsByCreatedEventId: Connection<ConfidentialAsset>;
   confidentialAssetsByUpdatedEventId: Connection<ConfidentialAsset>;
+  confidentialCurveTreeLeavesByConfidentialAccountStateUpdateCreatedEventIdAndLeafId: Connection<ConfidentialCurveTreeLeaf>;
   confidentialCurveTreeLeavesByCreatedEventId: Connection<ConfidentialCurveTreeLeaf>;
   confidentialCurveTreeLeavesByUpdatedEventId: Connection<ConfidentialCurveTreeLeaf>;
   confidentialEncryptionKeysByConfidentialAccountCreatedEventIdAndEncryptionKeyId: Connection<ConfidentialEncryptionKey>;
   confidentialEncryptionKeysByConfidentialAccountUpdatedEventIdAndEncryptionKeyId: Connection<ConfidentialEncryptionKey>;
-  confidentialEncryptionKeysByConfidentialAssetKeyCreatedEventIdAndEncryptionKeyId: Connection<ConfidentialEncryptionKey>;
+  confidentialEncryptionKeysByConfidentialAssetEncryptionKeyCreatedEventIdAndEncryptionKeyId: Connection<ConfidentialEncryptionKey>;
+  confidentialEncryptionKeysByConfidentialSharedKeyRecipientCreatedEventIdAndRecipientId: Connection<ConfidentialEncryptionKey>;
+  confidentialEncryptionKeysByConfidentialSharedKeyRecipientCreatedEventIdAndSharedKeyId: Connection<ConfidentialEncryptionKey>;
   confidentialEncryptionKeysByCreatedEventId: Connection<ConfidentialEncryptionKey>;
   confidentialEncryptionKeysByUpdatedEventId: Connection<ConfidentialEncryptionKey>;
   confidentialLegAffirmationsByCreatedEventId: Connection<ConfidentialLegAffirmation>;
   confidentialLegAffirmationsByUpdatedEventId: Connection<ConfidentialLegAffirmation>;
+  confidentialLegsByConfidentialAccountStateUpdateCreatedEventIdAndLegId: Connection<ConfidentialLeg>;
   confidentialLegsByConfidentialLegAffirmationCreatedEventIdAndLegId: Connection<ConfidentialLeg>;
   confidentialLegsByConfidentialLegAffirmationUpdatedEventIdAndLegId: Connection<ConfidentialLeg>;
   confidentialLegsByCreatedEventId: Connection<ConfidentialLeg>;
@@ -4072,6 +4305,7 @@ export type Event = Node & {
   confidentialSettlementsByConfidentialLegUpdatedEventIdAndSettlementId: Connection<ConfidentialSettlement>;
   confidentialSettlementsByCreatedEventId: Connection<ConfidentialSettlement>;
   confidentialSettlementsByUpdatedEventId: Connection<ConfidentialSettlement>;
+  confidentialSharedKeyRecipientsByCreatedEventId: Connection<ConfidentialSharedKeyRecipient>;
   corporateActionsByCorporateBallotCreatedEventIdAndCorporateActionId: Connection<CorporateAction>;
   corporateActionsByCorporateBallotUpdatedEventIdAndCorporateActionId: Connection<CorporateAction>;
   corporateActionsByCreatedEventId: Connection<CorporateAction>;
@@ -4273,6 +4507,8 @@ export type Event = Node & {
   identitiesByClaimCreatedEventIdAndTargetId: Connection<Identity>;
   identitiesByClaimUpdatedEventIdAndIssuerId: Connection<Identity>;
   identitiesByClaimUpdatedEventIdAndTargetId: Connection<Identity>;
+  identitiesByConfidentialAccountAssetCreatedEventIdAndIdentityId: Connection<Identity>;
+  identitiesByConfidentialAccountAssetUpdatedEventIdAndIdentityId: Connection<Identity>;
   identitiesByConfidentialAccountCreatedEventIdAndCreatorId: Connection<Identity>;
   identitiesByConfidentialAccountUpdatedEventIdAndCreatorId: Connection<Identity>;
   identitiesByConfidentialAssetCreatedEventIdAndCreatorId: Connection<Identity>;
@@ -4508,9 +4744,17 @@ export type EventFilter = {
   confidentialAccountAssetsByUpdatedEventId?: InputMaybe<
     OneToManyFilter<ConfidentialAccountAssetFilter>
   >;
+  confidentialAccountStateUpdatesByCreatedEventId?: InputMaybe<
+    OneToManyFilter<ConfidentialAccountStateUpdateFilter>
+  >;
   confidentialAccountsByCreatedEventId?: InputMaybe<OneToManyFilter<ConfidentialAccountFilter>>;
   confidentialAccountsByUpdatedEventId?: InputMaybe<OneToManyFilter<ConfidentialAccountFilter>>;
-  confidentialAssetKeysByCreatedEventId?: InputMaybe<OneToManyFilter<ConfidentialAssetKeyFilter>>;
+  confidentialAssetEncryptionKeysByCreatedEventId?: InputMaybe<
+    OneToManyFilter<ConfidentialAssetEncryptionKeyFilter>
+  >;
+  confidentialAssetMediatorsByCreatedEventId?: InputMaybe<
+    OneToManyFilter<ConfidentialAssetMediatorFilter>
+  >;
   confidentialAssetsByCreatedEventId?: InputMaybe<OneToManyFilter<ConfidentialAssetFilter>>;
   confidentialAssetsByUpdatedEventId?: InputMaybe<OneToManyFilter<ConfidentialAssetFilter>>;
   confidentialCurveTreeLeavesByCreatedEventId?: InputMaybe<
@@ -4538,6 +4782,9 @@ export type EventFilter = {
   >;
   confidentialSettlementsByUpdatedEventId?: InputMaybe<
     OneToManyFilter<ConfidentialSettlementFilter>
+  >;
+  confidentialSharedKeyRecipientsByCreatedEventId?: InputMaybe<
+    OneToManyFilter<ConfidentialSharedKeyRecipientFilter>
   >;
   corporateActionsByCreatedEventId?: InputMaybe<OneToManyFilter<CorporateActionFilter>>;
   corporateActionsByUpdatedEventId?: InputMaybe<OneToManyFilter<CorporateActionFilter>>;
@@ -4656,6 +4903,7 @@ export enum EventIdEnum {
   AccountDepositIncoming = 'AccountDepositIncoming',
   AccountRegistered = 'AccountRegistered',
   AccountStateLeafInserted = 'AccountStateLeafInserted',
+  AccountStateUpdated = 'AccountStateUpdated',
   AccountWithdraw = 'AccountWithdraw',
   ActiveLimitChanged = 'ActiveLimitChanged',
   ActivePipLimitChanged = 'ActivePipLimitChanged',
@@ -4792,6 +5040,7 @@ export enum EventIdEnum {
   DustLost = 'DustLost',
   ElectionFailed = 'ElectionFailed',
   ElectionFinalized = 'ElectionFinalized',
+  EncryptionKeyDistributed = 'EncryptionKeyDistributed',
   EncryptionKeyRegistered = 'EncryptionKeyRegistered',
   Endowed = 'Endowed',
   EraPaid = 'EraPaid',
@@ -4819,6 +5068,7 @@ export enum EventIdEnum {
   FeeAccountCurveTreeRootUpdated = 'FeeAccountCurveTreeRootUpdated',
   FeeAccountDeposited = 'FeeAccountDeposited',
   FeeAccountStateLeafInserted = 'FeeAccountStateLeafInserted',
+  FeeAccountStateUpdated = 'FeeAccountStateUpdated',
   FeeAccountUpdated = 'FeeAccountUpdated',
   FeeAccountWithdrawn = 'FeeAccountWithdrawn',
   FeeCharged = 'FeeCharged',
@@ -4934,6 +5184,7 @@ export enum EventIdEnum {
   NftApprovalSpent = 'NFTApprovalSpent',
   NftHoldingsUpdated = 'NFTHoldingsUpdated',
   NftPortfolioUpdated = 'NFTPortfolioUpdated',
+  NfTsFrozenStatusUpdated = 'NFTsFrozenStatusUpdated',
   NfTsMovedBetweenPortfolios = 'NFTsMovedBetweenPortfolios',
   NewAccount = 'NewAccount',
   NewAssetRuleCreated = 'NewAssetRuleCreated',
@@ -4985,6 +5236,10 @@ export enum EventIdEnum {
   ProposalRejectionVote = 'ProposalRejectionVote',
   ProposalStateUpdated = 'ProposalStateUpdated',
   Proposed = 'Proposed',
+  ProtocolModuleCodeUploaded = 'ProtocolModuleCodeUploaded',
+  ProtocolModuleConfigUploaded = 'ProtocolModuleConfigUploaded',
+  ProtocolModuleContextUploaded = 'ProtocolModuleContextUploaded',
+  ProtocolRegistered = 'ProtocolRegistered',
   PutCodeFlagChanged = 'PutCodeFlagChanged',
   QuorumThresholdChanged = 'QuorumThresholdChanged',
   RcvChanged = 'RCVChanged',
@@ -5020,6 +5275,8 @@ export enum EventIdEnum {
   RemovedPendingSubsidy = 'RemovedPendingSubsidy',
   RemovedSubsidy = 'RemovedSubsidy',
   Requested = 'Requested',
+  RequiredClaimRemoved = 'RequiredClaimRemoved',
+  RequiredClaimSet = 'RequiredClaimSet',
   Rescinded = 'Rescinded',
   ReserveRepatriated = 'ReserveRepatriated',
   Reserved = 'Reserved',
@@ -5243,7 +5500,7 @@ export type EvmTransaction = Node & {
   maxFeePerGas?: Maybe<Scalars['String']['output']>;
   maxPriorityFeePerGas?: Maybe<Scalars['String']['output']>;
   nodeId: Scalars['ID']['output'];
-  revertReason?: Maybe<Scalars['String']['output']>;
+  revertReason?: Maybe<Scalars['JSON']['output']>;
   reverted: Scalars['Boolean']['output'];
   toEthAddress?: Maybe<Scalars['String']['output']>;
   value: Scalars['String']['output'];
@@ -5271,7 +5528,7 @@ export type EvmTransactionFilter = {
   maxPriorityFeePerGas?: InputMaybe<StringFilter>;
   not?: InputMaybe<EvmTransactionFilter>;
   or?: InputMaybe<Array<EvmTransactionFilter>>;
-  revertReason?: InputMaybe<StringFilter>;
+  revertReason?: InputMaybe<JsonFilter>;
   reverted?: InputMaybe<BooleanFilter>;
   toEthAddress?: InputMaybe<StringFilter>;
   value?: InputMaybe<StringFilter>;
@@ -5758,8 +6015,12 @@ export type Identity = Node & {
   bridgeEvents: Connection<BridgeEvent>;
   claims: ClaimsConnection;
   claimsIssued: ClaimsConnection;
+  confidentialAccountAssets: Connection<ConfidentialAccountAsset>;
+  confidentialAccountStateUpdatesByConfidentialAccountAssetIdentityIdAndInitialUpdateId: Connection<ConfidentialAccountStateUpdate>;
   confidentialAccounts: Connection<ConfidentialAccount>;
+  confidentialAccountsByConfidentialAccountAssetIdentityIdAndAccountId: Connection<ConfidentialAccount>;
   confidentialAssets: Connection<ConfidentialAsset>;
+  confidentialAssetsByConfidentialAccountAssetIdentityIdAndAssetId: Connection<ConfidentialAsset>;
   confidentialEncryptionKeysByConfidentialAccountCreatorIdAndEncryptionKeyId: Connection<ConfidentialEncryptionKey>;
   confidentialEncryptionKeysByCreatorId: Connection<ConfidentialEncryptionKey>;
   corporateActionsByDistributionIdentityIdAndCorporateActionId: Connection<CorporateAction>;
@@ -5806,6 +6067,8 @@ export type Identity = Node & {
   eventsByClaimIssuerIdAndUpdatedEventId: Connection<Event>;
   eventsByClaimTargetIdAndCreatedEventId: Connection<Event>;
   eventsByClaimTargetIdAndUpdatedEventId: Connection<Event>;
+  eventsByConfidentialAccountAssetIdentityIdAndCreatedEventId: Connection<Event>;
+  eventsByConfidentialAccountAssetIdentityIdAndUpdatedEventId: Connection<Event>;
   eventsByConfidentialAccountCreatorIdAndCreatedEventId: Connection<Event>;
   eventsByConfidentialAccountCreatorIdAndUpdatedEventId: Connection<Event>;
   eventsByConfidentialAssetCreatorIdAndCreatedEventId: Connection<Event>;
@@ -5976,6 +6239,7 @@ export type IdentityFilter = {
   bridgeEvents?: InputMaybe<OneToManyFilter<BridgeEventFilter>>;
   claims?: InputMaybe<OneToManyFilter<ClaimFilter>>;
   claimsIssued?: InputMaybe<OneToManyFilter<ClaimFilter>>;
+  confidentialAccountAssets?: InputMaybe<OneToManyFilter<ConfidentialAccountAssetFilter>>;
   confidentialAccounts?: InputMaybe<OneToManyFilter<ConfidentialAccountFilter>>;
   confidentialAssets?: InputMaybe<OneToManyFilter<ConfidentialAssetFilter>>;
   confidentialEncryptionKeysByCreatorId?: InputMaybe<
@@ -7009,6 +7273,7 @@ export enum ModuleIdEnum {
   Upgradecommitteemembership = 'upgradecommitteemembership',
   Utility = 'utility',
   Validators = 'validators',
+  Workermodules = 'workermodules',
 }
 export type ModuleIdEnumFilter = {
   distinctFrom?: InputMaybe<ModuleIdEnum>;
@@ -7179,8 +7444,10 @@ export type MultiSigProposal = Node & {
   creatorId?: Maybe<Scalars['String']['output']>;
   eventsByMultiSigProposalVoteProposalIdAndCreatedEventId: Connection<Event>;
   eventsByMultiSigProposalVoteProposalIdAndUpdatedEventId: Connection<Event>;
+  expiresAt?: Maybe<Scalars['Datetime']['output']>;
   extrinsic?: Maybe<Extrinsic>;
   extrinsicId?: Maybe<Scalars['String']['output']>;
+  failureReason?: Maybe<Scalars['JSON']['output']>;
   id: Scalars['String']['output'];
   multiSigSignersByMultiSigProposalVoteProposalIdAndSignerId: Connection<MultiSigSigner>;
   multisig?: Maybe<MultiSig>;
@@ -7205,9 +7472,11 @@ export type MultiSigProposalFilter = {
   creatorAccountId?: InputMaybe<StringFilter>;
   creatorExists?: InputMaybe<Scalars['Boolean']['input']>;
   creatorId?: InputMaybe<StringFilter>;
+  expiresAt?: InputMaybe<DatetimeFilter>;
   extrinsic?: InputMaybe<ExtrinsicFilter>;
   extrinsicExists?: InputMaybe<Scalars['Boolean']['input']>;
   extrinsicId?: InputMaybe<StringFilter>;
+  failureReason?: InputMaybe<JsonFilter>;
   id?: InputMaybe<StringFilter>;
   multisig?: InputMaybe<MultiSigFilter>;
   multisigId?: InputMaybe<StringFilter>;
@@ -7292,8 +7561,12 @@ export enum MultiSigProposalsOrderBy {
   CreatorAccountIdDesc = 'CREATOR_ACCOUNT_ID_DESC',
   CreatorIdAsc = 'CREATOR_ID_ASC',
   CreatorIdDesc = 'CREATOR_ID_DESC',
+  ExpiresAtAsc = 'EXPIRES_AT_ASC',
+  ExpiresAtDesc = 'EXPIRES_AT_DESC',
   ExtrinsicIdAsc = 'EXTRINSIC_ID_ASC',
   ExtrinsicIdDesc = 'EXTRINSIC_ID_DESC',
+  FailureReasonAsc = 'FAILURE_REASON_ASC',
+  FailureReasonDesc = 'FAILURE_REASON_DESC',
   IdAsc = 'ID_ASC',
   IdDesc = 'ID_DESC',
   MultisigIdAsc = 'MULTISIG_ID_ASC',
@@ -8192,12 +8465,18 @@ export type Query = Node & {
   confidentialAccountAssetByNodeId?: Maybe<ConfidentialAccountAsset>;
   confidentialAccountAssets?: Maybe<Connection<ConfidentialAccountAsset>>;
   confidentialAccountByNodeId?: Maybe<ConfidentialAccount>;
+  confidentialAccountStateUpdate?: Maybe<ConfidentialAccountStateUpdate>;
+  confidentialAccountStateUpdateByNodeId?: Maybe<ConfidentialAccountStateUpdate>;
+  confidentialAccountStateUpdates?: Maybe<Connection<ConfidentialAccountStateUpdate>>;
   confidentialAccounts?: Maybe<Connection<ConfidentialAccount>>;
   confidentialAsset?: Maybe<ConfidentialAsset>;
   confidentialAssetByNodeId?: Maybe<ConfidentialAsset>;
-  confidentialAssetKey?: Maybe<ConfidentialAssetKey>;
-  confidentialAssetKeyByNodeId?: Maybe<ConfidentialAssetKey>;
-  confidentialAssetKeys?: Maybe<Connection<ConfidentialAssetKey>>;
+  confidentialAssetEncryptionKey?: Maybe<ConfidentialAssetEncryptionKey>;
+  confidentialAssetEncryptionKeyByNodeId?: Maybe<ConfidentialAssetEncryptionKey>;
+  confidentialAssetEncryptionKeys?: Maybe<Connection<ConfidentialAssetEncryptionKey>>;
+  confidentialAssetMediator?: Maybe<ConfidentialAssetMediator>;
+  confidentialAssetMediatorByNodeId?: Maybe<ConfidentialAssetMediator>;
+  confidentialAssetMediators?: Maybe<Connection<ConfidentialAssetMediator>>;
   confidentialAssets?: Maybe<Connection<ConfidentialAsset>>;
   confidentialCurveTreeLeaf?: Maybe<ConfidentialCurveTreeLeaf>;
   confidentialCurveTreeLeafByNodeId?: Maybe<ConfidentialCurveTreeLeaf>;
@@ -8214,6 +8493,9 @@ export type Query = Node & {
   confidentialSettlement?: Maybe<ConfidentialSettlement>;
   confidentialSettlementByNodeId?: Maybe<ConfidentialSettlement>;
   confidentialSettlements?: Maybe<Connection<ConfidentialSettlement>>;
+  confidentialSharedKeyRecipient?: Maybe<ConfidentialSharedKeyRecipient>;
+  confidentialSharedKeyRecipientByNodeId?: Maybe<ConfidentialSharedKeyRecipient>;
+  confidentialSharedKeyRecipients?: Maybe<Connection<ConfidentialSharedKeyRecipient>>;
   corporateAction?: Maybe<CorporateAction>;
   corporateActionByNodeId?: Maybe<CorporateAction>;
   corporateActions?: Maybe<Connection<CorporateAction>>;
@@ -8338,13 +8620,16 @@ export type Query = Node & {
     | Compliance
     | ConfidentialAccount
     | ConfidentialAccountAsset
+    | ConfidentialAccountStateUpdate
     | ConfidentialAsset
-    | ConfidentialAssetKey
+    | ConfidentialAssetEncryptionKey
+    | ConfidentialAssetMediator
     | ConfidentialCurveTreeLeaf
     | ConfidentialEncryptionKey
     | ConfidentialLeg
     | ConfidentialLegAffirmation
     | ConfidentialSettlement
+    | ConfidentialSharedKeyRecipient
     | CorporateAction
     | CorporateBallot
     | CorporateBallotVote

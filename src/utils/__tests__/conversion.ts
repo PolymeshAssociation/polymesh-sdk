@@ -11311,6 +11311,20 @@ describe('middlewareAuthorizationDataToAuthorization', () => {
         allowance: new BigNumber(20),
       },
     });
+    // the middleware writes the limit as a decimal string at any size, past what a JSON number holds
+    expect(
+      convert(
+        AuthTypeEnum.AddRelayerPayingKey,
+        JSON.stringify([beneficiary, subsidizer, '10000000000000000123'])
+      )
+    ).toEqual({
+      type: AuthorizationType.OldAddRelayerPayingKey,
+      value: {
+        beneficiary: expect.objectContaining({ address: beneficiary }),
+        subsidizer: expect.objectContaining({ address: subsidizer }),
+        allowance: new BigNumber('10000000000000.000123'),
+      },
+    });
     expect(() => convert(AuthTypeEnum.AddRelayerPayingKey, '["a","b"]')).toThrow(
       'Invalid data string passed.'
     );
@@ -12365,29 +12379,30 @@ describe('getInternalNftType', () => {
 });
 
 describe('middlewareProposalStateToProposalStatus', () => {
-  test('should convert a MultiSigProposalStatusEnum to ProposalStatus ', () => {
-    expect(middlewareProposalStateToProposalStatus(MultiSigProposalStatusEnum.Active)).toEqual(
-      ProposalStatus.Active
-    );
-    expect(middlewareProposalStateToProposalStatus(MultiSigProposalStatusEnum.Deleted)).toEqual(
-      ProposalStatus.Expired
-    );
-    expect(middlewareProposalStateToProposalStatus(MultiSigProposalStatusEnum.Failed)).toEqual(
-      ProposalStatus.Failed
-    );
-    expect(middlewareProposalStateToProposalStatus(MultiSigProposalStatusEnum.Success)).toEqual(
-      ProposalStatus.Successful
-    );
-    expect(middlewareProposalStateToProposalStatus(MultiSigProposalStatusEnum.Rejected)).toEqual(
-      ProposalStatus.Rejected
-    );
-    expect(middlewareProposalStateToProposalStatus(MultiSigProposalStatusEnum.Approved)).toEqual(
-      ProposalStatus.Active
-    );
+  const now = new Date('2026-12-05T12:00:00Z');
 
+  it.each([
+    [MultiSigProposalStatusEnum.Active, null, ProposalStatus.Active],
+    [MultiSigProposalStatusEnum.Active, new Date('2026-12-05T12:00:01Z'), ProposalStatus.Active],
+    [MultiSigProposalStatusEnum.Active, now, ProposalStatus.Expired],
+    [MultiSigProposalStatusEnum.Success, null, ProposalStatus.Successful],
+    [MultiSigProposalStatusEnum.Failed, null, ProposalStatus.Failed],
+    [MultiSigProposalStatusEnum.Rejected, null, ProposalStatus.Rejected],
+    [MultiSigProposalStatusEnum.Invalidated, null, ProposalStatus.Invalid],
+    [MultiSigProposalStatusEnum.Deleted, null, ProposalStatus.Invalid],
+    ['Unknown' as MultiSigProposalStatusEnum, null, ProposalStatus.Invalid],
+  ])('should convert %s, expiring at %s, to %s', (state, expiresAt, status) => {
+    expect(middlewareProposalStateToProposalStatus(state, expiresAt, now)).toBe(status);
+  });
+
+  it('should report an executed proposal by its outcome, whatever its expiry', () => {
     expect(
-      middlewareProposalStateToProposalStatus('unknown' as unknown as MultiSigProposalStatusEnum)
-    ).toEqual(ProposalStatus.Invalid);
+      middlewareProposalStateToProposalStatus(
+        MultiSigProposalStatusEnum.Success,
+        new Date('2026-12-01T00:00:00Z'),
+        now
+      )
+    ).toBe(ProposalStatus.Successful);
   });
 });
 

@@ -3,7 +3,6 @@ import BigNumber from 'bignumber.js';
 import gql from 'graphql-tag';
 
 import {
-  createArgsAndFilters,
   eventIdentifierFields,
   getSizeAndOffset,
   orderByClause,
@@ -14,6 +13,8 @@ import {
   MultiSigProposalVote,
   MultiSigProposalVotesOrderBy,
 } from '~/middleware/types';
+import { MultiSigProposalStatusEnum } from '~/middleware/typesV1';
+import { ProposalStatus } from '~/types';
 import { PaginatedQueryArgs, QueryArgs } from '~/types/utils';
 
 /**
@@ -103,19 +104,108 @@ export function multiSigProposalVotesQuery(
 
 /**
  * @hidden
+ */
+export interface MultiSigProposalsFilters {
+  multisigId: string;
+  /**
+   * only the proposals in one of these statuses. None, or an empty list, reads every proposal
+   */
+  status?: ProposalStatus[] | undefined;
+  /**
+   * the moment an open proposal's expiry is compared with, to tell `Active` from `Expired`
+   */
+  now?: Date | undefined;
+}
+
+/**
+ * @hidden
+ *
+ * The middleware statuses a closed {@link ProposalStatus} is stored as. `Active` and `Expired` are
+ *   both stored `Active`, and told apart by `expiresAt`
+ */
+const closedProposalStatuses: Partial<Record<ProposalStatus, MultiSigProposalStatusEnum[]>> = {
+  [ProposalStatus.Successful]: [MultiSigProposalStatusEnum.Success],
+  [ProposalStatus.Failed]: [MultiSigProposalStatusEnum.Failed],
+  [ProposalStatus.Rejected]: [MultiSigProposalStatusEnum.Rejected],
+  [ProposalStatus.Invalid]: [
+    MultiSigProposalStatusEnum.Invalidated,
+    MultiSigProposalStatusEnum.Deleted,
+  ],
+};
+
+/**
+ * @hidden
+ *
+ * The filter for the proposals of one MultiSig in the statuses asked for, and the variables it
+ *   adds to the multisig's
+ */
+function createMultiSigProposalsFilter(filters: MultiSigProposalsFilters): {
+  args: string;
+  filter: string;
+  variables: { statuses?: string[]; now?: string };
+} {
+  const { status = [], now = new Date() } = filters;
+  const asked = new Set(status);
+
+  const args = ['$multisigId: String!', '$start: Int', '$size: Int'];
+  const branches: string[] = [];
+  const variables: { statuses?: string[]; now?: string } = {};
+
+  const isOpenAsked = asked.has(ProposalStatus.Active);
+  const isExpiredAsked = asked.has(ProposalStatus.Expired);
+
+  if (isOpenAsked) {
+    branches.push(
+      '{ status: { equalTo: "Active" }, or: [{ expiresAt: { isNull: true } }, { expiresAt: { greaterThan: $now } }] }'
+    );
+  }
+
+  if (isExpiredAsked) {
+    branches.push('{ status: { equalTo: "Active" }, expiresAt: { lessThanOrEqualTo: $now } }');
+  }
+
+  if (isOpenAsked || isExpiredAsked) {
+    args.push('$now: Datetime!');
+    // the middleware stores dates in UTC with no zone marker, so `now` is compared the same way
+    variables.now = now.toISOString().replace(/Z$/, '');
+  }
+
+  const statuses = [...asked].flatMap(value => closedProposalStatuses[value] ?? []);
+
+  if (statuses.length) {
+    args.push('$statuses: [String!]!');
+    branches.push('{ status: { in: $statuses } }');
+    variables.statuses = statuses;
+  }
+
+  const statusFilter = branches.length ? `, or: [ ${branches.join(', ')} ]` : '';
+
+  return {
+    args: `(${args.join()})`,
+    filter: `filter: { multisigId: { equalTo: $multisigId }${statusFilter} }`,
+    variables,
+  };
+}
+
+/**
+ * @hidden
  *
  * Get MultiSig Proposals history for a given MultiSig address
  */
 export function multiSigProposalsQuery(
-  filters: QueryArgs<MultiSigProposal, 'multisigId' | 'status'>,
+  filters: MultiSigProposalsFilters,
   size?: BigNumber,
   start?: BigNumber,
   orderBy?: MultiSigProposalsOrderBy | MultiSigProposalsOrderBy[]
-): QueryOptions<PaginatedQueryArgs<QueryArgs<MultiSigProposal, 'multisigId' | 'status'>>> {
-  const { args, filter } = createArgsAndFilters(filters, {});
+): QueryOptions<PaginatedQueryArgs<{ multisigId: string; statuses?: string[]; now?: string }>> {
+  const { multisigId } = filters;
+  const { args, filter, variables } = createMultiSigProposalsFilter(filters);
 
   // `id` embeds an unpadded proposal number; `proposalId` is an Int, and unique per multisig
   const ordering = orderByClause(orderBy, [MultiSigProposalsOrderBy.ProposalIdDesc]);
+  // a signer votes once on a proposal and a MultiSig has at most 50 signers, so a proposal's votes
+  // fit in the nested page
+  const votesOrdering = `${MultiSigProposalVotesOrderBy.CreatedEventIdAsc}`;
 
   const query = gql`
     query MultiSigProposalsQuery
@@ -135,6 +225,30 @@ export function multiSigProposalsQuery(
           approvalCount
           rejectionCount
           params
+          expiresAt
+          failureReason
+          creatorAccountId
+          createdEvent {
+            ${eventIdentifierFields}
+          }
+          updatedEvent {
+            ${eventIdentifierFields}
+          }
+          extrinsic {
+            extrinsicIdx
+          }
+          votes(orderBy: [${votesOrdering}]) {
+            nodes {
+              action
+              signer {
+                signerType
+                signerValue
+              }
+              createdEvent {
+                ${eventIdentifierFields}
+              }
+            }
+          }
         }
         totalCount
       }
@@ -143,6 +257,6 @@ export function multiSigProposalsQuery(
 
   return {
     query,
-    variables: { ...filters, ...getSizeAndOffset(size, start) },
+    variables: { multisigId, ...variables, ...getSizeAndOffset(size, start) },
   };
 }

@@ -176,6 +176,7 @@ import {
   Leg as MiddlewareLeg,
   LegTypeEnum,
   ModuleIdEnum,
+  MultiSigProposalVote as MiddlewareMultiSigProposalVote,
   Portfolio as MiddlewarePortfolio,
 } from '~/middleware/types';
 import {
@@ -255,6 +256,7 @@ import {
   MetadataValueDetails,
   ModuleName,
   MultiClaimCondition,
+  MultiSigProposalVote,
   NftMetadataInput,
   NftOwnerStatus,
   NonFungiblePortfolioMovement,
@@ -2522,6 +2524,28 @@ export function middlewareEventToEventIdentifier(
     blockHash: hash,
     blockDate: middlewareDateToDate(datetime),
     eventIndex: new BigNumber(eventIdx),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareMultiSigProposalVoteToMultiSigProposalVote(
+  vote: Pick<MiddlewareMultiSigProposalVote, 'action' | 'signer' | 'createdEvent'>,
+  context: Context
+): MultiSigProposalVote {
+  const { action, signer, createdEvent } = vote;
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+  const { signerType, signerValue } = signer!;
+
+  return {
+    signer: signerValueToSigner(
+      { type: signerType as unknown as SignerType, value: signerValue },
+      context
+    ),
+    action: action ?? null,
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    ...middlewareEventToEventIdentifier(createdEvent!),
   };
 }
 
@@ -5389,7 +5413,8 @@ function middlewareAddRelayerPayingKeyDataToAuthorization(
   data: string | undefined,
   context: Context
 ): Authorization {
-  // data is received in the format - ["<beneficiary>","<subsidizer>",1000000000]
+  // data is received as ["<beneficiary>","<subsidizer>","<POLYX limit>"], the limit a decimal
+  // string in the smallest unit, so that it keeps its precision at any size
   const [beneficiary, subsidizer, allowance] = Array.isArray(parsed) ? parsed : [];
 
   if (!beneficiary || !subsidizer || allowance === undefined) {
@@ -5921,18 +5946,24 @@ export function secondaryAccountWithAuthToSecondaryKeyWithAuth(
  * @hidden
  */
 export function middlewareProposalStateToProposalStatus(
-  state: MultiSigProposalStatusEnum
+  state: MultiSigProposalStatusEnum,
+  expiresAt: Date | null,
+  now: Date
 ): ProposalStatus {
-  const stateToStatusMap = {
-    [MultiSigProposalStatusEnum.Active]: ProposalStatus.Active,
-    [MultiSigProposalStatusEnum.Deleted]: ProposalStatus.Expired,
-    [MultiSigProposalStatusEnum.Failed]: ProposalStatus.Failed,
-    [MultiSigProposalStatusEnum.Success]: ProposalStatus.Successful,
-    [MultiSigProposalStatusEnum.Rejected]: ProposalStatus.Rejected,
-    [MultiSigProposalStatusEnum.Approved]: ProposalStatus.Active,
-  };
-
-  return stateToStatusMap[state] || ProposalStatus.Invalid;
+  switch (state) {
+    case MultiSigProposalStatusEnum.Active:
+      // the chain raises no event when a proposal expires, so the middleware keeps it `Active`
+      return expiresAt && expiresAt <= now ? ProposalStatus.Expired : ProposalStatus.Active;
+    case MultiSigProposalStatusEnum.Success:
+      return ProposalStatus.Successful;
+    case MultiSigProposalStatusEnum.Failed:
+      return ProposalStatus.Failed;
+    case MultiSigProposalStatusEnum.Rejected:
+      return ProposalStatus.Rejected;
+    default:
+      // `Invalidated` and `Deleted`: the chain refuses any vote on it, or no longer has it
+      return ProposalStatus.Invalid;
+  }
 }
 
 /**

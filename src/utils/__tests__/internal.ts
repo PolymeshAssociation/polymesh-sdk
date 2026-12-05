@@ -1475,7 +1475,7 @@ describe('warnUnexpectedSqVersion', () => {
     warnSpy.mockRestore();
   });
 
-  it.each(['20.0.0-alpha.1', '20.0.0-alpha.3', '20.0.0', '20.1.2'])(
+  it.each(['20.0.0-alpha.5', '20.0.0-alpha.6', '20.0.0', '20.1.2'])(
     'should not log a warning if SDK is initialized with the correct Middleware V2 version %s',
     async version => {
       dsMockUtils.createApolloQueryMock(latestSqVersionQuery(), {
@@ -1495,7 +1495,7 @@ describe('warnUnexpectedSqVersion', () => {
     }
   );
 
-  it.each(['19.6.0', '20.0.0-alpha.0', '9.6.0'])(
+  it.each(['19.6.0', '20.0.0-alpha.0', '20.0.0-alpha.4', '9.6.0'])(
     'should log a warning for the older Middleware V2 version %s',
     async version => {
       dsMockUtils.createApolloQueryMock(latestSqVersionQuery(), {

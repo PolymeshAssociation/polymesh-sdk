@@ -14,13 +14,7 @@ import {
   removeMultiSigPayer,
 } from '~/internal';
 import { multiSigProposalsQuery } from '~/middleware/queries/multisigs';
-import {
-  CallIdEnum,
-  ModuleIdEnum,
-  MultiSigProposalsOrderBy,
-  Query,
-  Scalars,
-} from '~/middleware/types';
+import { CallIdEnum, ModuleIdEnum, MultiSigProposalsOrderBy, Query } from '~/middleware/types';
 import { MultiSigProposalStatusEnum } from '~/middleware/typesV1';
 import {
   AnyJson,
@@ -35,7 +29,6 @@ import {
   ResultSet,
   SetMultiSigAdminParams,
   TxTag,
-  UtilityTx,
 } from '~/types';
 import { Ensured } from '~/types/utils';
 import {
@@ -44,11 +37,99 @@ import {
   extrinsicIdentifierToTxTag,
   identityIdToString,
   meshProposalStateToProposalStatus,
+  middlewareDateToDate,
+  middlewareEventToEventIdentifier,
+  middlewareMultiSigProposalVoteToMultiSigProposalVote,
   middlewareProposalStateToProposalStatus,
   stringToAccountId,
   u64ToBigNumber,
 } from '~/utils/conversion';
-import { calculateNextKey, createProcedureMethod } from '~/utils/internal';
+import { asAccount, calculateNextKey, createProcedureMethod, optionize } from '~/utils/internal';
+
+/**
+ * @hidden
+ *
+ * One call a proposal dispatches, as the middleware stores it in `MultiSigProposal.params`
+ */
+interface MiddlewareProposedCall {
+  /**
+   * the pallet, lowercased
+   */
+  module: string;
+  /**
+   * the call's name, in snake_case
+   */
+  call: string;
+  /**
+   * null when the middleware could not encode them
+   */
+  args: { [key: string]: AnyJson } | null;
+}
+
+/**
+ * @hidden
+ *
+ * The parts of `MultiSigProposal.params` the SDK reads: what a proposal dispatches. The middleware
+ *   also stores `isBridge`, which the call shows, `expiry`, which the `expiresAt` column holds,
+ *   and `autoClose`, which only runtimes before 7.0 had
+ */
+interface MiddlewareProposalParams {
+  isBatch: boolean;
+  /**
+   * the batch's call name in snake_case, such as `batch_all`. Null when the proposal is not a batch
+   */
+  batchCall?: string | null;
+  /**
+   * null when the middleware can't tell which call proposed to the MultiSig
+   */
+  proposals?: MiddlewareProposedCall[] | null;
+}
+
+/**
+ * @hidden
+ */
+function proposedCallToTxTagAndArgs({ module, call, args }: MiddlewareProposedCall): {
+  txTag: TxTag;
+  args: AnyJson | null;
+} {
+  return {
+    txTag: extrinsicIdentifierToTxTag({
+      moduleId: module as ModuleIdEnum,
+      callId: call as CallIdEnum,
+    }),
+    args,
+  };
+}
+
+/**
+ * @hidden
+ *
+ * The call a proposal dispatches, or for a batch, the batch and each call in it
+ */
+function proposalParamsToTxTagAndArgs(
+  params: MiddlewareProposalParams
+): Pick<HistoricalMultiSigProposal, 'txTag' | 'args'> {
+  const { isBatch, batchCall, proposals } = params;
+
+  if (isBatch && proposals) {
+    return {
+      txTag: extrinsicIdentifierToTxTag({
+        moduleId: ModuleIdEnum.Utility,
+        callId: (batchCall ?? CallIdEnum.Batch) as CallIdEnum,
+      }),
+      args: proposals.map(proposedCallToTxTagAndArgs),
+    };
+  }
+
+  const [proposed] = proposals ?? [];
+
+  // the middleware can't tell which call proposed to the MultiSig
+  if (!proposed) {
+    return { txTag: null, args: null };
+  }
+
+  return proposedCallToTxTagAndArgs(proposed);
+}
 
 /**
  * Represents a MultiSig Account. A MultiSig Account is composed of one or more signing Accounts. In order to submit a transaction, a specific amount of those signing Accounts must approve it first
@@ -198,70 +279,100 @@ export class MultiSig extends Account {
   }
 
   /**
-   * Return a set of {@link MultiSigProposal} for this MultiSig Account
+   * Return every {@link MultiSigProposal} this MultiSig Account has made, open or closed, newest
+   *   first unless `orderBy` says otherwise
+   *
+   * @param opts.status - only the proposals in this status, or in any of these. The filter runs in
+   *   the middleware, so `size`, `start` and `count` count only the proposals it keeps. An open
+   *   proposal is `Active` until its expiry passes and `Expired` after, compared with this
+   *   machine's clock. An empty list filters nothing out
    * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
    *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
    *   that paging cannot repeat or skip a row
    *
-   *
    * @note uses the middlewareV2
+   * @note {@link getProposals} reads the open proposals from the chain, so it includes any the
+   *   middleware has not processed yet. `getHistoricalProposals({ status: ProposalStatus.Active })`
+   *   lists them with their calls, creators and votes in one middleware request instead
    */
   public async getHistoricalProposals(
     opts?: MiddlewarePaginationOptions & {
+      status?: ProposalStatus | ProposalStatus[];
       orderBy?: MultiSigProposalsOrderBy | MultiSigProposalsOrderBy[];
     }
   ): Promise<ResultSet<HistoricalMultiSigProposal>> {
     const { context, address } = this;
-    const { size, start, orderBy } = opts ?? {};
+    const { size, start, orderBy, status: statusFilter } = opts ?? {};
+
+    // one moment for the filter and every row, so that a proposal can't be read as open by one and
+    // expired by the other
+    const now = new Date();
 
     const {
       data: {
         multiSigProposals: { nodes, totalCount },
       },
     } = await context.queryMiddleware<Ensured<Query, 'multiSigProposals'>>(
-      multiSigProposalsQuery({ multisigId: address }, size, start, orderBy)
+      multiSigProposalsQuery(
+        {
+          multisigId: address,
+          status: statusFilter === undefined ? undefined : [statusFilter].flat(),
+          now,
+        },
+        size,
+        start,
+        orderBy
+      )
     );
 
-    const getTxTagAndArgs = (
-      proposal: Scalars['JSON']['output']
-    ): Pick<HistoricalMultiSigProposal, 'txTag' | 'args'> => ({
-      txTag: extrinsicIdentifierToTxTag({
-        moduleId: proposal.module.toLowerCase() as ModuleIdEnum,
-        callId: proposal.call as CallIdEnum,
-      }),
-      args: proposal.args,
-    });
+    const data = nodes.map(
+      ({
+        proposalId,
+        status,
+        approvalCount,
+        rejectionCount,
+        params,
+        expiresAt,
+        failureReason,
+        creatorAccountId,
+        createdEvent,
+        updatedEvent,
+        extrinsic,
+        votes,
+      }): HistoricalMultiSigProposal => {
+        const expiry = optionize(middlewareDateToDate)(expiresAt);
 
-    const data = nodes.map(({ proposalId, status, approvalCount, rejectionCount, params }) => {
-      const { expiry, proposals, isBatch } = params;
-
-      let txTag: TxTag | null;
-      let args: AnyJson | null;
-
-      // a bridge proposal has none, nor does one whose proposing call can't be told apart
-      if (!proposals?.length) {
-        txTag = null;
-        args = null;
-      } else if (isBatch) {
-        txTag = UtilityTx.Batch;
-        args = proposals.map(getTxTagAndArgs);
-      } else {
-        ({ txTag, args } = getTxTagAndArgs(proposals[0]));
+        return {
+          proposal: new MultiSigProposal(
+            { id: new BigNumber(proposalId), multiSigAddress: address },
+            context
+          ),
+          status: middlewareProposalStateToProposalStatus(
+            status as MultiSigProposalStatusEnum,
+            expiry,
+            now
+          ),
+          approvalAmount: new BigNumber(approvalCount),
+          rejectionAmount: new BigNumber(rejectionCount),
+          expiry,
+          ...proposalParamsToTxTagAndArgs(params),
+          creator: optionize(asAccount)(creatorAccountId, context),
+          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+          createdAt: middlewareEventToEventIdentifier(createdEvent!),
+          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+          updatedAt: middlewareEventToEventIdentifier(updatedEvent!),
+          extrinsicIndex: extrinsic ? new BigNumber(extrinsic.extrinsicIdx) : null,
+          failureReason: failureReason
+            ? // a pallet error with no docs has empty details
+              { errorType: failureReason.errorType, details: failureReason.details || null }
+            : null,
+          votes: votes.nodes.map(vote =>
+            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+            middlewareMultiSigProposalVoteToMultiSigProposalVote(vote!, context)
+          ),
+        };
       }
-
-      return {
-        proposal: new MultiSigProposal(
-          { id: new BigNumber(proposalId), multiSigAddress: address },
-          context
-        ),
-        status: middlewareProposalStateToProposalStatus(status as MultiSigProposalStatusEnum),
-        approvalAmount: new BigNumber(approvalCount),
-        rejectionAmount: new BigNumber(rejectionCount),
-        expiry: expiry ? new Date(+expiry.replaceAll(',', '')) : null,
-        txTag,
-        args,
-      } as HistoricalMultiSigProposal;
-    });
+    );
 
     const count = new BigNumber(totalCount);
 
