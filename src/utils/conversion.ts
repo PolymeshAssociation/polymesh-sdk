@@ -5389,7 +5389,8 @@ function middlewareAddRelayerPayingKeyDataToAuthorization(
   data: string | undefined,
   context: Context
 ): Authorization {
-  // data is received in the format - ["<beneficiary>","<subsidizer>",1000000000]
+  // data is received as ["<beneficiary>","<subsidizer>","<POLYX limit>"], the limit a decimal
+  // string in the smallest unit, so that it keeps its precision at any size
   const [beneficiary, subsidizer, allowance] = Array.isArray(parsed) ? parsed : [];
 
   if (!beneficiary || !subsidizer || allowance === undefined) {

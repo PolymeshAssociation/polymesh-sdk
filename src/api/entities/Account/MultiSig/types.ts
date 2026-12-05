@@ -22,12 +22,25 @@ export interface HistoricalMultiSigProposal {
   rejectionAmount: BigNumber;
   expiry: Date | null;
   /**
-   * @note null when the middleware doesn't know the proposed call: a bridge proposal, or one made
-   *   by an extrinsic that has no single proposing call for this MultiSig
+   * the proposed call. For a batch, the batch's own tag, such as `utility.batchAll`, which says
+   *   how it handles a failing call; a bridge proposal is `bridge.handleBridgeTx`
+   *
+   * @note null when the middleware doesn't know the proposed call: one made by an extrinsic whose
+   *   call proposing to this MultiSig can't be told apart
    */
   txTag: TxTag | null;
   /**
-   * @note null when `txTag` is
+   * the proposed call's arguments, as an object keyed by argument name. For a batch, a
+   *   `{ txTag, args }` entry for each call it dispatches, in order
+   *
+   * Arguments are in the middleware's encoding: integers (balances included, in their smallest
+   *   unit) are decimal strings, Accounts are SS58 addresses, Identities, Asset IDs and other fixed
+   *   size bytes are `0x` hex, text is text, struct fields are camelCase, and an enum is
+   *   `{ Variant: value }` or the bare variant name. Keys are camelCase too, unlike the snake_case
+   *   keys of {@link MultiSigProposal.details}, which come from the chain
+   *
+   * @note null when `txTag` is, and when the middleware could not encode the call's arguments.
+   *   Inside a batch, an entry's `args` is null for the same reason
    */
   args: AnyJson | null;
 }

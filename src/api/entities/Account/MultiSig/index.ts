@@ -14,13 +14,7 @@ import {
   removeMultiSigPayer,
 } from '~/internal';
 import { multiSigProposalsQuery } from '~/middleware/queries/multisigs';
-import {
-  CallIdEnum,
-  ModuleIdEnum,
-  MultiSigProposalsOrderBy,
-  Query,
-  Scalars,
-} from '~/middleware/types';
+import { CallIdEnum, ModuleIdEnum, MultiSigProposalsOrderBy, Query } from '~/middleware/types';
 import { MultiSigProposalStatusEnum } from '~/middleware/typesV1';
 import {
   AnyJson,
@@ -35,7 +29,6 @@ import {
   ResultSet,
   SetMultiSigAdminParams,
   TxTag,
-  UtilityTx,
 } from '~/types';
 import { Ensured } from '~/types/utils';
 import {
@@ -49,6 +42,95 @@ import {
   u64ToBigNumber,
 } from '~/utils/conversion';
 import { calculateNextKey, createProcedureMethod } from '~/utils/internal';
+
+/**
+ * @hidden
+ *
+ * One call a proposal dispatches, as the middleware stores it in `MultiSigProposal.params`
+ */
+interface MiddlewareProposedCall {
+  /**
+   * the pallet, lowercased
+   */
+  module: string;
+  /**
+   * the call's name, in snake_case
+   */
+  call: string;
+  /**
+   * null when the middleware could not encode them
+   */
+  args: { [key: string]: AnyJson } | null;
+}
+
+/**
+ * @hidden
+ *
+ * What a proposal dispatches, as the middleware stores it in `MultiSigProposal.params`
+ */
+interface MiddlewareProposalParams {
+  isBridge: boolean;
+  isBatch: boolean;
+  /**
+   * the batch's call name in snake_case, such as `batch_all`. Null when the proposal is not a batch
+   */
+  batchCall?: string | null;
+  /**
+   * null when the middleware can't tell which call proposed to the MultiSig
+   */
+  proposals?: MiddlewareProposedCall[] | null;
+  /**
+   * decimal Unix milliseconds
+   */
+  expiry?: string | null;
+  autoClose?: boolean | null;
+}
+
+/**
+ * @hidden
+ */
+function proposedCallToTxTagAndArgs({ module, call, args }: MiddlewareProposedCall): {
+  txTag: TxTag;
+  args: AnyJson | null;
+} {
+  return {
+    txTag: extrinsicIdentifierToTxTag({
+      moduleId: module as ModuleIdEnum,
+      callId: call as CallIdEnum,
+    }),
+    args,
+  };
+}
+
+/**
+ * @hidden
+ *
+ * The call a proposal dispatches, or for a batch, the batch and each call in it
+ */
+function proposalParamsToTxTagAndArgs(
+  params: MiddlewareProposalParams
+): Pick<HistoricalMultiSigProposal, 'txTag' | 'args'> {
+  const { isBatch, batchCall, proposals } = params;
+
+  if (isBatch && proposals) {
+    return {
+      txTag: extrinsicIdentifierToTxTag({
+        moduleId: ModuleIdEnum.Utility,
+        callId: (batchCall ?? CallIdEnum.Batch) as CallIdEnum,
+      }),
+      args: proposals.map(proposedCallToTxTagAndArgs),
+    };
+  }
+
+  const [proposed] = proposals ?? [];
+
+  // the middleware can't tell which call proposed to the MultiSig
+  if (!proposed) {
+    return { txTag: null, args: null };
+  }
+
+  return proposedCallToTxTagAndArgs(proposed);
+}
 
 /**
  * Represents a MultiSig Account. A MultiSig Account is composed of one or more signing Accounts. In order to submit a transaction, a specific amount of those signing Accounts must approve it first
@@ -222,46 +304,30 @@ export class MultiSig extends Account {
       multiSigProposalsQuery({ multisigId: address }, size, start, orderBy)
     );
 
-    const getTxTagAndArgs = (
-      proposal: Scalars['JSON']['output']
-    ): Pick<HistoricalMultiSigProposal, 'txTag' | 'args'> => ({
-      txTag: extrinsicIdentifierToTxTag({
-        moduleId: proposal.module.toLowerCase() as ModuleIdEnum,
-        callId: proposal.call as CallIdEnum,
-      }),
-      args: proposal.args,
-    });
+    const data = nodes.map(
+      ({
+        proposalId,
+        status,
+        approvalCount,
+        rejectionCount,
+        params,
+      }): HistoricalMultiSigProposal => {
+        const { expiry } = params as MiddlewareProposalParams;
 
-    const data = nodes.map(({ proposalId, status, approvalCount, rejectionCount, params }) => {
-      const { expiry, proposals, isBatch } = params;
-
-      let txTag: TxTag | null;
-      let args: AnyJson | null;
-
-      // a bridge proposal has none, nor does one whose proposing call can't be told apart
-      if (!proposals?.length) {
-        txTag = null;
-        args = null;
-      } else if (isBatch) {
-        txTag = UtilityTx.Batch;
-        args = proposals.map(getTxTagAndArgs);
-      } else {
-        ({ txTag, args } = getTxTagAndArgs(proposals[0]));
+        return {
+          proposal: new MultiSigProposal(
+            { id: new BigNumber(proposalId), multiSigAddress: address },
+            context
+          ),
+          status: middlewareProposalStateToProposalStatus(status as MultiSigProposalStatusEnum),
+          approvalAmount: new BigNumber(approvalCount),
+          rejectionAmount: new BigNumber(rejectionCount),
+          // decimal Unix milliseconds
+          expiry: expiry ? new Date(Number(expiry)) : null,
+          ...proposalParamsToTxTagAndArgs(params),
+        };
       }
-
-      return {
-        proposal: new MultiSigProposal(
-          { id: new BigNumber(proposalId), multiSigAddress: address },
-          context
-        ),
-        status: middlewareProposalStateToProposalStatus(status as MultiSigProposalStatusEnum),
-        approvalAmount: new BigNumber(approvalCount),
-        rejectionAmount: new BigNumber(rejectionCount),
-        expiry: expiry ? new Date(+expiry.replaceAll(',', '')) : null,
-        txTag,
-        args,
-      } as HistoricalMultiSigProposal;
-    });
+    );
 
     const count = new BigNumber(totalCount);
 

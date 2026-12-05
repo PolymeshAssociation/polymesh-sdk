@@ -15,7 +15,16 @@ import {
   createMockU64,
 } from '~/testUtils/mocks/dataSources';
 import { Mocked } from '~/testUtils/types';
-import { AssetTx, BalancesTx, ErrorCode, ProposalStatus, UtilityTx } from '~/types';
+import {
+  AssetTx,
+  BalancesTx,
+  BridgeTx,
+  ErrorCode,
+  HistoricalMultiSigProposal,
+  ProposalStatus,
+  SystemTx,
+  UtilityTx,
+} from '~/types';
 import * as utilsConversionModule from '~/utils/conversion';
 import * as utilsInternalModule from '~/utils/internal';
 
@@ -226,10 +235,36 @@ describe('MultiSig class', () => {
   });
 
   describe('method: getHistoricalProposals', () => {
-    let middlewareProposalStateToProposalStatusSpy: jest.SpyInstance;
+    // a proposal row as the middleware returns it
+    const proposalNode = (params: Record<string, unknown>): Record<string, unknown> => ({
+      proposalId: 1,
+      status: 'Pending',
+      approvalCount: 1,
+      rejectionCount: 0,
+      params: { isBridge: false, isBatch: false, ...params },
+    });
+
+    // reads one page holding `node`, and returns the proposal read from it
+    const readProposal = async (
+      node: Record<string, unknown>
+    ): Promise<HistoricalMultiSigProposal> => {
+      dsMockUtils.createApolloQueryMock(
+        multiSigProposalsQuery({ multisigId: address }, new BigNumber(1), new BigNumber(0)),
+        { multiSigProposals: { totalCount: 1, nodes: [node] } }
+      );
+
+      const { data } = await multiSig.getHistoricalProposals({
+        size: new BigNumber(1),
+        start: new BigNumber(0),
+      });
+
+      expect(data).toHaveLength(1);
+
+      return data[0]!;
+    };
 
     beforeEach(() => {
-      middlewareProposalStateToProposalStatusSpy = jest.spyOn(
+      const middlewareProposalStateToProposalStatusSpy: jest.SpyInstance = jest.spyOn(
         utilsConversionModule,
         'middlewareProposalStateToProposalStatus'
       );
@@ -239,164 +274,139 @@ describe('MultiSig class', () => {
     });
 
     it('should get historical proposals with pagination params', async () => {
-      const mockHistoricalMultisig = {
-        id: 'someId',
-        multisigId: address,
-        proposalId: 1,
-        status: 'Pending',
-        approvalCount: 1,
-        rejectionCount: 0,
-        params: {
-          expiry: null,
-          isBatch: false,
-          isBridge: false,
-          autoClose: false,
-          proposals: [
-            {
-              args: '{"name":"0x4d554c5449544f4b454e3100","ticker":"0x4d554c5449544f4b454e3100","divisible":false,"asset_type":"EquityPreferred","identifiers":[],"funding_round":null}',
-              call: 'create_asset',
-              module: 'Asset',
-            },
-          ],
-        },
+      const args = {
+        ticker: 'MULTITOKEN1',
+        divisible: false,
+        assetType: 'EquityPreferred',
+        fundingRound: null,
       };
-
-      const multiSigProposalsResponse = {
-        totalCount: 2,
-        nodes: [mockHistoricalMultisig],
-      };
+      const node = proposalNode({
+        proposals: [{ module: 'asset', call: 'create_asset', args }],
+      });
 
       dsMockUtils.createApolloQueryMock(
         multiSigProposalsQuery({ multisigId: address }, new BigNumber(1), new BigNumber(0)),
-        {
-          multiSigProposals: multiSigProposalsResponse,
-        }
+        { multiSigProposals: { totalCount: 2, nodes: [node] } }
       );
 
-      const result = await multiSig.getHistoricalProposals({
+      const { data, next, count } = await multiSig.getHistoricalProposals({
         size: new BigNumber(1),
         start: new BigNumber(0),
       });
 
-      const { data, next, count } = result;
-
       expect(next).toEqual(new BigNumber(1));
       expect(count).toEqual(new BigNumber(2));
-      expect(data.length).toEqual(1);
+      expect(data).toEqual([
+        {
+          proposal: expect.objectContaining({
+            id: new BigNumber(1),
+            multiSig: expect.objectContaining({ address }),
+          }),
+          status: ProposalStatus.Active,
+          approvalAmount: new BigNumber(1),
+          rejectionAmount: new BigNumber(0),
+          expiry: null,
+          txTag: AssetTx.CreateAsset,
+          args,
+        },
+      ]);
+    });
 
-      expect(data[0]).toEqual({
-        proposal: expect.objectContaining({
-          id: new BigNumber(mockHistoricalMultisig.proposalId),
-          multiSig: expect.objectContaining({ address }),
-        }),
-        status: ProposalStatus.Active,
-        approvalAmount: new BigNumber(1),
-        rejectionAmount: new BigNumber(0),
-        expiry: null,
-        txTag: AssetTx.CreateAsset,
-        args: mockHistoricalMultisig.params.proposals[0]!.args,
+    it('should get historical proposals without pagination params', async () => {
+      const expiry = new Date('2050-01-01T00:00:00Z');
+      const transfers = [
+        { dest: '5DnuhGGm5PVgSWasCbUo3xknTDEeYjdEUAHEzgd93YohhjrQ', value: '100000000' },
+        {
+          dest: '5EvJiD9RDfiW7MUg3aPsUmnxzbogNpAmnHvz7nzvREEwEGZp',
+          value: '200000000',
+          memo: '0x4d454d4f00000000000000000000000000000000000000000000000000000000',
+        },
+      ];
+
+      dsMockUtils.createApolloQueryMock(multiSigProposalsQuery({ multisigId: address }), {
+        multiSigProposals: {
+          totalCount: 1,
+          nodes: [
+            proposalNode({
+              expiry: expiry.getTime().toString(),
+              isBatch: true,
+              batchCall: 'batch_all',
+              proposals: [
+                { module: 'balances', call: 'transfer', args: transfers[0] },
+                { module: 'balances', call: 'transfer_with_memo', args: transfers[1] },
+              ],
+            }),
+          ],
+        },
+      });
+
+      const { data, next, count } = await multiSig.getHistoricalProposals();
+
+      expect(next).toBeNull();
+      expect(count).toEqual(new BigNumber(1));
+      expect(data[0]).toMatchObject({
+        expiry,
+        txTag: UtilityTx.BatchAll,
+        args: [
+          { txTag: BalancesTx.Transfer, args: transfers[0] },
+          { txTag: BalancesTx.TransferWithMemo, args: transfers[1] },
+        ],
       });
     });
 
     it.each([
-      ['a bridge proposal', { isBatch: true, isBridge: true, proposals: null, bridge: [] }],
-      ['an unidentified proposing call', { isBatch: false, isBridge: false }],
-      ['no proposed calls', { isBatch: false, isBridge: false, proposals: [] }],
-    ])('should report no call for %s, and keep the rest of the page', async (_, params) => {
-      dsMockUtils.createApolloQueryMock(
-        multiSigProposalsQuery({ multisigId: address }, new BigNumber(1), new BigNumber(0)),
-        {
-          multiSigProposals: {
-            totalCount: 1,
-            nodes: [
-              {
-                proposalId: 1,
-                status: 'Pending',
-                approvalCount: 1,
-                rejectionCount: 0,
-                params: { expiry: null, autoClose: false, ...params },
-              },
-            ],
-          },
-        }
+      ['batch', UtilityTx.Batch],
+      ['batch_atomic', UtilityTx.BatchAtomic],
+      ['force_batch', UtilityTx.ForceBatch],
+    ])('should report a %s proposal as that batch', async (batchCall, txTag) => {
+      const proposal = await readProposal(
+        proposalNode({
+          isBatch: true,
+          batchCall,
+          proposals: [{ module: 'system', call: 'remark', args: { remark: 'hi' } }],
+        })
       );
 
-      const { data } = await multiSig.getHistoricalProposals({
-        size: new BigNumber(1),
-        start: new BigNumber(0),
-      });
-
-      expect(data).toHaveLength(1);
-      expect(data[0]!.txTag).toBeNull();
-      expect(data[0]!.args).toBeNull();
+      expect(proposal.txTag).toBe(txTag);
+      expect(proposal.args).toEqual([{ txTag: SystemTx.Remark, args: { remark: 'hi' } }]);
     });
 
-    it('should get historical proposals without pagination params', async () => {
-      const expiry = new Date('2050/01/01');
-      const mockHistoricalMultisig = {
-        id: 'someId',
-        multisigId: address,
-        proposalId: 1,
-        status: 'Pending',
-        approvalCount: 1,
-        rejectionCount: 0,
-        params: {
-          expiry: expiry.getTime().toString(),
-          isBatch: true,
-          isBridge: false,
-          autoClose: false,
-          proposals: [
-            {
-              args: '{"dest":{"Id":"5DnuhGGm5PVgSWasCbUo3xknTDEeYjdEUAHEzgd93YohhjrQ"},"value":"100,000,000,000,000"}',
-              call: 'transfer',
-              module: 'Balances',
-            },
-            {
-              args: '{"dest":{"Id":"5EvJiD9RDfiW7MUg3aPsUmnxzbogNpAmnHvz7nzvREEwEGZp"},"value":"200,000,000,000,000","memo":"MEMOMEMOMMEMOMEMOMEMOMEMOMEMOMEM"}',
-              call: 'transfer_with_memo',
-              module: 'Balances',
-            },
-          ],
-        },
+    it('should report the bridge tx a bridge proposal handles', async () => {
+      const bridgeTx = {
+        nonce: '7',
+        recipient: '5DnuhGGm5PVgSWasCbUo3xknTDEeYjdEUAHEzgd93YohhjrQ',
+        amount: '10669555990',
+        txHash: '0x01',
       };
 
-      const multiSigProposalsResponse = {
-        totalCount: 1,
-        nodes: [mockHistoricalMultisig],
-      };
+      const proposal = await readProposal(
+        proposalNode({
+          isBridge: true,
+          proposals: [{ module: 'bridge', call: 'handle_bridge_tx', args: { bridgeTx } }],
+        })
+      );
 
-      dsMockUtils.createApolloQueryMock(multiSigProposalsQuery({ multisigId: address }), {
-        multiSigProposals: multiSigProposalsResponse,
-      });
+      expect(proposal.txTag).toBe(BridgeTx.HandleBridgeTx);
+      expect(proposal.args).toEqual({ bridgeTx });
+    });
 
-      const result = await multiSig.getHistoricalProposals();
+    it('should report the call of a proposal whose args the middleware could not encode', async () => {
+      const proposal = await readProposal(
+        proposalNode({ proposals: [{ module: 'asset', call: 'create_asset', args: null }] })
+      );
 
-      const { data, next, count } = result;
+      expect(proposal.txTag).toBe(AssetTx.CreateAsset);
+      expect(proposal.args).toBeNull();
+    });
 
-      expect(next).toBeNull();
-      expect(count).toEqual(new BigNumber(1));
+    it.each([
+      ['an unidentified proposing call', {}],
+      ['no proposed calls', { proposals: [] }],
+    ])('should report no call for %s, and keep the rest of the page', async (_, params) => {
+      const proposal = await readProposal(proposalNode(params));
 
-      expect(data[0]).toEqual({
-        proposal: expect.objectContaining({
-          id: new BigNumber(mockHistoricalMultisig.proposalId),
-          multiSig: expect.objectContaining({ address }),
-        }),
-        status: ProposalStatus.Active,
-        approvalAmount: new BigNumber(1),
-        rejectionAmount: new BigNumber(0),
-        expiry,
-        txTag: UtilityTx.Batch,
-        args: [
-          {
-            txTag: BalancesTx.Transfer,
-            args: mockHistoricalMultisig.params.proposals[0]!.args,
-          },
-          {
-            txTag: BalancesTx.TransferWithMemo,
-            args: mockHistoricalMultisig.params.proposals[1]!.args,
-          },
-        ],
-      });
+      expect(proposal.txTag).toBeNull();
+      expect(proposal.args).toBeNull();
     });
   });
 
