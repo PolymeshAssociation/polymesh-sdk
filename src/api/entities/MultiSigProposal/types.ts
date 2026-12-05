@@ -4,8 +4,18 @@ import { MultiSigProposalVoteActionEnum } from '~/middleware/types';
 import { Account, EventIdentifier, Signer, TxTag } from '~/types';
 
 export enum ProposalStatus {
+  /**
+   * can no longer be voted on: a change to the MultiSig's signers or signatures required
+   *   invalidated it (from 7.0), or a runtime upgrade cleared it
+   */
   Invalid = 'Invalid',
+  /**
+   * open to votes
+   */
   Active = 'Active',
+  /**
+   * still open on chain, but its expiry has passed, so the chain refuses any vote on it
+   */
   Expired = 'Expired',
   Successful = 'ExecutionSuccessful',
   Failed = 'ExecutionFailed',
