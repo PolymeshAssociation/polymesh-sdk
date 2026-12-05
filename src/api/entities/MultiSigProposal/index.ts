@@ -17,6 +17,7 @@ import {
   MultiSigProposalDetails,
   MultiSigProposalVote,
   NoArgsProcedureMethod,
+  ProposalStatus,
   TxTag,
 } from '~/types';
 import { Ensured } from '~/types/utils';
@@ -97,6 +98,9 @@ export class MultiSigProposal extends Entity<UniqueIdentifiers, HumanReadable> {
 
   /**
    * Fetches the details of the Proposal. This includes the amount of approvals and rejections, the expiry, and details of the wrapped extrinsic
+   *
+   * @note `status` is `Invalid` for a proposal a change to the MultiSig's signers or signatures
+   *   required invalidated before it was executed or rejected: the chain refuses any vote on it
    */
   public async details(): Promise<MultiSigProposalDetails> {
     const {
@@ -113,12 +117,14 @@ export class MultiSigProposal extends Entity<UniqueIdentifiers, HumanReadable> {
     const rawMultiSignAddress = stringToAccountId(multiSigAddress, context);
     const rawId = bigNumberToU64(id, context);
 
-    const [proposalStateOpt, proposalVoteCountsOpt, proposalOpt, votes] = await Promise.all([
-      multiSig.proposalStates(rawMultiSignAddress, rawId),
-      multiSig.proposalVoteCounts(rawMultiSignAddress, rawId),
-      multiSig.proposals(rawMultiSignAddress, rawId),
-      multiSig.votes.entries([rawMultiSignAddress, rawId]),
-    ]);
+    const [proposalStateOpt, proposalVoteCountsOpt, proposalOpt, votes, lastInvalidProposalOpt] =
+      await Promise.all([
+        multiSig.proposalStates(rawMultiSignAddress, rawId),
+        multiSig.proposalVoteCounts(rawMultiSignAddress, rawId),
+        multiSig.proposals(rawMultiSignAddress, rawId),
+        multiSig.votes.entries([rawMultiSignAddress, rawId]),
+        multiSig.lastInvalidProposal(rawMultiSignAddress),
+      ]);
 
     if (proposalStateOpt.isNone || proposalOpt.isNone || proposalVoteCountsOpt.isNone) {
       throw new PolymeshError({
@@ -139,7 +145,14 @@ export class MultiSigProposal extends Entity<UniqueIdentifiers, HumanReadable> {
     const rawExpiry = state.isActive ? state.asActive.until.unwrapOr(null) : null;
 
     const expiry = optionize(momentToDate)(rawExpiry);
-    const status = meshProposalStateToProposalStatus(state);
+    // a change to the signers or signatures required invalidates every proposal made before it
+    const isInvalidated =
+      state.isActive &&
+      lastInvalidProposalOpt.isSome &&
+      id.lte(u64ToBigNumber(lastInvalidProposalOpt.unwrap()));
+    const status = isInvalidated
+      ? ProposalStatus.Invalid
+      : meshProposalStateToProposalStatus(state);
     const autoClose = true;
     const voted: Account[] = [];
     if (votes.length > 0) {

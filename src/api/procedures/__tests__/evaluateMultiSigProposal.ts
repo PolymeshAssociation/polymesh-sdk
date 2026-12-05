@@ -213,8 +213,9 @@ describe('evaluateMultiSigProposal', () => {
         [
           ProposalStatus.Invalid,
           {
-            code: ErrorCode.DataUnavailable,
-            message: 'The MultiSig Proposal does not exist',
+            code: ErrorCode.UnmetPrerequisite,
+            message:
+              "The MultiSig Proposal was invalidated by a change to the MultiSig's signers or signatures required",
           },
         ],
         [

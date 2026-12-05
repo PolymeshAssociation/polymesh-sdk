@@ -61,6 +61,12 @@ describe('MultiSigProposal class', () => {
   });
 
   describe('method: details', () => {
+    beforeEach(() => {
+      dsMockUtils.createQueryMock('multiSig', 'lastInvalidProposal', {
+        returnValue: dsMockUtils.createMockOption(),
+      });
+    });
+
     it('should return the details of the MultiSigProposal', async () => {
       dsMockUtils.createQueryMock('multiSig', 'proposalStates', {
         returnValue: dsMockUtils.createMockOption(
@@ -141,6 +147,71 @@ describe('MultiSigProposal class', () => {
         voted: [expect.objectContaining({ address: DUMMY_ACCOUNT_ID })],
       });
     });
+
+    it.each([
+      [
+        'an active proposal',
+        { Active: { until: dsMockUtils.createMockOption() } },
+        1,
+        ProposalStatus.Invalid,
+      ],
+      [
+        'an expired proposal',
+        {
+          Active: {
+            until: dsMockUtils.createMockOption(dsMockUtils.createMockMoment(new BigNumber(3))),
+          },
+        },
+        1,
+        ProposalStatus.Invalid,
+      ],
+      ['an executed proposal', 'ExecutionSuccessful', 1, ProposalStatus.Successful],
+      ['a rejected proposal', 'Rejected', 1, ProposalStatus.Rejected],
+      [
+        'an active proposal made after the change',
+        { Active: { until: dsMockUtils.createMockOption() } },
+        0,
+        ProposalStatus.Active,
+      ],
+    ] as const)(
+      'should report the status of %s once a change to the MultiSig invalidated its proposals',
+      async (_, state, lastInvalidProposal, status) => {
+        dsMockUtils.createQueryMock('multiSig', 'lastInvalidProposal', {
+          returnValue: dsMockUtils.createMockOption(
+            dsMockUtils.createMockU64(new BigNumber(lastInvalidProposal))
+          ),
+        });
+        dsMockUtils.createQueryMock('multiSig', 'proposalStates', {
+          returnValue: dsMockUtils.createMockOption(
+            dsMockUtils.createMockProposalState(
+              state as Parameters<typeof dsMockUtils.createMockProposalState>[0]
+            )
+          ),
+        });
+        dsMockUtils.createQueryMock('multiSig', 'proposalVoteCounts', {
+          returnValue: dsMockUtils.createMockOption(
+            dsMockUtils.createMockProposalVoteCount({
+              approvals: new BigNumber(1),
+              rejections: new BigNumber(0),
+            })
+          ),
+        });
+        const mockProposal = dsMockUtils.createMockCall({
+          args: [],
+          method: 'remark',
+          section: 'system',
+        });
+        mockProposal.toJSON = jest.fn().mockReturnValue({ args: [] });
+        dsMockUtils.createQueryMock('multiSig', 'proposals', {
+          returnValue: dsMockUtils.createMockOption(mockProposal),
+        });
+        dsMockUtils.createQueryMock('multiSig', 'votes', { entries: [] });
+
+        const { status: result } = await proposal.details();
+
+        expect(result).toBe(status);
+      }
+    );
 
     it('should throw an error if no data is returned', () => {
       dsMockUtils.createQueryMock('multiSig', 'proposals', {

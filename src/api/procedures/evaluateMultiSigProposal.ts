@@ -85,13 +85,12 @@ export async function prepareMultiSigProposalEvaluation(
     });
   }
 
-  let errorCode = ErrorCode.UnmetPrerequisite;
   let message;
 
   switch (status) {
     case ProposalStatus.Invalid:
-      errorCode = ErrorCode.DataUnavailable;
-      message = 'The MultiSig Proposal does not exist';
+      message =
+        "The MultiSig Proposal was invalidated by a change to the MultiSig's signers or signatures required";
       break;
     case ProposalStatus.Rejected:
       message = 'The MultiSig Proposal has already been rejected';
@@ -107,7 +106,7 @@ export async function prepareMultiSigProposalEvaluation(
 
   if (message) {
     throw new PolymeshError({
-      code: errorCode,
+      code: ErrorCode.UnmetPrerequisite,
       message,
     });
   }
