@@ -258,10 +258,12 @@ describe('MultiSig class', () => {
     // a proposal row as the middleware returns it, made by an extrinsic and voted on once
     const proposalNode = (params: Record<string, unknown>): Record<string, unknown> => ({
       proposalId: 1,
-      status: 'Pending',
+      status: 'Active',
       approvalCount: 1,
       rejectionCount: 0,
       params: { isBridge: false, isBatch: false, ...params },
+      expiresAt: null,
+      failureReason: null,
       creatorAccountId: creatorAddress,
       createdEvent: middlewareEvent(100, 3),
       updatedEvent: middlewareEvent(105, 7),
@@ -295,16 +297,6 @@ describe('MultiSig class', () => {
 
       return data[0]!;
     };
-
-    beforeEach(() => {
-      const middlewareProposalStateToProposalStatusSpy: jest.SpyInstance = jest.spyOn(
-        utilsConversionModule,
-        'middlewareProposalStateToProposalStatus'
-      );
-      when(middlewareProposalStateToProposalStatusSpy)
-        .calledWith('Pending')
-        .mockReturnValue(ProposalStatus.Active);
-    });
 
     it('should get historical proposals with pagination params', async () => {
       const args = {
@@ -345,6 +337,7 @@ describe('MultiSig class', () => {
           createdAt: eventIdentifier(100, 3),
           updatedAt: eventIdentifier(105, 7),
           extrinsicIndex: new BigNumber(2),
+          failureReason: null,
           votes: [
             {
               signer: expect.objectContaining({ address: signerAddress }),
@@ -371,15 +364,19 @@ describe('MultiSig class', () => {
         multiSigProposals: {
           totalCount: 1,
           nodes: [
-            proposalNode({
-              expiry: expiry.getTime().toString(),
-              isBatch: true,
-              batchCall: 'batch_all',
-              proposals: [
-                { module: 'balances', call: 'transfer', args: transfers[0] },
-                { module: 'balances', call: 'transfer_with_memo', args: transfers[1] },
-              ],
-            }),
+            {
+              ...proposalNode({
+                expiry: expiry.getTime().toString(),
+                isBatch: true,
+                batchCall: 'batch_all',
+                proposals: [
+                  { module: 'balances', call: 'transfer', args: transfers[0] },
+                  { module: 'balances', call: 'transfer_with_memo', args: transfers[1] },
+                ],
+              }),
+              // UTC, with no zone marker
+              expiresAt: '2050-01-01T00:00:00',
+            },
           ],
         },
       });
@@ -389,12 +386,123 @@ describe('MultiSig class', () => {
       expect(next).toBeNull();
       expect(count).toEqual(new BigNumber(1));
       expect(data[0]).toMatchObject({
+        status: ProposalStatus.Active,
         expiry,
         txTag: UtilityTx.BatchAll,
         args: [
           { txTag: BalancesTx.Transfer, args: transfers[0] },
           { txTag: BalancesTx.TransferWithMemo, args: transfers[1] },
         ],
+      });
+    });
+
+    it.each([
+      ['Active', '2000-01-01T00:00:00', ProposalStatus.Expired],
+      ['Invalidated', null, ProposalStatus.Invalid],
+      ['Deleted', null, ProposalStatus.Invalid],
+      ['Rejected', null, ProposalStatus.Rejected],
+    ])('should report a %s proposal expiring at %s as %s', async (status, expiresAt, expected) => {
+      const proposal = await readProposal({
+        ...proposalNode({ proposals: [] }),
+        status,
+        expiresAt,
+      });
+
+      expect(proposal.status).toBe(expected);
+    });
+
+    it('should report why a failed proposal failed', async () => {
+      const proposal = await readProposal({
+        ...proposalNode({ proposals: [] }),
+        status: 'Failed',
+        failureReason: {
+          errorType: 'asset.InsufficientBalance',
+          details: 'The balance is too low',
+        },
+      });
+
+      expect(proposal.status).toBe(ProposalStatus.Failed);
+      expect(proposal.failureReason).toEqual({
+        errorType: 'asset.InsufficientBalance',
+        details: 'The balance is too low',
+      });
+    });
+
+    it('should report a failure reason with no details', async () => {
+      const proposal = await readProposal({
+        ...proposalNode({ proposals: [] }),
+        status: 'Failed',
+        failureReason: { errorType: 'BadOrigin' },
+      });
+
+      expect(proposal.failureReason).toEqual({ errorType: 'BadOrigin', details: null });
+    });
+
+    it('should report a pallet error with no docs as having no details', async () => {
+      const proposal = await readProposal({
+        ...proposalNode({ proposals: [] }),
+        status: 'Failed',
+        failureReason: { errorType: 'asset.Undocumented', details: '' },
+      });
+
+      expect(proposal.failureReason).toEqual({ errorType: 'asset.Undocumented', details: null });
+    });
+
+    describe('with a status filter', () => {
+      const now = new Date('2026-12-05T12:00:00Z');
+
+      beforeAll(() => {
+        jest.useFakeTimers({ now, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+      });
+
+      afterAll(() => {
+        jest.useRealTimers();
+      });
+
+      it('should read only the proposals in the statuses asked for', async () => {
+        dsMockUtils.createApolloQueryMock(
+          multiSigProposalsQuery(
+            { multisigId: address, status: [ProposalStatus.Active], now },
+            new BigNumber(1),
+            new BigNumber(0)
+          ),
+          {
+            multiSigProposals: {
+              totalCount: 1,
+              nodes: [
+                {
+                  ...proposalNode({ proposals: [] }),
+                  // a second away: still open when the page was read
+                  expiresAt: '2026-12-05T12:00:01',
+                },
+              ],
+            },
+          }
+        );
+
+        const { data } = await multiSig.getHistoricalProposals({
+          size: new BigNumber(1),
+          start: new BigNumber(0),
+          status: ProposalStatus.Active,
+        });
+
+        expect(data).toHaveLength(1);
+        expect(data[0]!.status).toBe(ProposalStatus.Active);
+      });
+
+      it('should read an expiry as the middleware stores it: UTC with no zone marker', async () => {
+        // `new Date` would read the zone-less value as local time; the jest worker's zone is fixed
+        // when it starts, so the test checks the read goes through the UTC conversion instead
+        const middlewareDateToDateSpy = jest.spyOn(utilsConversionModule, 'middlewareDateToDate');
+
+        const proposal = await readProposal({
+          ...proposalNode({ proposals: [] }),
+          expiresAt: '2026-12-05T12:00:01',
+        });
+
+        expect(middlewareDateToDateSpy).toHaveBeenCalledWith('2026-12-05T12:00:01');
+        expect(proposal.expiry).toEqual(new Date('2026-12-05T12:00:01Z'));
+        expect(proposal.status).toBe(ProposalStatus.Active);
       });
     });
 

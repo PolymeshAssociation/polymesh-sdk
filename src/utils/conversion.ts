@@ -5946,18 +5946,24 @@ export function secondaryAccountWithAuthToSecondaryKeyWithAuth(
  * @hidden
  */
 export function middlewareProposalStateToProposalStatus(
-  state: MultiSigProposalStatusEnum
+  state: MultiSigProposalStatusEnum,
+  expiresAt: Date | null,
+  now: Date
 ): ProposalStatus {
-  const stateToStatusMap = {
-    [MultiSigProposalStatusEnum.Active]: ProposalStatus.Active,
-    [MultiSigProposalStatusEnum.Deleted]: ProposalStatus.Expired,
-    [MultiSigProposalStatusEnum.Failed]: ProposalStatus.Failed,
-    [MultiSigProposalStatusEnum.Success]: ProposalStatus.Successful,
-    [MultiSigProposalStatusEnum.Rejected]: ProposalStatus.Rejected,
-    [MultiSigProposalStatusEnum.Approved]: ProposalStatus.Active,
-  };
-
-  return stateToStatusMap[state] || ProposalStatus.Invalid;
+  switch (state) {
+    case MultiSigProposalStatusEnum.Active:
+      // the chain raises no event when a proposal expires, so the middleware keeps it `Active`
+      return expiresAt && expiresAt <= now ? ProposalStatus.Expired : ProposalStatus.Active;
+    case MultiSigProposalStatusEnum.Success:
+      return ProposalStatus.Successful;
+    case MultiSigProposalStatusEnum.Failed:
+      return ProposalStatus.Failed;
+    case MultiSigProposalStatusEnum.Rejected:
+      return ProposalStatus.Rejected;
+    default:
+      // `Invalidated` and `Deleted`: the chain refuses any vote on it, or no longer has it
+      return ProposalStatus.Invalid;
+  }
 }
 
 /**
