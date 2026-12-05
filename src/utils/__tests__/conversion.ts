@@ -11311,6 +11311,20 @@ describe('middlewareAuthorizationDataToAuthorization', () => {
         allowance: new BigNumber(20),
       },
     });
+    // the middleware writes the limit as a decimal string at any size, past what a JSON number holds
+    expect(
+      convert(
+        AuthTypeEnum.AddRelayerPayingKey,
+        JSON.stringify([beneficiary, subsidizer, '10000000000000000123'])
+      )
+    ).toEqual({
+      type: AuthorizationType.OldAddRelayerPayingKey,
+      value: {
+        beneficiary: expect.objectContaining({ address: beneficiary }),
+        subsidizer: expect.objectContaining({ address: subsidizer }),
+        allowance: new BigNumber('10000000000000.000123'),
+      },
+    });
     expect(() => convert(AuthTypeEnum.AddRelayerPayingKey, '["a","b"]')).toThrow(
       'Invalid data string passed.'
     );

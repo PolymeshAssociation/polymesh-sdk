@@ -53,6 +53,21 @@ export interface MultiSigProposalDetails {
   txTag: TxTag;
   /**
    * The arguments to be passed to the transaction for this proposal
+   *
+   * Arguments are the chain's JSON encoding of the call (polkadot.js `toJSON()`), which differs from
+   *   the middleware's encoding that `multiSig.getHistoricalProposals()` returns:
+   *   - the call's own argument names are snake_case, such as `sigs_required`, while fields
+   *     nested in them are camelCase, such as `assetId`
+   *   - integers are JSON numbers up to 2^53, and `0x` hex above it
+   *   - an enum is `{ variant: value }` with a lower camelCase variant, and `{ variant: null }`
+   *     when that variant carries no value. An enum none of whose variants carries a value is the
+   *     bare variant name
+   *   - tickers, memos and other fixed size bytes are `0x` hex, with their padding
+   *   - a call inside a batch is `{ callIndex, args }`, where `callIndex` is the call's `0x` hex index
+   *
+   * @note to read an open proposal's arguments in the middleware's encoding instead, use
+   *   `multiSig.getHistoricalProposals({ status: ProposalStatus.Active })`, which has a proposal
+   *   once the middleware has indexed the block that created it
    */
   args: AnyJson;
   /**

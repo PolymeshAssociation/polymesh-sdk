@@ -183,7 +183,7 @@ export const POLYMESH_RUNTIME_PRECOMPILE_ADDRESS = '0x00000000000000000000000000
 /**
  * Minimum version of Middleware V2 GraphQL Service (SubQuery) that is compatible with this version of the SDK
  */
-export const MINIMUM_SQ_VERSION = 'v20.0.0-alpha.1';
+export const MINIMUM_SQ_VERSION = 'v20.0.0-alpha.5';
 
 /**
  * Global metadata key used to conventionally register an NFT image
