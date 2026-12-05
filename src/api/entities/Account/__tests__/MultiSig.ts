@@ -523,6 +523,19 @@ describe('MultiSig class', () => {
       expect(proposal.args).toEqual([{ txTag: SystemTx.Remark, args: { remark: 'hi' } }]);
     });
 
+    it('should report a batch the middleware did not name as utility.batch', async () => {
+      // an index older than v20.0.0-alpha.5 stores a batch with no `batchCall`
+      const proposal = await readProposal(
+        proposalNode({
+          isBatch: true,
+          proposals: [{ module: 'system', call: 'remark', args: { remark: 'hi' } }],
+        })
+      );
+
+      expect(proposal.txTag).toBe(UtilityTx.Batch);
+      expect(proposal.args).toEqual([{ txTag: SystemTx.Remark, args: { remark: 'hi' } }]);
+    });
+
     it('should report the bridge tx a bridge proposal handles', async () => {
       const bridgeTx = {
         nonce: '7',
