@@ -21,6 +21,7 @@ import {
   BridgeTx,
   ErrorCode,
   HistoricalMultiSigProposal,
+  MultiSigProposalVoteActionEnum,
   ProposalStatus,
   SystemTx,
   UtilityTx,
@@ -235,13 +236,45 @@ describe('MultiSig class', () => {
   });
 
   describe('method: getHistoricalProposals', () => {
-    // a proposal row as the middleware returns it
+    const creatorAddress = 'creatorAddress';
+    const signerAddress = 'signerAddress';
+
+    const middlewareEvent = (blockId: number, eventIdx: number): Record<string, unknown> => ({
+      eventIdx,
+      block: {
+        blockId: blockId.toString(),
+        hash: `0x${blockId}`,
+        datetime: '2026-12-01T10:00:00',
+      },
+    });
+
+    const eventIdentifier = (blockNumber: number, eventIndex: number): Record<string, unknown> => ({
+      blockNumber: new BigNumber(blockNumber),
+      blockHash: `0x${blockNumber}`,
+      blockDate: new Date('2026-12-01T10:00:00Z'),
+      eventIndex: new BigNumber(eventIndex),
+    });
+
+    // a proposal row as the middleware returns it, made by an extrinsic and voted on once
     const proposalNode = (params: Record<string, unknown>): Record<string, unknown> => ({
       proposalId: 1,
       status: 'Pending',
       approvalCount: 1,
       rejectionCount: 0,
       params: { isBridge: false, isBatch: false, ...params },
+      creatorAccountId: creatorAddress,
+      createdEvent: middlewareEvent(100, 3),
+      updatedEvent: middlewareEvent(105, 7),
+      extrinsic: { extrinsicIdx: 2 },
+      votes: {
+        nodes: [
+          {
+            action: 'Approved',
+            signer: { signerType: 'Account', signerValue: signerAddress },
+            createdEvent: middlewareEvent(105, 7),
+          },
+        ],
+      },
     });
 
     // reads one page holding `node`, and returns the proposal read from it
@@ -308,6 +341,17 @@ describe('MultiSig class', () => {
           expiry: null,
           txTag: AssetTx.CreateAsset,
           args,
+          creator: expect.objectContaining({ address: creatorAddress }),
+          createdAt: eventIdentifier(100, 3),
+          updatedAt: eventIdentifier(105, 7),
+          extrinsicIndex: new BigNumber(2),
+          votes: [
+            {
+              signer: expect.objectContaining({ address: signerAddress }),
+              action: MultiSigProposalVoteActionEnum.Approved,
+              ...eventIdentifier(105, 7),
+            },
+          ],
         },
       ]);
     });
@@ -407,6 +451,35 @@ describe('MultiSig class', () => {
 
       expect(proposal.txTag).toBeNull();
       expect(proposal.args).toBeNull();
+    });
+
+    it('should report no creator, extrinsic or vote action for a seeded proposal', async () => {
+      const proposal = await readProposal({
+        ...proposalNode({ proposals: [{ module: 'system', call: 'remark', args: {} }] }),
+        creatorAccountId: null,
+        createdEvent: middlewareEvent(100, -1),
+        extrinsic: null,
+        votes: {
+          nodes: [
+            {
+              action: null,
+              signer: { signerType: 'Account', signerValue: signerAddress },
+              createdEvent: middlewareEvent(100, -1),
+            },
+          ],
+        },
+      });
+
+      expect(proposal.creator).toBeNull();
+      expect(proposal.createdAt).toEqual(eventIdentifier(100, -1));
+      expect(proposal.extrinsicIndex).toBeNull();
+      expect(proposal.votes).toEqual([
+        {
+          signer: expect.objectContaining({ address: signerAddress }),
+          action: null,
+          ...eventIdentifier(100, -1),
+        },
+      ]);
     });
   });
 

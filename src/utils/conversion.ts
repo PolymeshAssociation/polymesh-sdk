@@ -176,6 +176,7 @@ import {
   Leg as MiddlewareLeg,
   LegTypeEnum,
   ModuleIdEnum,
+  MultiSigProposalVote as MiddlewareMultiSigProposalVote,
   Portfolio as MiddlewarePortfolio,
 } from '~/middleware/types';
 import {
@@ -255,6 +256,7 @@ import {
   MetadataValueDetails,
   ModuleName,
   MultiClaimCondition,
+  MultiSigProposalVote,
   NftMetadataInput,
   NftOwnerStatus,
   NonFungiblePortfolioMovement,
@@ -2522,6 +2524,28 @@ export function middlewareEventToEventIdentifier(
     blockHash: hash,
     blockDate: middlewareDateToDate(datetime),
     eventIndex: new BigNumber(eventIdx),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareMultiSigProposalVoteToMultiSigProposalVote(
+  vote: Pick<MiddlewareMultiSigProposalVote, 'action' | 'signer' | 'createdEvent'>,
+  context: Context
+): MultiSigProposalVote {
+  const { action, signer, createdEvent } = vote;
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+  const { signerType, signerValue } = signer!;
+
+  return {
+    signer: signerValueToSigner(
+      { type: signerType as unknown as SignerType, value: signerValue },
+      context
+    ),
+    action: action ?? null,
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    ...middlewareEventToEventIdentifier(createdEvent!),
   };
 }
 
