@@ -1,7 +1,7 @@
 import BigNumber from 'bignumber.js';
 
 import { Account, MultiSig, MultiSigProposal } from '~/internal';
-import { AnyJson, ProposalStatus, TxTag } from '~/types';
+import { AnyJson, EventIdentifier, MultiSigProposalVote, ProposalStatus, TxTag } from '~/types';
 
 export interface MultiSigDetails {
   signers: Account[];
@@ -45,4 +45,31 @@ export interface HistoricalMultiSigProposal {
    *   Inside a batch, an entry's `args` is null for the same reason
    */
   args: AnyJson | null;
+  /**
+   * the Account that created the proposal
+   *
+   * @note null for a proposal the middleware seeded from chain storage, which keeps no creator
+   */
+  creator: Account | null;
+  /**
+   * the event that created the proposal
+   *
+   * @note for a proposal the middleware seeded from chain storage, the block it started at, with
+   *   an `eventIndex` of -1
+   */
+  createdAt: EventIdentifier;
+  /**
+   * the event that last changed the proposal: a vote, its execution, or its closing
+   */
+  updatedAt: EventIdentifier;
+  /**
+   * the index, within its block, of the extrinsic that created the proposal
+   *
+   * @note null for a proposal the middleware seeded from chain storage
+   */
+  extrinsicIndex: BigNumber | null;
+  /**
+   * every vote cast on the proposal, oldest first, as {@link MultiSigProposal.votes} returns them
+   */
+  votes: MultiSigProposalVote[];
 }

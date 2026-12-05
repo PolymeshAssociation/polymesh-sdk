@@ -37,11 +37,13 @@ import {
   extrinsicIdentifierToTxTag,
   identityIdToString,
   meshProposalStateToProposalStatus,
+  middlewareEventToEventIdentifier,
+  middlewareMultiSigProposalVoteToMultiSigProposalVote,
   middlewareProposalStateToProposalStatus,
   stringToAccountId,
   u64ToBigNumber,
 } from '~/utils/conversion';
-import { calculateNextKey, createProcedureMethod } from '~/utils/internal';
+import { asAccount, calculateNextKey, createProcedureMethod, optionize } from '~/utils/internal';
 
 /**
  * @hidden
@@ -311,6 +313,11 @@ export class MultiSig extends Account {
         approvalCount,
         rejectionCount,
         params,
+        creatorAccountId,
+        createdEvent,
+        updatedEvent,
+        extrinsic,
+        votes,
       }): HistoricalMultiSigProposal => {
         const { expiry } = params as MiddlewareProposalParams;
 
@@ -325,6 +332,16 @@ export class MultiSig extends Account {
           // decimal Unix milliseconds
           expiry: expiry ? new Date(Number(expiry)) : null,
           ...proposalParamsToTxTagAndArgs(params),
+          creator: optionize(asAccount)(creatorAccountId, context),
+          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+          createdAt: middlewareEventToEventIdentifier(createdEvent!),
+          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+          updatedAt: middlewareEventToEventIdentifier(updatedEvent!),
+          extrinsicIndex: extrinsic ? new BigNumber(extrinsic.extrinsicIdx) : null,
+          votes: votes.nodes.map(vote =>
+            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+            middlewareMultiSigProposalVoteToMultiSigProposalVote(vote!, context)
+          ),
         };
       }
     );

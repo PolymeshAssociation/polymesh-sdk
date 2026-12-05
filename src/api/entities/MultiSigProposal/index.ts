@@ -17,7 +17,6 @@ import {
   MultiSigProposalDetails,
   MultiSigProposalVote,
   NoArgsProcedureMethod,
-  SignerType,
   TxTag,
 } from '~/types';
 import { Ensured } from '~/types/utils';
@@ -26,8 +25,8 @@ import {
   bigNumberToU64,
   meshProposalStateToProposalStatus,
   middlewareEventToEventIdentifier,
+  middlewareMultiSigProposalVoteToMultiSigProposalVote,
   momentToDate,
-  signerValueToSigner,
   stringToAccountId,
   u64ToBigNumber,
 } from '~/utils/conversion';
@@ -221,19 +220,9 @@ export class MultiSigProposal extends Entity<UniqueIdentifiers, HumanReadable> {
       })
     );
 
-    return signerVotes.map(signerVote => {
-      const { signer, action, createdEvent } = signerVote;
-
-      const { signerType, signerValue } = signer!;
-      return {
-        signer: signerValueToSigner(
-          { type: signerType as unknown as SignerType, value: signerValue },
-          context
-        ),
-        action: action ?? null,
-        ...middlewareEventToEventIdentifier(createdEvent!),
-      };
-    });
+    return signerVotes.map(vote =>
+      middlewareMultiSigProposalVoteToMultiSigProposalVote(vote, context)
+    );
   }
 
   /**

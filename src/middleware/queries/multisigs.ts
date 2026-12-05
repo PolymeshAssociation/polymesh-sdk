@@ -116,6 +116,9 @@ export function multiSigProposalsQuery(
 
   // `id` embeds an unpadded proposal number; `proposalId` is an Int, and unique per multisig
   const ordering = orderByClause(orderBy, [MultiSigProposalsOrderBy.ProposalIdDesc]);
+  // a signer votes once on a proposal and a MultiSig has at most 50 signers, so a proposal's votes
+  // fit in the nested page
+  const votesOrdering = `${MultiSigProposalVotesOrderBy.CreatedEventIdAsc}`;
 
   const query = gql`
     query MultiSigProposalsQuery
@@ -135,6 +138,28 @@ export function multiSigProposalsQuery(
           approvalCount
           rejectionCount
           params
+          creatorAccountId
+          createdEvent {
+            ${eventIdentifierFields}
+          }
+          updatedEvent {
+            ${eventIdentifierFields}
+          }
+          extrinsic {
+            extrinsicIdx
+          }
+          votes(orderBy: [${votesOrdering}]) {
+            nodes {
+              action
+              signer {
+                signerType
+                signerValue
+              }
+              createdEvent {
+                ${eventIdentifierFields}
+              }
+            }
+          }
         }
         totalCount
       }
