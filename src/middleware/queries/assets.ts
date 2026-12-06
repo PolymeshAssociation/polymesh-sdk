@@ -229,16 +229,38 @@ export interface AssetTransactionFilters {
    *   transaction's own `address` column is not the signer
    */
   signer?: string | undefined;
+  /**
+   * only the transactions of NFT collections when true, only those of fungible Assets when false
+   */
+  nonFungible?: boolean | undefined;
+  /**
+   * only the transfers between two sides of one Identity when true, and only the others, issuances
+   *   and redemptions included, when false
+   */
+  isInternalTransfer?: boolean | undefined;
+  /**
+   * only the transactions an instruction executed when true, and only the others when false
+   */
+  hasInstruction?: boolean | undefined;
 }
 
 /**
  * @hidden
  *
  * Get asset transactions, optionally only those of an Asset, with a given holder or Identity on
- *   either side, or from an extrinsic a given Account signed
+ *   either side, from an extrinsic a given Account signed, of one kind of Asset, internal or not,
+ *   or made by an instruction or not
  */
 export function assetTransactionQuery(
-  { assetId, holder, identityId, signer }: AssetTransactionFilters,
+  {
+    assetId,
+    holder,
+    identityId,
+    signer,
+    nonFungible,
+    isInternalTransfer,
+    hasInstruction,
+  }: AssetTransactionFilters,
   size?: BigNumber,
   start?: BigNumber,
   orderBy?: AssetTransactionsOrderBy | AssetTransactionsOrderBy[]
@@ -258,6 +280,23 @@ export function assetTransactionQuery(
     args.push('$signer: String!');
     variables.signer = signer;
     filters.push('createdEvent: { extrinsic: { address: { equalTo: $signer } } }');
+  }
+
+  if (nonFungible !== undefined) {
+    args.push('$nonFungible: Boolean!');
+    variables.nonFungible = nonFungible;
+    filters.push('asset: { isNftCollection: { equalTo: $nonFungible } }');
+  }
+
+  // an issuance or a redemption has one side only, and its column is null: `distinctFrom` keeps it
+  if (isInternalTransfer !== undefined) {
+    filters.push(
+      `isInternalTransfer: { ${isInternalTransfer ? 'equalTo' : 'distinctFrom'}: true }`
+    );
+  }
+
+  if (hasInstruction !== undefined) {
+    filters.push(`instructionId: { isNull: ${!hasInstruction} }`);
   }
 
   if (holder) {
@@ -302,6 +341,7 @@ export function assetTransactionQuery(
           asset {
             id
             ticker
+            name
             isNftCollection
           }
           amount

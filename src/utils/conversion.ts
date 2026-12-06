@@ -5690,6 +5690,7 @@ export function middlewareAssetTransactionToHistoricTransaction(
   context: Context
 ): BaseHistoricAssetTransaction {
   const {
+    asset,
     fromPortfolioId,
     fromAccountId,
     fromIdentityId,
@@ -5717,6 +5718,7 @@ export function middlewareAssetTransactionToHistoricTransaction(
   /* eslint-disable @typescript-eslint/no-non-null-assertion */
   return {
     event: eventId,
+    assetName: asset?.name ?? null,
     from: toPortfolio(fromPortfolioId),
     fromAccount: toAccount(fromAccountId),
     fromIdentity: toIdentity(fromIdentityId),

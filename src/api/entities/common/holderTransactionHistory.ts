@@ -12,14 +12,24 @@ import { calculateNextKey, getAssetIdForMiddleware } from '~/utils/internal';
  * @hidden
  *
  * Read one page of the transactions of a holder, newest first unless the caller orders them
- *   otherwise. `assetId` wins over `ticker` when it is not empty
+ *   otherwise, optionally of one Asset or kind of Asset, internal or not, and made by an
+ *   instruction or not. `assetId` wins over `ticker` when it is not empty
  */
 export async function getHolderTransactionHistory(
   context: Context,
   filters: Pick<AssetTransactionFilters, 'holder' | 'identityId' | 'signer'>,
   opts: HolderTransactionHistoryOptions = {}
 ): Promise<ResultSet<HistoricHolderTransaction>> {
-  const { size, start, ticker, assetId, orderBy = AssetTransactionsOrderBy.IdDesc } = opts;
+  const {
+    size,
+    start,
+    ticker,
+    assetId,
+    nonFungible,
+    isInternalTransfer,
+    hasInstruction,
+    orderBy = AssetTransactionsOrderBy.IdDesc,
+  } = opts;
 
   const assetIdValue = assetId || ticker;
   const middlewareAssetId = assetIdValue
@@ -31,7 +41,18 @@ export async function getHolderTransactionHistory(
       assetTransactions: { nodes, totalCount },
     },
   } = await context.queryMiddleware<Ensured<Query, 'assetTransactions'>>(
-    assetTransactionQuery({ ...filters, assetId: middlewareAssetId }, size, start, orderBy)
+    assetTransactionQuery(
+      {
+        ...filters,
+        assetId: middlewareAssetId,
+        nonFungible,
+        isInternalTransfer,
+        hasInstruction,
+      },
+      size,
+      start,
+      orderBy
+    )
   );
 
   const data = nodes.map(node =>

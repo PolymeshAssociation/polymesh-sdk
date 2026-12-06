@@ -161,6 +161,39 @@ describe('getHolderTransactionHistory', () => {
     expect(getAssetIdForMiddlewareSpy).toHaveBeenLastCalledWith('TICKER', context);
   });
 
+  it('should pass the kind of Asset, internal transfer and instruction filters on', async () => {
+    mockPage(
+      assetTransactionQuery(
+        { holder, nonFungible: false, isInternalTransfer: true, hasInstruction: false },
+        undefined,
+        undefined,
+        AssetTransactionsOrderBy.IdDesc
+      ),
+      [{ ...fungibleRow, asset: { ...fungibleRow.asset, name: 'Some Asset' } }],
+      1
+    );
+
+    const result = await getHolderTransactionHistory(
+      context,
+      { holder },
+      { nonFungible: false, isInternalTransfer: true, hasInstruction: false }
+    );
+
+    expect(result.data[0]!.assetName).toBe('Some Asset');
+  });
+
+  it('should give a null Asset name when the middleware has none', async () => {
+    mockPage(
+      assetTransactionQuery({ holder }, undefined, undefined, AssetTransactionsOrderBy.IdDesc),
+      [nftRow] as unknown as AssetTransaction[],
+      1
+    );
+
+    const result = await getHolderTransactionHistory(context, { holder });
+
+    expect(result.data[0]!.assetName).toBeNull();
+  });
+
   it('should throw if a row of an NFT collection has no NFT IDs', async () => {
     mockPage(
       assetTransactionQuery({ holder }, undefined, undefined, AssetTransactionsOrderBy.IdDesc),

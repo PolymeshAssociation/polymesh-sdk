@@ -264,6 +264,12 @@ export interface BaseHistoricAssetTransaction extends EventIdentifier {
   event: EventIdEnum;
 
   /**
+   * Name of the Asset, as the middleware has it now: a later rename shows here, not the name at the
+   *   time of the transaction. Null when the Asset has no name
+   */
+  assetName: string | null;
+
+  /**
    * Index value of the extrinsic which led to the Asset transaction within the `blockNumber` block
    *
    * @note null when no extrinsic made it, such as a settlement executed by the chain at the start
@@ -321,6 +327,21 @@ export type HolderTransactionHistoryOptions = MiddlewarePaginationOptions & {
    *   not empty
    */
   assetId?: string;
+  /**
+   * (optional) only the transactions of NFT collections when true, and only those of fungible
+   *   Assets when false
+   */
+  nonFungible?: boolean;
+  /**
+   * (optional) only the transfers between two sides of one Identity, such as portfolio movements,
+   *   when true. When false, only the others, issuances and redemptions included
+   */
+  isInternalTransfer?: boolean;
+  /**
+   * (optional) only the transactions an executed instruction made when true, and only the others,
+   *   such as issuances, redemptions, portfolio movements and direct transfers, when false
+   */
+  hasInstruction?: boolean;
   /**
    * (optional) how to order the rows. `id` is the block and the index of the event in it, so it is
    *   chain order. Newest first (`AssetTransactionsOrderBy.IdDesc`) by default

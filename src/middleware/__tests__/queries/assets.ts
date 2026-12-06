@@ -173,6 +173,58 @@ describe('assetTransactionQuery', () => {
     expect(printed).toContain('createdEvent: {extrinsic: {address: {equalTo: $signer}}}');
   });
 
+  it('should keep only fungible or only NFT transactions', () => {
+    let result = assetTransactionQuery({ nonFungible: true });
+
+    expect(result.variables).toEqual({
+      nonFungible: true,
+      size: DEFAULT_GQL_PAGE_SIZE,
+      start: 0,
+    });
+
+    let printed = print(result.query);
+    expect(printed).toContain('$nonFungible: Boolean!');
+    expect(printed).toContain('asset: {isNftCollection: {equalTo: $nonFungible}}');
+
+    result = assetTransactionQuery({ nonFungible: false });
+
+    expect(result.variables).toEqual(expect.objectContaining({ nonFungible: false }));
+
+    printed = print(assetTransactionQuery({}).query);
+    expect(printed).not.toContain('$nonFungible');
+  });
+
+  it('should keep only internal transfers, or only the others', () => {
+    let result = assetTransactionQuery({ isInternalTransfer: true });
+
+    expect(result.variables).toEqual({ size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
+    expect(print(result.query)).toContain('isInternalTransfer: {equalTo: true}');
+
+    // an issuance or a redemption has one side only: its column is null, and it is kept
+    result = assetTransactionQuery({ isInternalTransfer: false });
+
+    expect(print(result.query)).toContain('isInternalTransfer: {distinctFrom: true}');
+    expect(print(assetTransactionQuery({}).query)).not.toContain('isInternalTransfer: {');
+  });
+
+  it('should keep only the transactions an instruction executed, or only the others', () => {
+    let result = assetTransactionQuery({ hasInstruction: true });
+
+    expect(result.variables).toEqual({ size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
+    expect(print(result.query)).toContain('instructionId: {isNull: false}');
+
+    result = assetTransactionQuery({ hasInstruction: false });
+
+    expect(print(result.query)).toContain('instructionId: {isNull: true}');
+    expect(print(assetTransactionQuery({}).query)).not.toContain('instructionId: {');
+  });
+
+  it("should read each transaction's Asset name", () => {
+    const printed = print(assetTransactionQuery({}).query);
+
+    expect(printed).toMatch(/asset {\s+id\s+ticker\s+name\s+isNftCollection/);
+  });
+
   it('should order by id ascending by default, and as given otherwise', () => {
     expect(print(assetTransactionQuery({}).query)).toContain('orderBy: [ID_ASC]');
 
