@@ -23,8 +23,13 @@ import {
 } from '~/internal';
 import { assetHoldersQuery, heldNftsQuery, nftHoldersQuery } from '~/middleware/queries/assets';
 import { trustingAssetsQuery } from '~/middleware/queries/claims';
+import { distributionPaymentsQuery } from '~/middleware/queries/distributions';
 import { historicalInstructionsQuery } from '~/middleware/queries/settlements';
-import { AssetHoldersOrderBy, InstructionsOrderBy } from '~/middleware/types';
+import {
+  AssetHoldersOrderBy,
+  DistributionPaymentsOrderBy,
+  InstructionsOrderBy,
+} from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { MockContext } from '~/testUtils/mocks/dataSources';
 import {
@@ -35,6 +40,7 @@ import {
   PermissionedAccount,
   Permissions,
   PortfolioCustodianRole,
+  ReceivedDistributionPayment,
   ReceiverAffirmationRequirement,
   Role,
   RoleType,
@@ -1221,6 +1227,145 @@ describe('Identity class', () => {
 
       expect(result).toBe(unsubCallback);
       expect(callback).toBeCalledWith(boolValue);
+    });
+  });
+
+  describe('method: getDistributionPayments', () => {
+    const did = 'someDid';
+    const node = { targetId: did, amount: '1000000' };
+    const payment = { amount: new BigNumber(1) } as unknown as ReceivedDistributionPayment;
+
+    let conversionSpy: jest.SpyInstance;
+    // its own spy: earlier tests restore every mock, the suite's spy included
+    let assetIdSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      conversionSpy = jest
+        .spyOn(utilsConversionModule, 'middlewareDistributionPaymentToReceivedDistributionPayment')
+        .mockReturnValue(payment);
+      assetIdSpy = jest.spyOn(utilsInternalModule, 'getAssetIdForMiddleware');
+    });
+
+    afterEach(() => {
+      conversionSpy.mockRestore();
+      assetIdSpy.mockRestore();
+    });
+
+    it("should return the Identity's payments, newest first", async () => {
+      const identity = new Identity({ did }, context);
+
+      dsMockUtils.createApolloQueryMock(
+        distributionPaymentsQuery(
+          { targetId: did },
+          undefined,
+          undefined,
+          DistributionPaymentsOrderBy.IdDesc
+        ),
+        { distributionPayments: { nodes: [node], totalCount: 1 } }
+      );
+
+      const result = await identity.getDistributionPayments();
+
+      expect(conversionSpy).toHaveBeenCalledWith(node, context);
+      expect(result).toEqual({ data: [payment], next: null, count: new BigNumber(1) });
+    });
+
+    it('should page the payments and pass the order on', async () => {
+      const identity = new Identity({ did }, context);
+      const size = new BigNumber(1);
+      const start = new BigNumber(0);
+
+      dsMockUtils.createApolloQueryMock(
+        distributionPaymentsQuery({ targetId: did }, size, start, [
+          DistributionPaymentsOrderBy.AmountDesc,
+        ]),
+        { distributionPayments: { nodes: [node], totalCount: 3 } }
+      );
+
+      const result = await identity.getDistributionPayments({
+        size,
+        start,
+        orderBy: [DistributionPaymentsOrderBy.AmountDesc],
+      });
+
+      expect(result.count).toEqual(new BigNumber(3));
+      expect(result.next).toEqual(new BigNumber(1));
+    });
+
+    it("should keep only the payments of an Asset's distributions, or in a currency", async () => {
+      const identity = new Identity({ did }, context);
+
+      when(assetIdSpy).calledWith('TICKER', context).mockResolvedValue('0x1234');
+      when(assetIdSpy).calledWith('USDC', context).mockResolvedValue('0x5678');
+
+      dsMockUtils.createApolloQueryMock(
+        distributionPaymentsQuery(
+          { targetId: did, assetId: '0x1234', currencyId: '0x5678' },
+          undefined,
+          undefined,
+          DistributionPaymentsOrderBy.IdDesc
+        ),
+        { distributionPayments: { nodes: [node], totalCount: 1 } }
+      );
+
+      const result = await identity.getDistributionPayments({ asset: 'TICKER', currency: 'USDC' });
+
+      expect(result.data).toEqual([payment]);
+    });
+
+    it('should keep only the payments of one distribution of an Asset', async () => {
+      const identity = new Identity({ did }, context);
+
+      when(assetIdSpy).calledWith('TICKER', context).mockResolvedValue('0x1234');
+
+      dsMockUtils.createApolloQueryMock(
+        distributionPaymentsQuery(
+          { targetId: did, distributionId: '0x1234/3' },
+          undefined,
+          undefined,
+          DistributionPaymentsOrderBy.IdDesc
+        ),
+        { distributionPayments: { nodes: [node], totalCount: 1 } }
+      );
+
+      const result = await identity.getDistributionPayments({
+        asset: 'TICKER',
+        distributionId: new BigNumber(3),
+      });
+
+      expect(result.data).toEqual([payment]);
+    });
+
+    it('should ignore an empty Asset or currency, as holder history does', async () => {
+      const identity = new Identity({ did }, context);
+
+      dsMockUtils.createApolloQueryMock(
+        distributionPaymentsQuery(
+          { targetId: did },
+          undefined,
+          undefined,
+          DistributionPaymentsOrderBy.IdDesc
+        ),
+        { distributionPayments: { nodes: [node], totalCount: 1 } }
+      );
+
+      const result = await identity.getDistributionPayments({ asset: '', currency: '' });
+
+      expect(assetIdSpy).not.toHaveBeenCalled();
+      expect(result.data).toEqual([payment]);
+    });
+
+    it('should throw if a distribution ID is given without its Asset', () => {
+      const identity = new Identity({ did }, context);
+
+      return expect(
+        identity.getDistributionPayments({ distributionId: new BigNumber(3) })
+      ).rejects.toThrow(
+        new PolymeshError({
+          code: ErrorCode.ValidationError,
+          message: 'A distribution ID is only unique within its Asset: pass the Asset too',
+        })
+      );
     });
   });
 

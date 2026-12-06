@@ -47,7 +47,7 @@ import {
   balanceToBigNumber,
   boolToBoolean,
   corporateActionIdentifierToCaId,
-  middlewareDateToDate,
+  middlewareDistributionPaymentToDistributionPayment,
   stringToIdentityId,
 } from '~/utils/conversion';
 import {
@@ -540,25 +540,7 @@ export class DividendDistribution extends CorporateActionBase {
     } = result;
 
     const count = new BigNumber(totalCount);
-    const data: DistributionPayment[] = [];
-
-    nodes.forEach(({ createdEvent, targetId: did, amount, tax }) => {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      const { blockId, hash, datetime } = createdEvent!.block!;
-
-      data.push({
-        blockNumber: new BigNumber(blockId),
-        blockHash: hash,
-        date: middlewareDateToDate(datetime),
-        target: new Identity({ did }, context),
-        amount: new BigNumber(amount).shiftedBy(-6),
-        /**
-         * Since we want to depict the `withheldTax` as percentage value between 0-100,
-         *   we multiply the tax(`Permill`) by 100, hence shifted by -4
-         */
-        withheldTax: new BigNumber(tax).shiftedBy(-4),
-      });
-    });
+    const data = nodes.map(node => middlewareDistributionPaymentToDistributionPayment(node, context));
 
     const next = calculateNextKey(count, data.length, start);
 

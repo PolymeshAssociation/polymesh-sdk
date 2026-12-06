@@ -169,6 +169,7 @@ import {
   Claim as MiddlewareClaim,
   ClaimTypeEnum,
   CustomClaimType as MiddlewareCustomClaimType,
+  DistributionPayment as MiddlewareDistributionPayment,
   Event as MiddlewareEvent,
   Instruction as MiddlewareInstruction,
   InstructionStatusEnum,
@@ -223,6 +224,7 @@ import {
   CreateAssetParams,
   CreateNftCollectionParams,
   CustomClaimTypeWithDid,
+  DistributionPayment,
   DividendDistributionParams,
   ErrorCode,
   EventIdentifier,
@@ -275,6 +277,7 @@ import {
   PortfolioId,
   PortfolioLike,
   ProposalStatus,
+  ReceivedDistributionPayment,
   ReceiverAffirmationRequirement,
   Requirement,
   RequirementCompliance,
@@ -6583,4 +6586,80 @@ export function fundDetailsToMeshFund(
     description: rawDescription,
     memo: optionize(stringToMemo)(memo, context),
   });
+}
+
+/**
+ * @hidden
+ *
+ * The middleware's date for a distribution that never expires, the chain's `None`: Unix
+ *   milliseconds for 9999-12-30T18:30:00Z, the indexer's `END_OF_TIME`
+ */
+const MIDDLEWARE_END_OF_TIME = '253402194600000';
+
+/**
+ * @hidden
+ *
+ * Convert a payment of a Dividend Distribution read from the middleware
+ */
+export function middlewareDistributionPaymentToDistributionPayment(
+  payment: Pick<
+    MiddlewareDistributionPayment,
+    'targetId' | 'amount' | 'amountAfterTax' | 'tax' | 'createdEvent'
+  >,
+  context: Context
+): DistributionPayment {
+  const { targetId: did, amount, amountAfterTax, tax, createdEvent } = payment;
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+  const { eventIdx, block } = createdEvent!;
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+  const { blockId, hash, datetime } = block!;
+
+  return {
+    blockNumber: new BigNumber(blockId),
+    blockHash: hash,
+    date: middlewareDateToDate(datetime),
+    eventIndex: new BigNumber(eventIdx),
+    target: new Identity({ did }, context),
+    amount: new BigNumber(amount).shiftedBy(-6),
+    amountAfterTax: new BigNumber(amountAfterTax).shiftedBy(-6),
+    // the tax is a `Permill`: shifting it by -4 gives a percentage (0-100)
+    withheldTax: new BigNumber(tax).shiftedBy(-4),
+  };
+}
+
+/**
+ * @hidden
+ *
+ * Convert a payment an Identity received, read from the middleware with its distribution's terms
+ */
+export function middlewareDistributionPaymentToReceivedDistributionPayment(
+  payment: Pick<
+    MiddlewareDistributionPayment,
+    'targetId' | 'amount' | 'amountAfterTax' | 'tax' | 'createdEvent' | 'distribution'
+  >,
+  context: Context
+): ReceivedDistributionPayment {
+  const { distribution } = payment;
+
+  if (!distribution) {
+    throw new PolymeshError({
+      code: ErrorCode.DataUnavailable,
+      message: 'The middleware returned a distribution payment with no distribution',
+    });
+  }
+
+  const { assetId, localId, currencyId, perShare, paymentAt, expiresAt, portfolioId } =
+    distribution;
+
+  return {
+    ...middlewareDistributionPaymentToDistributionPayment(payment, context),
+    asset: new FungibleAsset({ assetId: getAssetIdFromMiddleware(assetId) }, context),
+    distributionId: new BigNumber(localId),
+    currency: getAssetIdFromMiddleware(currencyId),
+    perShare: new BigNumber(perShare).shiftedBy(-6),
+    origin: middlewarePortfolioToPortfolio(portfolioIdStringToPortfolio(portfolioId), context),
+    paymentDate: new Date(Number(paymentAt)),
+    expiryDate:
+      expiresAt && expiresAt !== MIDDLEWARE_END_OF_TIME ? new Date(Number(expiresAt)) : null,
+  };
 }

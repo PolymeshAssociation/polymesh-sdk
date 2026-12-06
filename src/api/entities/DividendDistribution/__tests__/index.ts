@@ -579,9 +579,11 @@ describe('DividendDistribution class', () => {
               {
                 targetId: eventDid,
                 amount: balance.toNumber(),
+                amountAfterTax: balance.multipliedBy(0.9).toNumber(),
                 tax: tax.toNumber(),
 
                 createdEvent: {
+                  eventIdx: 3,
                   block: {
                     blockId: blockId.toNumber(),
                     hash: blockHash,
@@ -604,9 +606,11 @@ describe('DividendDistribution class', () => {
       expect(result!.blockNumber).toEqual(blockId);
       expect(result!.blockHash).toEqual(blockHash);
       expect(result!.date).toEqual(new Date(`${datetime}Z`));
+      expect(result!.eventIndex).toEqual(new BigNumber(3));
       expect(result!.target.did).toBe(eventDid);
       expect(result!.amount).toEqual(balance.shiftedBy(-6));
       expect(result!.withheldTax).toEqual(tax.shiftedBy(-4));
+      expect(result!.amountAfterTax).toEqual(balance.multipliedBy(0.9).shiftedBy(-6));
     });
 
     it('should return null if the query result is empty', async () => {

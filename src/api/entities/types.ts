@@ -28,6 +28,7 @@ import {
   TickerReservation as TickerReservationClass,
   Venue as VenueClass,
 } from '~/internal';
+import { DistributionPaymentsOrderBy } from '~/middleware/types';
 import {
   CountryCode,
   DividendDistributionDetails,
@@ -635,12 +636,83 @@ export interface DistributionPayment {
   blockNumber: BigNumber;
   blockHash: string;
   date: Date;
+  /**
+   * index of the payment's event within its block
+   */
+  eventIndex: BigNumber;
   target: Identity;
   amount: BigNumber;
   /**
    * percentage (0-100) of tax withholding for the `target` identity
    */
   withheldTax: BigNumber;
+  /**
+   * `amount` less the tax withheld: what the `target` Identity received
+   */
+  amountAfterTax: BigNumber;
+}
+
+/**
+ * The options the Dividend Distribution payments an Identity received are read with
+ */
+export type ReceivedDistributionPaymentsOptions = MiddlewarePaginationOptions & {
+  /**
+   * (optional) only the payments of the distributions of this Asset, by its ID, its ticker or the
+   *   Asset itself
+   */
+  asset?: string | FungibleAssetClass;
+  /**
+   * (optional) only the payments of this distribution of `asset`. A distribution's ID is only
+   *   unique within its Asset, so `asset` is required with it
+   */
+  distributionId?: BigNumber;
+  /**
+   * (optional) only the payments of distributions paid in this Asset, by its ID, its ticker or the
+   *   Asset itself
+   */
+  currency?: string | FungibleAssetClass;
+  /**
+   * (optional) how to order the rows. `id` is the block and the index of the event in it, so it is
+   *   chain order. Newest first (`DistributionPaymentsOrderBy.IdDesc`) by default: one key, or
+   *   several to decide the rows a single key leaves tied. The read's own unique key is appended to
+   *   whatever is passed, so that paging cannot repeat or skip a row
+   */
+  orderBy?: DistributionPaymentsOrderBy | DistributionPaymentsOrderBy[];
+};
+
+/**
+ * A payment an Identity received from a Dividend Distribution, with the terms of that distribution
+ */
+export interface ReceivedDistributionPayment extends DistributionPayment {
+  /**
+   * the Asset whose holders the distribution paid
+   */
+  asset: FungibleAssetClass;
+  /**
+   * ID of the distribution, unique within `asset`. `asset.corporateActions.distributions.getOne({ id })`
+   *   reads the distribution itself while it is still on chain
+   */
+  distributionId: BigNumber;
+  /**
+   * Asset ID of the currency the distribution paid in
+   */
+  currency: string;
+  /**
+   * amount of `currency` paid for each share held
+   */
+  perShare: BigNumber;
+  /**
+   * portfolio the distribution paid from
+   */
+  origin: DefaultPortfolioClass | NumberedPortfolioClass;
+  /**
+   * date from which the distribution could be claimed
+   */
+  paymentDate: Date;
+  /**
+   * date after which the distribution could no longer be claimed. Null when it never expires
+   */
+  expiryDate: Date | null;
 }
 
 export enum PermissionType {

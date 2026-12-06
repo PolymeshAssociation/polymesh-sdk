@@ -3,12 +3,11 @@ import BigNumber from 'bignumber.js';
 import gql from 'graphql-tag';
 
 import {
-  createArgsAndFilters,
   eventIdentifierFields,
   getSizeAndOffset,
   orderByClause,
 } from '~/middleware/queries/common';
-import { Distribution, DistributionPayment, DistributionPaymentsOrderBy } from '~/middleware/types';
+import { Distribution, DistributionPaymentsOrderBy } from '~/middleware/types';
 import { PaginatedQueryArgs, QueryArgs } from '~/types/utils';
 
 /**
@@ -39,30 +38,66 @@ export function distributionQuery(
 
 /**
  * @hidden
+ */
+export interface DistributionPaymentFilters {
+  distributionId?: string | undefined;
+  targetId?: string | undefined;
+  /**
+   * only the payments of the distributions of this Asset
+   */
+  assetId?: string | undefined;
+  /**
+   * only the payments of distributions paid in this Asset
+   */
+  currencyId?: string | undefined;
+}
+
+/**
+ * @hidden
  *
- * Get history of claims for a distribution
+ * Get the payments of a distribution, or the payments an Identity received across distributions,
+ *   optionally only those of an Asset's distributions or paid in a currency
  */
 export function distributionPaymentsQuery(
-  filters: QueryArgs<DistributionPayment, 'distributionId'>,
+  filters: DistributionPaymentFilters,
   size?: BigNumber,
   start?: BigNumber,
   orderBy?: DistributionPaymentsOrderBy | DistributionPaymentsOrderBy[]
-): QueryOptions<
-  PaginatedQueryArgs<QueryArgs<DistributionPayment, 'distributionId' | 'reclaimed'>>
-> {
+): QueryOptions<PaginatedQueryArgs<DistributionPaymentFilters & { reclaimed: boolean }>> {
   // a reclaim is stored as a payment to the agent who took back what remained, but it pays no holder
-  const paymentFilters = { ...filters, reclaimed: false };
-  const { args, filter } = createArgsAndFilters(paymentFilters, { reclaimed: 'Boolean' });
+  const variables: DistributionPaymentFilters & { reclaimed: boolean } = { reclaimed: false };
+  const args = ['$size: Int', '$start: Int', '$reclaimed: Boolean!'];
+  const paymentFilters = ['reclaimed: { equalTo: $reclaimed }'];
+  const distributionFilters: string[] = [];
+
+  (['distributionId', 'targetId', 'assetId', 'currencyId'] as const).forEach(key => {
+    const value = filters[key];
+    if (value === undefined) {
+      return;
+    }
+
+    variables[key] = value;
+    args.push(`$${key}: String!`);
+    const filter = `${key}: { equalTo: $${key} }`;
+    // the Asset and the currency are the distribution's, read through the payment's relation to it
+    if (key === 'assetId' || key === 'currencyId') {
+      distributionFilters.push(filter);
+    } else {
+      paymentFilters.push(filter);
+    }
+  });
+
+  if (distributionFilters.length) {
+    paymentFilters.push(`distribution: { ${distributionFilters.join(', ')} }`);
+  }
 
   // `id` is `<block>/<event index>`, zero padded: chronological, and unique
   const ordering = orderByClause(orderBy, [DistributionPaymentsOrderBy.IdAsc]);
 
   const query = gql`
-    query DistributionPaymentQuery
-      ${args}
-     {
+    query DistributionPaymentQuery(${args.join(', ')}) {
       distributionPayments(
-        ${filter}
+        filter: { ${paymentFilters.join(', ')} }
         first: $size
         offset: $start
         orderBy: [${ordering}]
@@ -71,7 +106,17 @@ export function distributionPaymentsQuery(
         nodes {
           targetId
           amount
+          amountAfterTax
           tax
+          distribution {
+            assetId
+            localId
+            currencyId
+            perShare
+            paymentAt
+            expiresAt
+            portfolioId
+          }
           createdEvent {
             ${eventIdentifierFields}
           }
@@ -82,6 +127,6 @@ export function distributionPaymentsQuery(
 
   return {
     query,
-    variables: { ...paymentFilters, ...getSizeAndOffset(size, start) },
+    variables: { ...variables, ...getSizeAndOffset(size, start) },
   };
 }

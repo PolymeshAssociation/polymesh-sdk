@@ -28,8 +28,9 @@ import {
 } from '~/internal';
 import { assetHoldersQuery, heldNftsQuery, nftHoldersQuery } from '~/middleware/queries/assets';
 import { trustingAssetsQuery } from '~/middleware/queries/claims';
+import { distributionPaymentsQuery } from '~/middleware/queries/distributions';
 import { historicalInstructionsQuery, withAllLegs } from '~/middleware/queries/settlements';
-import { AssetHoldersOrderBy, Query } from '~/middleware/types';
+import { AssetHoldersOrderBy, DistributionPaymentsOrderBy, Query } from '~/middleware/types';
 import {
   Asset,
   CheckRolesResult,
@@ -49,6 +50,8 @@ import {
   PaginationOptions,
   PermissionedAccount,
   ProcedureMethod,
+  ReceivedDistributionPayment,
+  ReceivedDistributionPaymentsOptions,
   ReceiverAffirmationRequirement,
   ResultSet,
   Role,
@@ -74,6 +77,7 @@ import {
   boolToBoolean,
   corporateActionIdentifierToCaId,
   identityIdToString,
+  middlewareDistributionPaymentToReceivedDistributionPayment,
   middlewareInstructionToHistoricInstruction,
   portfolioIdToPortfolio,
   stringToAccountId,
@@ -996,6 +1000,71 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
       })
     );
     return distributions.filter((_, i) => distributionChecks[i]);
+  }
+
+  /**
+   * Retrieve the payments this Identity has received from Dividend Distributions, across every
+   *   Asset, each with the terms of its distribution
+   *
+   * @param opts - the Asset, distribution and currency to keep the payments of, the page and the
+   *   order, newest first by default: see `ReceivedDistributionPaymentsOptions`
+   *
+   * @throws if `distributionId` is passed without `asset`
+   *
+   * @note a reclaim of what a distribution had left, which the middleware stores as a payment to the
+   *   agent who took it back, is not a payment to a holder and is left out
+   * @note uses the middleware V2
+   * @note supports pagination
+   */
+  public async getDistributionPayments(
+    opts: ReceivedDistributionPaymentsOptions = {}
+  ): Promise<ResultSet<ReceivedDistributionPayment>> {
+    const { context, did } = this;
+    const {
+      size,
+      start,
+      orderBy = DistributionPaymentsOrderBy.IdDesc,
+      asset,
+      distributionId,
+      currency,
+    } = opts;
+
+    if (distributionId && !asset) {
+      throw new PolymeshError({
+        code: ErrorCode.ValidationError,
+        message: 'A distribution ID is only unique within its Asset: pass the Asset too',
+      });
+    }
+
+    // an empty Asset or currency is not given, as in holder history
+    const [assetId, currencyId] = await Promise.all([
+      asset ? getAssetIdForMiddleware(asset, context) : undefined,
+      currency ? getAssetIdForMiddleware(currency, context) : undefined,
+    ]);
+
+    // a distribution's middleware ID is `<asset>/<local ID>`, which also names its Asset
+    const filters = distributionId
+      ? { targetId: did, distributionId: `${assetId}/${distributionId.toString()}`, currencyId }
+      : { targetId: did, assetId, currencyId };
+
+    const {
+      data: {
+        distributionPayments: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'distributionPayments'>>(
+      distributionPaymentsQuery(filters, size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+    const data = nodes.map(node =>
+      middlewareDistributionPaymentToReceivedDistributionPayment(node, context)
+    );
+
+    return {
+      data,
+      next: calculateNextKey(count, data.length, start),
+      count,
+    };
   }
 
   /**

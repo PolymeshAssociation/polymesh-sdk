@@ -115,6 +115,7 @@ import {
   Claim as MiddlewareClaim,
   ClaimTypeEnum,
   CustomClaimType as MiddlewareCustomClaimType,
+  DistributionPayment as MiddlewareDistributionPayment,
   EventIdEnum,
   Instruction,
   InstructionStatusEnum,
@@ -345,6 +346,7 @@ import {
   middlewareAuthorizationDataToAuthorization,
   middlewareClaimToClaimData,
   middlewareDateToDate,
+  middlewareDistributionPaymentToReceivedDistributionPayment,
   middlewareEventToEventIdentifier,
   middlewareInstructionToHistoricInstruction,
   middlewareLegToLeg,
@@ -13871,5 +13873,89 @@ describe('fundDetailsToMeshFund', () => {
     const result = fundDetailsToMeshFund(nfts, undefined, mockContext);
 
     expect(result).toBe(rawFund);
+  });
+});
+
+describe('middlewareDistributionPaymentToReceivedDistributionPayment', () => {
+  beforeAll(() => {
+    dsMockUtils.initMocks();
+    entityMockUtils.initMocks();
+  });
+
+  afterEach(() => {
+    dsMockUtils.reset();
+    entityMockUtils.reset();
+  });
+
+  afterAll(() => {
+    dsMockUtils.cleanup();
+  });
+
+  const payment = {
+    targetId: 'someDid',
+    amount: '10000000',
+    amountAfterTax: '9000000',
+    tax: '100000',
+    createdEvent: {
+      eventIdx: 4,
+      block: { blockId: 5, hash: 'someHash', datetime: '2024-02-03T04:05:06' },
+    },
+    distribution: {
+      assetId: '0x12341234123412341234123412341234',
+      localId: 3,
+      currencyId: '0x56785678567856785678567856785678',
+      perShare: '2500000',
+      paymentAt: '1700000000000',
+      expiresAt: '1800000000000',
+      portfolioId: 'agentDid/2',
+    },
+  } as unknown as MiddlewareDistributionPayment;
+
+  it('should convert a payment with the terms of its distribution', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    const result = middlewareDistributionPaymentToReceivedDistributionPayment(payment, context);
+
+    expect(result.blockNumber).toEqual(new BigNumber(5));
+    expect(result.blockHash).toBe('someHash');
+    expect(result.date).toEqual(new Date('2024-02-03T04:05:06Z'));
+    expect(result.eventIndex).toEqual(new BigNumber(4));
+    expect(result.target.did).toBe('someDid');
+    expect(result.amount).toEqual(new BigNumber(10));
+    expect(result.amountAfterTax).toEqual(new BigNumber(9));
+    expect(result.withheldTax).toEqual(new BigNumber(10));
+    expect(result.asset.id).toBe('12341234-1234-1234-1234-123412341234');
+    expect(result.distributionId).toEqual(new BigNumber(3));
+    expect(result.currency).toBe('56785678-5678-5678-5678-567856785678');
+    expect(result.perShare).toEqual(new BigNumber(2.5));
+    expect(result.origin.owner.did).toBe('agentDid');
+    expect((result.origin as NumberedPortfolio).id).toEqual(new BigNumber(2));
+    expect(result.paymentDate).toEqual(new Date(1700000000000));
+    expect(result.expiryDate).toEqual(new Date(1800000000000));
+  });
+
+  it('should give a null expiry for a distribution that never expires', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    const result = middlewareDistributionPaymentToReceivedDistributionPayment(
+      {
+        ...payment,
+        distribution: { ...payment.distribution!, expiresAt: '253402194600000' },
+      },
+      context
+    );
+
+    expect(result.expiryDate).toBeNull();
+  });
+
+  it('should throw if the payment has no distribution', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    expect(() =>
+      middlewareDistributionPaymentToReceivedDistributionPayment(
+        { ...payment, distribution: null } as unknown as MiddlewareDistributionPayment,
+        context
+      )
+    ).toThrow('The middleware returned a distribution payment with no distribution');
   });
 });
