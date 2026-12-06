@@ -4,8 +4,8 @@ module.exports = {
   testEnvironment: 'node',
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json', 'node'],
   testMatch: ['**/__tests__/**/*.(ts|tsx)'],
-  testPathIgnorePatterns: ['dist'],
-  modulePathIgnorePatterns: ['dist'],
+  testPathIgnorePatterns: ['<rootDir>/dist/'],
+  modulePathIgnorePatterns: ['<rootDir>/dist/'],
   moduleNameMapper: {
     '~/(.*)': '<rootDir>/src/$1',
   },

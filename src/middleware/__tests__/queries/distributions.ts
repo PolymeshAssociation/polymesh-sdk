@@ -1,4 +1,5 @@
 import { distributionPaymentsQuery, distributionQuery } from '~/middleware/queries/distributions';
+import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 
 describe('distributionQuery', () => {
   it('should pass the variables to the grapqhl query', () => {
@@ -23,7 +24,12 @@ describe('distributionPaymentsQuery', () => {
     const result = distributionPaymentsQuery(variables);
 
     expect(result.query).toBeDefined();
-    expect(result.variables).toEqual({ ...variables, reclaimed: false });
+    expect(result.variables).toEqual({
+      ...variables,
+      reclaimed: false,
+      size: DEFAULT_GQL_PAGE_SIZE,
+      start: 0,
+    });
   });
 
   it('should leave out the reclaims', () => {
