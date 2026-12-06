@@ -3087,15 +3087,14 @@ export function txTagToProtocolOp(
 
 /**
  * @hidden
+ *
+ * @note a module that is not in `TxTags`, such as a pallet added after this release, keeps the
+ *   middleware's lowercase module id, just as a call added to a known module keeps its name
  */
 export function extrinsicIdentifierToTxTag(extrinsicIdentifier: ExtrinsicIdentifier): TxTag {
   const { moduleId, callId } = extrinsicIdentifier;
-  let moduleName;
-  for (const txTagItem in TxTags) {
-    if (txTagItem.toLowerCase() === moduleId) {
-      moduleName = txTagItem;
-    }
-  }
+  const moduleName =
+    Object.keys(TxTags).find(txTagModule => txTagModule.toLowerCase() === moduleId) ?? moduleId;
 
   return `${moduleName}.${camelCase(callId)}` as TxTag;
 }

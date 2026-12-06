@@ -6355,6 +6355,15 @@ describe('txTagToExtrinsicIdentifier and extrinsicIdentifierToTxTag', () => {
 
       expect(result).toEqual(TxTags.babe.ReportEquivocation);
     });
+
+    it('should keep the module id of a module that is not in TxTags', () => {
+      const result = extrinsicIdentifierToTxTag({
+        moduleId: 'newpallet' as ModuleIdEnum,
+        callId: 'do_thing' as CallIdEnum,
+      });
+
+      expect(result).toEqual('newpallet.doThing');
+    });
   });
 
   it('should convert a ExtrinsicIdentifier object to a TxTag', () => {
