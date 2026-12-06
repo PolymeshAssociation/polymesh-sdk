@@ -3,14 +3,18 @@ import { AccountId, RewardDestination } from '@polkadot/types/interfaces';
 import { PalletStakingNominations } from '@polkadot/types/lookup';
 import BigNumber from 'bignumber.js';
 
+import { getStakingRewards } from '~/api/entities/common/stakingRewards';
 import { Account, Namespace, PolymeshError } from '~/internal';
 import {
   AccountExposure,
   ErrorCode,
+  ResultSet,
   StakingCommission,
   StakingLedger,
   StakingNomination,
   StakingPayee,
+  StakingReward,
+  StakingRewardsOptions,
   SubCallback,
   UnsubCallback,
 } from '~/types';
@@ -367,5 +371,18 @@ export class Staking extends Namespace<Account> {
     const rawQuota = await call.stakingApi.nominationsQuota(bigNumberToBalance(bonded, context));
 
     return u32ToBigNumber(rawQuota);
+  }
+
+  /**
+   * Retrieve the staking rewards the chain has paid to this Account as a stash, a page at a time
+   *
+   * @param opts - the era and the validator to keep the rewards of, the page and the order, newest
+   *   first by default: see `StakingRewardsOptions`
+   *
+   * @note uses the middleware V2
+   * @note supports pagination
+   */
+  public getRewards(opts: StakingRewardsOptions = {}): Promise<ResultSet<StakingReward>> {
+    return getStakingRewards(this.context, { stashId: this.parent.address }, opts);
   }
 }

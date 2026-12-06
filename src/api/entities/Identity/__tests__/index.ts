@@ -11,6 +11,7 @@ import { bool } from '@polkadot/types/primitive';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
+import * as stakingRewardsModule from '~/api/entities/common/stakingRewards';
 import {
   Account,
   Context,
@@ -1227,6 +1228,23 @@ describe('Identity class', () => {
 
       expect(result).toBe(unsubCallback);
       expect(callback).toBeCalledWith(boolValue);
+    });
+  });
+
+  describe('method: getStakingRewards', () => {
+    it("should read the rewards of the Identity's stashes", async () => {
+      const identity = new Identity({ did: 'someDid' }, context);
+      const expected = { data: [], next: null, count: new BigNumber(0) };
+      const getStakingRewardsSpy = jest
+        .spyOn(stakingRewardsModule, 'getStakingRewards')
+        .mockResolvedValue(expected);
+
+      const result = await identity.getStakingRewards();
+
+      expect(getStakingRewardsSpy).toHaveBeenCalledWith(context, { identityId: 'someDid' }, {});
+      expect(result).toBe(expected);
+
+      getStakingRewardsSpy.mockRestore();
     });
   });
 

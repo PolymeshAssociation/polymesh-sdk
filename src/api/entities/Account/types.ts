@@ -9,8 +9,9 @@ import {
   ModuleIdEnum,
   MovementKind,
   PolyxPool,
+  StakingEventsOrderBy,
 } from '~/middleware/types';
-import { EventIdentifier } from '~/types';
+import { EventIdentifier, MiddlewarePaginationOptions } from '~/types';
 
 export interface Balance {
   /**
@@ -292,6 +293,61 @@ export interface StakingPayee {
    * If true then rewards will be auto staked
    */
   autoStaked: boolean;
+}
+
+/**
+ * The options the staking rewards of a stash or of an Identity are read with
+ */
+export type StakingRewardsOptions = MiddlewarePaginationOptions & {
+  /**
+   * (optional) only the rewards for this era: a non-negative integer
+   */
+  era?: BigNumber;
+  /**
+   * (optional) only the rewards of this validator's payouts, by its stash address in the chain's
+   *   SS58 format, or its Account. The middleware names the validator of a reward from 7.0, so an
+   *   earlier reward never matches
+   */
+  validator?: string | Account;
+  /**
+   * (optional) how to order the rows. `id` is the block and the index of the event in it, so it is
+   *   chain order. Newest first (`StakingEventsOrderBy.IdDesc`) by default: one key, or several to
+   *   decide the rows a single key leaves tied. The read's own unique key is appended to whatever is
+   *   passed, so that paging cannot repeat or skip a row
+   */
+  orderBy?: StakingEventsOrderBy | StakingEventsOrderBy[];
+};
+
+/**
+ * A staking reward the chain paid to a stash
+ */
+export interface StakingReward extends EventIdentifier {
+  /**
+   * the stash Account the reward was for
+   */
+  stash: Account;
+  /**
+   * the Identity of the stash when the reward was paid. Null when the middleware knows none
+   */
+  identity: Identity | null;
+  /**
+   * the amount of POLYX paid
+   */
+  amount: BigNumber;
+  /**
+   * the era the reward was for. Null when the middleware could not tell
+   */
+  era: BigNumber | null;
+  /**
+   * the validator whose payout paid the reward. Null when the middleware could not tell
+   */
+  validator: Account | null;
+  /**
+   * the Account the reward was paid to: the stash itself when it was paid to the stash or bonded,
+   *   the Account the stash names, or its controller. Null only for a reward before 8.0 whose
+   *   payee the middleware could not read, or that was paid to no Account
+   */
+  payee: Account | null;
 }
 
 export interface StakingCommission {

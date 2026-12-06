@@ -2,6 +2,7 @@ import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
 import { Staking } from '~/api/entities/Account/Staking';
+import * as stakingRewardsModule from '~/api/entities/common/stakingRewards';
 import { Account, Context, Namespace, PolymeshError } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { ErrorCode } from '~/types';
@@ -658,6 +659,44 @@ describe('Staking namespace', () => {
       await staking.getExposure({ era });
 
       expect(activeEraMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('method: getRewards', () => {
+    it('should read the rewards of this Account as a stash', async () => {
+      const opts = { size: new BigNumber(1) };
+      const expected = { data: [], next: null, count: new BigNumber(0) };
+      const getStakingRewardsSpy = jest
+        .spyOn(stakingRewardsModule, 'getStakingRewards')
+        .mockResolvedValue(expected);
+
+      const result = await staking.getRewards(opts);
+
+      expect(getStakingRewardsSpy).toHaveBeenCalledWith(
+        mockContext,
+        { stashId: account.address },
+        opts
+      );
+      expect(result).toBe(expected);
+
+      getStakingRewardsSpy.mockRestore();
+    });
+
+    it('should read every reward when no options are given', async () => {
+      const expected = { data: [], next: null, count: new BigNumber(0) };
+      const getStakingRewardsSpy = jest
+        .spyOn(stakingRewardsModule, 'getStakingRewards')
+        .mockResolvedValue(expected);
+
+      await staking.getRewards();
+
+      expect(getStakingRewardsSpy).toHaveBeenCalledWith(
+        mockContext,
+        { stashId: account.address },
+        {}
+      );
+
+      getStakingRewardsSpy.mockRestore();
     });
   });
 });

@@ -45,6 +45,7 @@ export {
   PolyxEntriesOrderBy,
   PolyxPool,
   Scalars,
+  StakingEventsOrderBy,
 } from '~/middleware/types';
 export { ClaimScopeTypeEnum, MiddlewareScope, SettlementDirectionEnum } from '~/middleware/typesV1';
 export { CountryCode, ModuleName, TxTag, TxTags };

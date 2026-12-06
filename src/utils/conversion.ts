@@ -179,6 +179,7 @@ import {
   ModuleIdEnum,
   MultiSigProposalVote as MiddlewareMultiSigProposalVote,
   Portfolio as MiddlewarePortfolio,
+  StakingEvent as MiddlewareStakingEvent,
 } from '~/middleware/types';
 import {
   ClaimScopeTypeEnum,
@@ -295,6 +296,7 @@ import {
   StakingLedger,
   StakingNomination,
   StakingPayee,
+  StakingReward,
   StakingUnlockingEntry,
   StatClaimIssuer,
   StatClaimType,
@@ -6661,5 +6663,47 @@ export function middlewareDistributionPaymentToReceivedDistributionPayment(
     paymentDate: new Date(Number(paymentAt)),
     expiryDate:
       expiresAt && expiresAt !== MIDDLEWARE_END_OF_TIME ? new Date(Number(expiresAt)) : null,
+  };
+}
+
+/**
+ * @hidden
+ *
+ * Convert a staking reward read from the middleware
+ */
+export function middlewareStakingEventToStakingReward(
+  event: Pick<
+    MiddlewareStakingEvent,
+    | 'stashId'
+    | 'identityId'
+    | 'amount'
+    | 'eraIndex'
+    | 'validatorId'
+    | 'rewardDestinationAccountId'
+    | 'createdEvent'
+  >,
+  context: Context
+): StakingReward {
+  const { stashId, identityId, amount, eraIndex, validatorId, rewardDestinationAccountId } = event;
+
+  if (!stashId || amount === null || amount === undefined) {
+    throw new PolymeshError({
+      code: ErrorCode.DataUnavailable,
+      message: 'The middleware returned a staking reward with no stash or no amount',
+    });
+  }
+
+  const toAccount = (address: string | null | undefined): Account | null =>
+    address ? new Account({ address }, context) : null;
+
+  return {
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    ...middlewareEventToEventIdentifier(event.createdEvent!),
+    stash: new Account({ address: stashId }, context),
+    identity: identityId ? new Identity({ did: identityId }, context) : null,
+    amount: new BigNumber(amount).shiftedBy(-6),
+    era: eraIndex === null || eraIndex === undefined ? null : new BigNumber(eraIndex),
+    validator: toAccount(validatorId),
+    payee: toAccount(rewardDestinationAccountId),
   };
 }

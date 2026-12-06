@@ -123,6 +123,7 @@ import {
   LegTypeEnum,
   ModuleIdEnum,
   Portfolio as MiddlewarePortfolio,
+  StakingEvent as MiddlewareStakingEvent,
 } from '~/middleware/types';
 import { ClaimScopeTypeEnum, MultiSigProposalStatusEnum } from '~/middleware/typesV1';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
@@ -356,6 +357,7 @@ import {
   middlewareProposalStateToProposalStatus,
   middlewareScopeToScope,
   middlewareSideToAssetHolder,
+  middlewareStakingEventToStakingReward,
   moduleAddressToString,
   momentToDate,
   nameToAssetName,
@@ -13957,5 +13959,98 @@ describe('middlewareDistributionPaymentToReceivedDistributionPayment', () => {
         context
       )
     ).toThrow('The middleware returned a distribution payment with no distribution');
+  });
+});
+
+describe('middlewareStakingEventToStakingReward', () => {
+  beforeAll(() => {
+    dsMockUtils.initMocks();
+  });
+
+  afterEach(() => {
+    dsMockUtils.reset();
+  });
+
+  afterAll(() => {
+    dsMockUtils.cleanup();
+  });
+
+  const reward = {
+    stashId: 'stashAddress',
+    identityId: 'someDid',
+    amount: '2500000',
+    eraIndex: 42,
+    validatorId: 'validatorAddress',
+    rewardDestinationAccountId: 'payeeAddress',
+    createdEvent: {
+      eventIdx: 7,
+      block: { blockId: 100, hash: 'someHash', datetime: '2024-02-03T04:05:06' },
+    },
+  } as unknown as MiddlewareStakingEvent;
+
+  it('should convert a staking reward', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    const result = middlewareStakingEventToStakingReward(reward, context);
+
+    expect(result.blockNumber).toEqual(new BigNumber(100));
+    expect(result.blockHash).toBe('someHash');
+    expect(result.blockDate).toEqual(new Date('2024-02-03T04:05:06Z'));
+    expect(result.eventIndex).toEqual(new BigNumber(7));
+    expect(result.stash.address).toBe('stashAddress');
+    expect(result.identity!.did).toBe('someDid');
+    expect(result.amount).toEqual(new BigNumber(2.5));
+    expect(result.era).toEqual(new BigNumber(42));
+    expect(result.validator!.address).toBe('validatorAddress');
+    expect(result.payee!.address).toBe('payeeAddress');
+  });
+
+  it('should give null for what the middleware does not know', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    const result = middlewareStakingEventToStakingReward(
+      {
+        ...reward,
+        identityId: null,
+        eraIndex: null,
+        validatorId: null,
+        rewardDestinationAccountId: null,
+      } as unknown as MiddlewareStakingEvent,
+      context
+    );
+
+    expect(result.identity).toBeNull();
+    expect(result.era).toBeNull();
+    expect(result.validator).toBeNull();
+    expect(result.payee).toBeNull();
+  });
+
+  it('should read era 0 as an era', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    const result = middlewareStakingEventToStakingReward(
+      { ...reward, eraIndex: 0 } as unknown as MiddlewareStakingEvent,
+      context
+    );
+
+    expect(result.era).toEqual(new BigNumber(0));
+  });
+
+  it('should throw if the reward has no stash or no amount', () => {
+    const context = dsMockUtils.getContextInstance();
+    const message = 'The middleware returned a staking reward with no stash or no amount';
+
+    expect(() =>
+      middlewareStakingEventToStakingReward(
+        { ...reward, stashId: null } as unknown as MiddlewareStakingEvent,
+        context
+      )
+    ).toThrow(message);
+    expect(() =>
+      middlewareStakingEventToStakingReward(
+        { ...reward, amount: null } as unknown as MiddlewareStakingEvent,
+        context
+      )
+    ).toThrow(message);
   });
 });

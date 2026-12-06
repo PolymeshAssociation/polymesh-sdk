@@ -7,6 +7,7 @@ import {
 import BigNumber from 'bignumber.js';
 import { chunk, differenceWith, intersectionWith, uniqBy } from 'lodash';
 
+import { getStakingRewards } from '~/api/entities/common/stakingRewards';
 import { AssetPermissions } from '~/api/entities/Identity/AssetPermissions';
 import { IdentityAuthorizations } from '~/api/entities/Identity/IdentityAuthorizations';
 import { Portfolios } from '~/api/entities/Identity/Portfolios';
@@ -55,6 +56,8 @@ import {
   ReceiverAffirmationRequirement,
   ResultSet,
   Role,
+  StakingReward,
+  StakingRewardsOptions,
   SubCallback,
   UnsubCallback,
 } from '~/types';
@@ -1000,6 +1003,20 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
       })
     );
     return distributions.filter((_, i) => distributionChecks[i]);
+  }
+
+  /**
+   * Retrieve the staking rewards the chain has paid to the stash Accounts of this Identity, a page
+   *   at a time. A reward counts for the Identity the stash had when it was paid
+   *
+   * @param opts - the era and the validator to keep the rewards of, the page and the order, newest
+   *   first by default: see `StakingRewardsOptions`
+   *
+   * @note uses the middleware V2
+   * @note supports pagination
+   */
+  public getStakingRewards(opts: StakingRewardsOptions = {}): Promise<ResultSet<StakingReward>> {
+    return getStakingRewards(this.context, { identityId: this.did }, opts);
   }
 
   /**
