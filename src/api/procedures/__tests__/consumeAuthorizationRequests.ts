@@ -183,14 +183,14 @@ describe('consumeAuthorizationRequests procedure', () => {
     dsMockUtils.cleanup();
   });
 
-  it('should return a batch spec of accept authorization transactions (dependent on the type of auth) and ignore expired requests', async () => {
+  it('should return a batch spec of accept authorization transactions (dependent on the type of auth)', async () => {
     const proc = procedureMockUtils.getInstance<ConsumeAuthorizationRequestsParams, void>(
       mockContext
     );
 
     const result = await prepareConsumeAuthorizationRequests.call(proc, {
       accept: true,
-      authRequests: auths,
+      authRequests: auths.slice(0, -1),
     });
 
     expect(result).toEqual({
@@ -216,7 +216,23 @@ describe('consumeAuthorizationRequests procedure', () => {
     });
   });
 
-  it('should return a batch of remove authorization transactions spec and ignore expired requests', async () => {
+  it('should throw if accepting an expired request', () => {
+    const proc = procedureMockUtils.getInstance<ConsumeAuthorizationRequestsParams, void>(
+      mockContext
+    );
+
+    const expired = auths.at(-1)!;
+    jest.spyOn(expired, 'exists').mockResolvedValue(true);
+
+    return expect(
+      prepareConsumeAuthorizationRequests.call(proc, {
+        accept: true,
+        authRequests: [expired],
+      })
+    ).rejects.toThrow('The Authorization Request has expired');
+  });
+
+  it('should return a batch of remove authorization transactions spec, expired requests included', async () => {
     const proc = procedureMockUtils.getInstance<ConsumeAuthorizationRequestsParams, void>(
       mockContext
     );
@@ -228,16 +244,14 @@ describe('consumeAuthorizationRequests procedure', () => {
       authRequests: auths,
     });
 
-    const authIds = rawAuthIdentifiers.slice(0, -1);
-
     expect(result).toEqual({
-      transactions: authIds.map(authId => ({ transaction, args: authId })),
+      transactions: rawAuthIdentifiers.map(authId => ({ transaction, args: authId })),
       resolver: undefined,
     });
   });
 
   describe('getAuthorization', () => {
-    it('should return whether the signing Identity or Account is the target of all non-expired requests if trying to accept', async () => {
+    it('should return whether the signing Identity or Account is the target of all requests if trying to accept', async () => {
       const proc = procedureMockUtils.getInstance<ConsumeAuthorizationRequestsParams, void>(
         mockContext
       );
@@ -255,7 +269,7 @@ describe('consumeAuthorizationRequests procedure', () => {
         {
           authId: new BigNumber(2),
           expiry: new Date('10/14/1987'), // expired
-          target: entityMockUtils.getIdentityInstance({ did: 'notTheSigningIdentity' }),
+          target: entityMockUtils.getIdentityInstance({ did }),
           issuer: entityMockUtils.getIdentityInstance({ did: 'issuerDid2' }),
           data: {
             type: AuthorizationType.PortfolioCustody,

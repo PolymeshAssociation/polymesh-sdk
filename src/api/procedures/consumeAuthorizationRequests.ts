@@ -40,8 +40,6 @@ export async function prepareConsumeAuthorizationRequests(
   } = this;
   const { accept, authRequests } = args;
 
-  const liveRequests = authRequests.filter(request => !request.isExpired());
-
   if (accept) {
     // auth types not present in this object should not be possible in this procedure
     const typesToExtrinsics = {
@@ -56,7 +54,7 @@ export async function prepareConsumeAuthorizationRequests(
     const idsPerType: Record<AllowedAuthType, [u64][]> = mapValues(typesToExtrinsics, () => []);
 
     const validations: Promise<void>[] = [];
-    liveRequests.forEach(authRequest => {
+    authRequests.forEach(authRequest => {
       validations.push(assertAuthorizationRequestValid(authRequest, context));
       const {
         authId,
@@ -89,7 +87,7 @@ export async function prepareConsumeAuthorizationRequests(
     };
   } else {
     const falseBool = booleanToBool(false, context);
-    const authIdentifiers = liveRequests.map(({ authId, target }) =>
+    const authIdentifiers = authRequests.map(({ authId, target }) =>
       tuple(
         signerValueToSignatory(signerToSignerValue(target), context),
         bigNumberToU64(authId, context),
@@ -120,10 +118,8 @@ export async function getAuthorization(
   // eslint-disable-next-line require-await
   const fetchIdentity = async (): Promise<Identity> => identity || context.getSigningIdentity();
 
-  const unexpiredRequests = authRequests.filter(request => !request.isExpired());
-
   const authorized = [];
-  for (const { target, issuer } of unexpiredRequests) {
+  for (const { target, issuer } of authRequests) {
     let condition;
 
     if (target instanceof Account) {

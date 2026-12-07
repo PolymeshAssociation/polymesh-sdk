@@ -181,6 +181,8 @@ export class AuthorizationRequest extends Entity<UniqueIdentifiers, HumanReadabl
 
   /**
    * Accept the Authorization Request. You must be the target of the Request to be able to accept it
+   *
+   * @throws if the Authorization Request has expired
    */
   public accept: NoArgsProcedureMethod<void>;
 
@@ -189,6 +191,9 @@ export class AuthorizationRequest extends Entity<UniqueIdentifiers, HumanReadabl
    *
    * - If you are the Request issuer, this will cancel the Authorization
    * - If you are the Request target, this will reject the Authorization
+   *
+   * @note an expired Request can be removed. Until it is, it counts towards the number of Requests
+   *   its issuer can have open
    */
   public remove: NoArgsProcedureMethod<void>;
 
