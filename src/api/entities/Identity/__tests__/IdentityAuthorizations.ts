@@ -163,7 +163,7 @@ describe('IdentityAuthorizations class', () => {
   });
 
   describe('method: getSent', () => {
-    it('should return a full page, including expired requests, so the cursor stays honest', async () => {
+    it('should leave out expired requests unless asked for them, and keep the cursor', async () => {
       jest.spyOn(utilsConversionModule, 'signerValueToSignatory').mockImplementation();
       dsMockUtils.createQueryMock('identity', 'authorizationsGiven');
 
@@ -206,10 +206,33 @@ describe('IdentityAuthorizations class', () => {
       const authorizationsMock = dsMockUtils.createQueryMock('identity', 'authorizations');
       authorizationsMock.multi.mockResolvedValue([dsMockUtils.createMockOption(rawAuthorization)]);
 
-      const result = await authsNamespace.getSent();
+      let result = await authsNamespace.getSent({ size: new BigNumber(1) });
+
+      expect(result.data).toEqual([]);
+      expect(result.next).toBe('someKey');
+
+      result = await authsNamespace.getSent({
+        size: new BigNumber(1),
+        start: 'startKey',
+        includeExpired: true,
+      });
 
       expect(result.data).toHaveLength(1);
       expect(result.next).toBe('someKey');
+      expect(requestPaginatedSpy).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          paginationOpts: { size: new BigNumber(1), start: 'startKey' },
+        })
+      );
+
+      result = await authsNamespace.getSent({ includeExpired: true });
+
+      expect(result.data).toHaveLength(1);
+      expect(requestPaginatedSpy).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ paginationOpts: undefined })
+      );
 
       requestPaginatedSpy.mockRestore();
     });

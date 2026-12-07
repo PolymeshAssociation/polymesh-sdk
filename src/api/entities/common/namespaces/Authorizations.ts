@@ -45,10 +45,11 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
    * Fetch all pending Authorization Requests for which this Signer is the target
    *
    * @param opts.type - fetch only authorizations of this type. Fetches all types if not passed
-   * @param opts.includeExpired - whether to include expired authorizations. Defaults to true.
+   * @param opts.includeExpired - whether to include expired authorizations. Defaults to false.
    *   The chain applies this filter, against the timestamp of the last block
    *
-   * @note expired Authorization Requests can be told apart with {@link api/entities/AuthorizationRequest!AuthorizationRequest.isExpired | isExpired}
+   * @note an expired Authorization Request can't be accepted, but stays on chain until it is removed.
+   *   When included, it can be told apart with {@link api/entities/AuthorizationRequest!AuthorizationRequest.isExpired | isExpired}
    */
   public async getReceived(opts?: {
     type?: AuthorizationType;
@@ -66,7 +67,7 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
 
     const signerValue = signerToSignerValue(parent);
     const signatory = signerValueToSignatory(signerValue, context);
-    const rawBoolean = booleanToBool(opts?.includeExpired ?? true, context);
+    const rawBoolean = booleanToBool(opts?.includeExpired ?? false, context);
 
     let result: Vec<PolymeshPrimitivesAuthorization>;
 

@@ -187,14 +187,14 @@ describe('Authorizations class', () => {
        */
       callMock.mockResolvedValue([expiredAuth]);
 
-      const withExpired = await authsNamespace.getReceived();
+      const withExpired = await authsNamespace.getReceived({ includeExpired: true });
 
       expect(callMock).toHaveBeenLastCalledWith(rawSignatory, rawTrue, null);
       expect(withExpired).toHaveLength(1);
 
       callMock.mockResolvedValue([]);
 
-      const withoutExpired = await authsNamespace.getReceived({ includeExpired: false });
+      const withoutExpired = await authsNamespace.getReceived();
 
       expect(callMock).toHaveBeenLastCalledWith(rawSignatory, rawFalse, null);
       expect(withoutExpired).toEqual([]);

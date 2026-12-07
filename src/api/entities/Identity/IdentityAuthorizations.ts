@@ -13,13 +13,19 @@ export class IdentityAuthorizations extends Authorizations<Identity> {
   /**
    * Fetch all pending authorization requests issued by this Identity
    *
+   * @param paginationOpts.includeExpired - whether to include expired authorizations. Defaults to false
+   * @param paginationOpts.size - page size. Reads every request if not passed
+   * @param paginationOpts.start - key to start the page from, which needs a `size`
+   *
    * @note supports pagination
-   * @note expired requests are included, so that a page holds as many entries as it says it does.
-   *   Use {@link api/entities/AuthorizationRequest!AuthorizationRequest.isExpired | isExpired} to skip them
+   * @note expired requests are left out after a page is read, so a page can hold fewer requests than
+   *   `size`, or none, when more remain. Only a null `next` means that there are no more
    */
   public async getSent(
-    paginationOpts?: PaginationOptions
+    paginationOpts: Partial<PaginationOptions> & { includeExpired?: boolean } = {}
   ): Promise<ResultSet<AuthorizationRequest>> {
+    const { includeExpired = false, size, start } = paginationOpts;
+
     const {
       context: {
         polymeshApi: {
@@ -32,7 +38,7 @@ export class IdentityAuthorizations extends Authorizations<Identity> {
 
     const { entries, lastKey: next } = await requestPaginated(identity.authorizationsGiven, {
       arg: stringToIdentityId(did, context),
-      paginationOpts,
+      paginationOpts: size && { size, start },
     });
 
     const authQueryParams = entries.map(([storageKey, signatory]) =>
@@ -49,7 +55,7 @@ export class IdentityAuthorizations extends Authorizations<Identity> {
     );
 
     return {
-      data,
+      data: includeExpired ? data : data.filter(request => !request.isExpired()),
       next,
     };
   }
