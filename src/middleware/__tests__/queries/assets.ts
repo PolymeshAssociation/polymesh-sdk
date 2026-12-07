@@ -225,6 +225,13 @@ describe('assetTransactionQuery', () => {
     expect(printed).toMatch(/asset {\s+id\s+ticker\s+name\s+isNftCollection/);
   });
 
+  it("should read the name of each side's portfolio", () => {
+    const printed = print(assetTransactionQuery({}).query);
+
+    expect(printed).toMatch(/fromPortfolio {\s+name\s+}/);
+    expect(printed).toMatch(/toPortfolio {\s+name\s+}/);
+  });
+
   it('should order by id ascending by default, and as given otherwise', () => {
     expect(print(assetTransactionQuery({}).query)).toContain('orderBy: [ID_ASC]');
 

@@ -13910,6 +13910,8 @@ describe('middlewareDistributionPaymentToReceivedDistributionPayment', () => {
       paymentAt: '1700000000000',
       expiresAt: '1800000000000',
       portfolioId: 'agentDid/2',
+      currency: { ticker: 'USDC' },
+      portfolio: { name: 'Dividends' },
     },
   } as unknown as MiddlewareDistributionPayment;
 
@@ -13929,6 +13931,8 @@ describe('middlewareDistributionPaymentToReceivedDistributionPayment', () => {
     expect(result.asset.id).toBe('12341234-1234-1234-1234-123412341234');
     expect(result.distributionId).toEqual(new BigNumber(3));
     expect(result.currency).toBe('56785678-5678-5678-5678-567856785678');
+    expect(result.currencyTicker).toBe('USDC');
+    expect(result.originName).toBe('Dividends');
     expect(result.perShare).toEqual(new BigNumber(2.5));
     expect(result.origin.owner.did).toBe('agentDid');
     expect((result.origin as NumberedPortfolio).id).toEqual(new BigNumber(2));
@@ -13948,6 +13952,24 @@ describe('middlewareDistributionPaymentToReceivedDistributionPayment', () => {
     );
 
     expect(result.expiryDate).toBeNull();
+  });
+
+  it.each([
+    [{ ticker: null }, { name: '' }],
+    [null, null],
+  ])('should give a null ticker and origin name when there is none', (currency, portfolio) => {
+    const context = dsMockUtils.getContextInstance();
+
+    const result = middlewareDistributionPaymentToReceivedDistributionPayment(
+      {
+        ...payment,
+        distribution: { ...payment.distribution!, currency, portfolio },
+      } as unknown as MiddlewareDistributionPayment,
+      context
+    );
+
+    expect(result.currencyTicker).toBeNull();
+    expect(result.originName).toBeNull();
   });
 
   it('should throw if the payment has no distribution', () => {

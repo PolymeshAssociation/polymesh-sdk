@@ -698,6 +698,10 @@ export interface ReceivedDistributionPayment extends DistributionPayment {
    */
   currency: string;
   /**
+   * ticker linked to `currency` now, according to the middleware. Null when it has none
+   */
+  currencyTicker: string | null;
+  /**
    * amount of `currency` paid for each share held
    */
   perShare: BigNumber;
@@ -705,6 +709,11 @@ export interface ReceivedDistributionPayment extends DistributionPayment {
    * portfolio the distribution paid from
    */
   origin: DefaultPortfolioClass | NumberedPortfolioClass;
+  /**
+   * name of `origin`, as the middleware has it now: a later rename shows here, and a deleted
+   *   portfolio keeps its last name. Null for a default portfolio, which has no name
+   */
+  originName: string | null;
   /**
    * date from which the distribution could be claimed
    */

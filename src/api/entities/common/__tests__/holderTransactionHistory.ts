@@ -194,6 +194,50 @@ describe('getHolderTransactionHistory', () => {
     expect(result.data[0]!.assetName).toBeNull();
   });
 
+  it("should give the Asset's ticker and each side's portfolio name", async () => {
+    mockPage(
+      assetTransactionQuery({ holder }, undefined, undefined, AssetTransactionsOrderBy.IdDesc),
+      [{ ...fungibleRow, fromPortfolio: { name: 'Origin' }, toPortfolio: { name: 'Destination' } }],
+      1
+    );
+
+    const { data } = await getHolderTransactionHistory(context, { holder });
+
+    expect(data[0]!.assetTicker).toBe('TICKER');
+    expect(data[0]!.fromPortfolioName).toBe('Origin');
+    expect(data[0]!.toPortfolioName).toBe('Destination');
+  });
+
+  it('should give a null ticker or portfolio name when there is none', async () => {
+    mockPage(
+      assetTransactionQuery({ holder }, undefined, undefined, AssetTransactionsOrderBy.IdDesc),
+      [
+        {
+          ...fungibleRow,
+          asset: { ...fungibleRow.asset, ticker: null },
+          fromPortfolio: { name: '' },
+          toPortfolio: { name: null },
+        },
+        {
+          ...fungibleRow,
+          fromPortfolioId: null,
+          fromPortfolio: null,
+          toPortfolioId: null,
+          toPortfolio: null,
+        },
+      ],
+      2
+    );
+
+    const { data } = await getHolderTransactionHistory(context, { holder });
+
+    expect(data[0]!.assetTicker).toBeNull();
+    data.forEach(({ fromPortfolioName, toPortfolioName }) => {
+      expect(fromPortfolioName).toBeNull();
+      expect(toPortfolioName).toBeNull();
+    });
+  });
+
   it('should throw if a row of an NFT collection has no NFT IDs', async () => {
     mockPage(
       assetTransactionQuery({ holder }, undefined, undefined, AssetTransactionsOrderBy.IdDesc),

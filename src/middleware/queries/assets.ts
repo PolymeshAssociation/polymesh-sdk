@@ -347,9 +347,15 @@ export function assetTransactionQuery(
           amount
           nftIds
           fromPortfolioId
+          fromPortfolio {
+            name
+          }
           fromAccountId
           fromIdentityId
           toPortfolioId
+          toPortfolio {
+            name
+          }
           toAccountId
           toIdentityId
           isInternalTransfer

@@ -112,10 +112,16 @@ export function distributionPaymentsQuery(
             assetId
             localId
             currencyId
+            currency {
+              ticker
+            }
             perShare
             paymentAt
             expiresAt
             portfolioId
+            portfolio {
+              name
+            }
           }
           createdEvent {
             ${eventIdentifierFields}

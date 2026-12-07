@@ -5697,9 +5697,11 @@ export function middlewareAssetTransactionToHistoricTransaction(
   const {
     asset,
     fromPortfolioId,
+    fromPortfolio,
     fromAccountId,
     fromIdentityId,
     toPortfolioId,
+    toPortfolio: middlewareToPortfolio,
     toAccountId,
     toIdentityId,
     isInternalTransfer,
@@ -5724,10 +5726,14 @@ export function middlewareAssetTransactionToHistoricTransaction(
   return {
     event: eventId,
     assetName: asset?.name ?? null,
+    assetTicker: asset?.ticker ?? null,
     from: toPortfolio(fromPortfolioId),
+    // the middleware can store a portfolio with no name as an empty one
+    fromPortfolioName: fromPortfolio?.name || null,
     fromAccount: toAccount(fromAccountId),
     fromIdentity: toIdentity(fromIdentityId),
     to: toPortfolio(toPortfolioId),
+    toPortfolioName: middlewareToPortfolio?.name || null,
     toAccount: toAccount(toAccountId),
     toIdentity: toIdentity(toIdentityId),
     isInternalTransfer: isInternalTransfer ?? null,
@@ -6650,16 +6656,28 @@ export function middlewareDistributionPaymentToReceivedDistributionPayment(
     });
   }
 
-  const { assetId, localId, currencyId, perShare, paymentAt, expiresAt, portfolioId } =
-    distribution;
+  const {
+    assetId,
+    localId,
+    currencyId,
+    currency,
+    perShare,
+    paymentAt,
+    expiresAt,
+    portfolioId,
+    portfolio,
+  } = distribution;
 
   return {
     ...middlewareDistributionPaymentToDistributionPayment(payment, context),
     asset: new FungibleAsset({ assetId: getAssetIdFromMiddleware(assetId) }, context),
     distributionId: new BigNumber(localId),
     currency: getAssetIdFromMiddleware(currencyId),
+    currencyTicker: currency?.ticker ?? null,
     perShare: new BigNumber(perShare).shiftedBy(-6),
     origin: middlewarePortfolioToPortfolio(portfolioIdStringToPortfolio(portfolioId), context),
+    // the middleware can store a portfolio with no name as an empty one
+    originName: portfolio?.name || null,
     paymentDate: new Date(Number(paymentAt)),
     expiryDate:
       expiresAt && expiresAt !== MIDDLEWARE_END_OF_TIME ? new Date(Number(expiresAt)) : null,

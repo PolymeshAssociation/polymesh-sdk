@@ -58,7 +58,7 @@ describe('distributionPaymentsQuery', () => {
 
     expect(body).toContain('amountAfterTax');
     expect(body).toMatch(
-      /distribution {\s+assetId\s+localId\s+currencyId\s+perShare\s+paymentAt\s+expiresAt\s+portfolioId\s+}/
+      /distribution {\s+assetId\s+localId\s+currencyId\s+currency {\s+ticker\s+}\s+perShare\s+paymentAt\s+expiresAt\s+portfolioId\s+portfolio {\s+name\s+}\s+}/
     );
   });
 

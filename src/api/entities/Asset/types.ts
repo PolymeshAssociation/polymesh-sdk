@@ -218,6 +218,13 @@ export interface BaseHistoricAssetTransaction extends EventIdentifier {
   from: DefaultPortfolio | NumberedPortfolio | null;
 
   /**
+   * Name of the `from` portfolio, as the middleware has it now: a later rename shows here, and a
+   *   deleted portfolio keeps its last name. Null for a default portfolio, which has no name, and
+   *   when `from` is null
+   */
+  fromPortfolioName: string | null;
+
+  /**
    * Origin account involved in the transaction. This value will be null when the `event` value is `Issued` or when the origin asset holder is a Portfolio
    */
   fromAccount: Account | null;
@@ -226,6 +233,13 @@ export interface BaseHistoricAssetTransaction extends EventIdentifier {
    * Destination portfolio involved in the transaction . This value will be null when the `event` value is `Redeemed`
    */
   to: DefaultPortfolio | NumberedPortfolio | null;
+
+  /**
+   * Name of the `to` portfolio, as the middleware has it now: a later rename shows here, and a
+   *   deleted portfolio keeps its last name. Null for a default portfolio, which has no name, and
+   *   when `to` is null
+   */
+  toPortfolioName: string | null;
 
   /**
    * Destination account involved in this transcation. This value will be null when the `event` value is `Redeemed` or when the destination asset holder is a Portfolio
@@ -268,6 +282,11 @@ export interface BaseHistoricAssetTransaction extends EventIdentifier {
    *   time of the transaction. Null when the Asset has no name
    */
   assetName: string | null;
+
+  /**
+   * Ticker linked to the Asset now, according to the middleware. Null when the Asset has none
+   */
+  assetTicker: string | null;
 
   /**
    * Index value of the extrinsic which led to the Asset transaction within the `blockNumber` block
