@@ -851,6 +851,35 @@ describe('Network Class', () => {
     });
   });
 
+  describe('node rejection of a broadcast', () => {
+    const rejection = new Error('1010: Invalid Transaction: Transaction call is not expected');
+
+    it('should reject with the node error when the subscription is refused up front', async () => {
+      context.supportsSubscription.mockReturnValue(true);
+
+      const transaction = dsMockUtils.createTxMock('revive', 'ethTransact', {
+        autoResolve: false,
+      });
+      // the node refuses the extrinsic outright, so the status callback is never invoked
+      const extrinsic = transaction('0xrawsigned') as unknown as { send: jest.Mock };
+      extrinsic.send = jest.fn().mockRejectedValue(rejection);
+
+      await expect(network.submitEthTransaction('0xrawsigned')).rejects.toThrow(rejection);
+    });
+
+    it('should reject with the node error when the broadcast is refused while polling', async () => {
+      context.supportsSubscription.mockReturnValue(false);
+
+      const transaction = dsMockUtils.createTxMock('revive', 'ethTransact', {
+        autoResolve: false,
+      });
+      const extrinsic = transaction('0xrawsigned') as unknown as { send: jest.Mock };
+      extrinsic.send = jest.fn().mockRejectedValue(rejection);
+
+      await expect(network.submitEthTransaction('0xrawsigned')).rejects.toThrow(rejection);
+    });
+  });
+
   describe('method: watchTransaction', () => {
     const fakeReceipt = new SubmittableResult({
       blockNumber: dsMockUtils.createMockU32(new BigNumber(101)),

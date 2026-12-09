@@ -505,6 +505,13 @@ export class Network {
             finishing.catch((err: Error) => reject(err));
           }
         });
+
+        /*
+         * if the node refuses the extrinsic outright (invalid signature, stale nonce, can't pay fees...)
+         *   the status callback is never invoked and there is no subscription to clean up, so the
+         *   rejection is the only signal we will get
+         */
+        gettingUnsub.catch((err: Error) => reject(err));
       });
     } else {
       const startingBlock = await context.getLatestBlock();
