@@ -236,6 +236,17 @@ describe('IdentityAuthorizations class', () => {
 
       requestPaginatedSpy.mockRestore();
     });
+
+    it('should throw if a start key is passed without a page size', () => {
+      const did = 'someDid';
+      const context = dsMockUtils.getContextInstance({ did });
+      const identity = entityMockUtils.getIdentityInstance({ did });
+      const authsNamespace = new IdentityAuthorizations(identity, context);
+
+      return expect(authsNamespace.getSent({ start: 'startKey' })).rejects.toThrow(
+        'A start key needs a page size'
+      );
+    });
   });
 
   describe('method: getOne', () => {

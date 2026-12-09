@@ -1,7 +1,7 @@
 import BigNumber from 'bignumber.js';
 
-import { AuthorizationRequest, Authorizations, Identity } from '~/internal';
-import { PaginationOptions, ResultSet } from '~/types';
+import { AuthorizationRequest, Authorizations, Identity, PolymeshError } from '~/internal';
+import { ErrorCode, PaginationOptions, ResultSet } from '~/types';
 import { tuple } from '~/types/utils';
 import { bigNumberToU64, signatoryToSignerValue, stringToIdentityId } from '~/utils/conversion';
 import { defusePromise, requestPaginated } from '~/utils/internal';
@@ -17,14 +17,25 @@ export class IdentityAuthorizations extends Authorizations<Identity> {
    * @param paginationOpts.size - page size. Reads every request if not passed
    * @param paginationOpts.start - key to start the page from, which needs a `size`
    *
+   * @throws if `start` is passed without `size`
+   *
    * @note supports pagination
    * @note expired requests are left out after a page is read, so a page can hold fewer requests than
    *   `size`, or none, when more remain. Only a null `next` means that there are no more
+   * @note expiry is checked against this machine's clock, as `accept()` checks it
    */
   public async getSent(
     paginationOpts: Partial<PaginationOptions> & { includeExpired?: boolean } = {}
   ): Promise<ResultSet<AuthorizationRequest>> {
     const { includeExpired = false, size, start } = paginationOpts;
+
+    if (start && !size) {
+      throw new PolymeshError({
+        code: ErrorCode.ValidationError,
+        message: 'A start key needs a page size',
+        data: { start },
+      });
+    }
 
     const {
       context: {

@@ -50,6 +50,8 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
    *
    * @note an expired Authorization Request can't be accepted, but stays on chain until it is removed.
    *   When included, it can be told apart with {@link api/entities/AuthorizationRequest!AuthorizationRequest.isExpired | isExpired}
+   * @note `isExpired()` and `accept()` compare the expiry with this machine's clock, not the last block's
+   *   timestamp. Within a few seconds of its expiry, a request listed here can still be refused by `accept()`
    */
   public async getReceived(opts?: {
     type?: AuthorizationType;
