@@ -913,42 +913,125 @@ describe('Network Class', () => {
 
         expectNodeRejection(error);
       });
-
-      it('should translate a refusal by the signer the same way the transaction classes do', async () => {
-        const transaction = dsMockUtils.createTxMock('staking', 'bond', {
-          autoResolve: MockTxStatus.Rejected,
-        });
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (context.polymeshApi as any).tx = jest.fn().mockReturnValue(transaction);
-
-        await expect(network.submitTransaction(payload, '0x01')).rejects.toThrow(
-          expect.objectContaining({ code: ErrorCode.TransactionRejectedByUser })
-        );
-      });
     });
+
+    it('should keep the original error and the RPC code in the data', async () => {
+      context.supportsSubscription.mockReturnValue(true);
+
+      const refusal = Object.assign(new Error('1013: Transaction Already Imported'), {
+        code: 1013,
+      });
+      const transaction = dsMockUtils.createTxMock('revive', 'ethTransact', { autoResolve: false });
+      const extrinsic = transaction('0xrawsigned') as unknown as { send: jest.Mock };
+      extrinsic.send = jest.fn().mockRejectedValue(refusal);
+
+      const error = await network.submitEthTransaction('0xrawsigned').catch(err => err);
+
+      expect(error.data).toEqual({ error: refusal, rpcCode: 1013 });
+    });
+
+    it.each(['connection lost', undefined])(
+      'should reject even if the node client rejects with %p rather than an Error',
+      async reason => {
+        context.supportsSubscription.mockReturnValue(true);
+
+        const transaction = dsMockUtils.createTxMock('revive', 'ethTransact', {
+          autoResolve: false,
+        });
+        const extrinsic = transaction('0xrawsigned') as unknown as { send: jest.Mock };
+        extrinsic.send = jest.fn().mockRejectedValue(reason);
+
+        await expect(network.submitEthTransaction('0xrawsigned')).rejects.toThrow(
+          expect.objectContaining({ code: ErrorCode.UnexpectedError, message: String(reason) })
+        );
+      }
+    );
   });
 
   describe('subscription watch timeout', () => {
+    let extrinsic: { send: jest.Mock };
+
     beforeEach(() => {
       context.supportsSubscription.mockReturnValue(true);
+      jest.spyOn(baseUtils, 'getExtrinsicFailure').mockReturnValue(undefined);
+
+      const transaction = dsMockUtils.createTxMock('revive', 'ethTransact', { autoResolve: false });
+      extrinsic = transaction('0xrawsigned') as unknown as { send: jest.Mock };
     });
 
-    it('should throw a TransactionTimeout and stop listening if the transaction never finalizes', async () => {
-      const transaction = dsMockUtils.createTxMock('revive', 'ethTransact', {
-        autoResolve: false,
+    it('should report a broadcast transaction that never finalizes, and stop listening', async () => {
+      let unsubscribe = jest.fn();
+      const unsubscribed = new Promise<void>(resolve => {
+        unsubscribe = jest.fn(() => resolve());
       });
-      const unsubscribe = jest.fn();
       // the node accepts the transaction, then the connection goes quiet before it is included
-      const extrinsic = transaction('0xrawsigned') as unknown as { send: jest.Mock };
       extrinsic.send = jest.fn().mockResolvedValue(unsubscribe);
+
+      await expect(
+        network.submitEthTransaction('0xrawsigned', { watchTimeout: 5 })
+      ).rejects.toThrow('was broadcast but was not found');
+
+      await unsubscribed;
+
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not claim the transaction was broadcast while the submission is still pending', async () => {
+      extrinsic.send = jest.fn().mockReturnValue(new Promise(noop));
+
+      await expect(
+        network.submitEthTransaction('0xrawsigned', { watchTimeout: 5 })
+      ).rejects.toThrow('was not broadcast');
+    });
+
+    it('should ignore a refusal that arrives after the timeout', async () => {
+      let refuse: (err: Error) => void = noop;
+      extrinsic.send = jest.fn().mockReturnValue(
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        })
+      );
 
       await expect(
         network.submitEthTransaction('0xrawsigned', { watchTimeout: 5 })
       ).rejects.toThrow(expect.objectContaining({ code: ErrorCode.TransactionTimeout }));
 
-      await new Promise(process.nextTick);
+      refuse(new Error('1010: Invalid Transaction'));
+      // an unhandled rejection would fail the test run
+      await new Promise(resolve => setImmediate(resolve));
+    });
 
-      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    it('should resolve as usual when the transaction finalizes in time', async () => {
+      dsMockUtils.createTxMock('revive', 'ethTransact', {
+        autoResolve: MockTxStatus.Succeeded,
+      });
+
+      await expect(
+        network.submitEthTransaction('0xrawsigned', { watchTimeout: 1000 })
+      ).resolves.toEqual(expect.objectContaining({ result: expect.any(Object) }));
+    });
+
+    it('should not let a failed read of the latest block stop the submission', async () => {
+      dsMockUtils.createTxMock('revive', 'ethTransact', {
+        autoResolve: MockTxStatus.Succeeded,
+      });
+      jest.spyOn(context, 'getLatestBlock').mockRejectedValueOnce(new Error('read failed'));
+
+      await expect(
+        network.submitEthTransaction('0xrawsigned', { watchTimeout: 1000 })
+      ).resolves.toEqual(expect.objectContaining({ result: expect.any(Object) }));
+    });
+
+    it('should not read the latest block when there is no bound', async () => {
+      dsMockUtils.createTxMock('revive', 'ethTransact', {
+        autoResolve: MockTxStatus.Succeeded,
+      });
+      const getLatestBlock = jest.spyOn(context, 'getLatestBlock');
+      getLatestBlock.mockClear();
+
+      await network.submitEthTransaction('0xrawsigned');
+
+      expect(getLatestBlock).not.toHaveBeenCalled();
     });
   });
 

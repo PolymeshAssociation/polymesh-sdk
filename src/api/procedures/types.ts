@@ -163,10 +163,13 @@ export interface ProcedureOpts {
  *   Use {@link api/client/Network!Network.watchTransaction | network.watchTransaction} to resume
  *   tracking one that timed out
  *
- * @note these apply to the paths where the SDK locates the transaction by scanning blocks: any
- *   connection without subscription support, and transactions broadcast by an Ethereum wallet.
- *   When the SDK submits over a subscription-capable connection, the node reports status directly
- *   and neither bound is used
+ * @note both apply where the SDK locates the transaction by scanning blocks: any connection without
+ *   subscription support, and transactions broadcast by an Ethereum wallet. When the SDK submits
+ *   over a subscription-capable connection, the node reports status directly:
+ *   `transaction.run()` then uses neither bound, while
+ *   {@link api/client/Network!Network.submitTransaction | network.submitTransaction} and
+ *   {@link api/client/Network!Network.submitEthTransaction | network.submitEthTransaction} use
+ *   `watchTimeout`, covering both broadcasting and the wait for a finalized block
  */
 export interface SubmissionOpts {
   /**
