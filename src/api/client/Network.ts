@@ -3,12 +3,14 @@ import { AnyJson, ISubmittableResult } from '@polkadot/types/types';
 import { compactToU8a, isHex, u8aConcat } from '@polkadot/util';
 import { HexString } from '@polkadot/util/types';
 import BigNumber from 'bignumber.js';
+import { noop } from 'lodash';
 
 import { ethTransactKeccakMatcher } from '~/base/ethTransaction';
 import {
   extrinsicHashMatcher,
   ExtrinsicMatcher,
   getExtrinsicFailure,
+  handleTransactionSubmissionError,
   pollForTransactionFinalization,
   subscribeForTransactionFinalization,
 } from '~/base/utils';
@@ -276,6 +278,9 @@ export class Network {
    * @throws if the signature is not hex encoded
    * @throws `TransactionTimeout` if a bound in `opts` is exceeded. The transaction is not cancelled
    *   by this, and can be tracked afterwards with {@link watchTransaction}
+   * @throws `UnexpectedError` if the node refuses the transaction (e.g. a bad signature, a stale
+   *   nonce or fees that cannot be paid). The node's message, such as
+   *   `1010: Invalid Transaction: ...`, is kept as the error message
    */
   public async submitTransaction(
     txPayload: TransactionPayloadInput,
@@ -342,6 +347,9 @@ export class Network {
    *
    * @throws `TransactionTimeout` if a bound in `opts` is exceeded. The transaction is not cancelled
    *   by this, and can be tracked afterwards with {@link watchTransaction}
+   * @throws `UnexpectedError` if the node refuses the transaction (e.g. a bad signature, a stale
+   *   nonce or fees that cannot be paid). The node's message, such as
+   *   `1010: Invalid Transaction: ...`, is kept as the error message
    */
   public async submitEthTransaction(
     rawSignedTx: HexString,
@@ -428,16 +436,17 @@ export class Network {
    *   bare `revive.ethTransact` wrapper around a raw signed Ethereum transaction) and track it
    *   through to finalization
    *
-   * @note the bounds in `opts` only apply to the polling path. The subscription path is driven by
+   * @note `broadcastTimeout` only applies to the polling path. The subscription path is driven by
    *   the node's own status stream, which reports progress unprompted and does not risk waiting on
-   *   a signer that never responds
+   *   a signer that never responds. `watchTimeout` applies to both, so a connection that drops
+   *   after the node accepted the transaction cannot leave the call waiting forever
    */
   private async broadcastExtrinsic(
     transaction: SubmittableExtrinsic<'promise', ISubmittableResult>,
     opts: SubmissionOpts
   ): Promise<SubmissionDetails> {
     const { context } = this;
-    const { broadcastTimeout, watchTimeout } = opts;
+    const { watchTimeout } = opts;
 
     const submissionDetails: SubmissionDetails = {
       blockHash: '',
@@ -445,8 +454,25 @@ export class Network {
       transactionIndex: new BigNumber(-1),
     } as SubmissionDetails;
 
+    const buildWatchTimeoutError = (startingBlock?: BigNumber): PolymeshError =>
+      new PolymeshError({
+        code: ErrorCode.TransactionTimeout,
+        message:
+          'The transaction was broadcast but was not found in a finalized block within the allotted time. It has not been cancelled and may still be included — it can be tracked by hash with `network.watchTransaction`',
+        data: {
+          transactionHash: transaction.hash.toString(),
+          startingBlock,
+          watchTimeout,
+        },
+      });
+
     if (context.supportsSubscription()) {
-      return new Promise((resolve, reject) => {
+      // only needed to build the timeout error, so skip the extra read when there is no bound
+      const startingBlock = watchTimeout === undefined ? undefined : await context.getLatestBlock();
+
+      let stopWatching = (): Promise<void> => Promise.resolve();
+
+      const watching = new Promise<SubmissionDetails>((resolve, reject) => {
         const gettingUnsub = transaction.send(receipt => {
           const { status } = receipt;
           let isLastCallback = false;
@@ -507,55 +533,85 @@ export class Network {
             finishing.catch((err: Error) => reject(err));
           }
         });
+
+        /*
+         * if the node refuses the extrinsic outright (invalid signature, stale nonce, can't pay fees...)
+         *   the status callback is never invoked and there is no subscription to clean up, so the
+         *   rejection is the only signal we will get
+         */
+        gettingUnsub.catch((err: Error) => reject(handleTransactionSubmissionError(err)));
+
+        stopWatching = async (): Promise<void> => {
+          try {
+            (await gettingUnsub)();
+          } catch (error) {
+            // nothing to clean up, the subscription was never established
+          }
+        };
       });
-    } else {
-      const startingBlock = await context.getLatestBlock();
 
-      await withTimeout(
-        transaction.send(),
-        broadcastTimeout,
-        () =>
-          new PolymeshError({
-            code: ErrorCode.TransactionTimeout,
-            message:
-              'The transaction was not broadcast within the allotted time. It was not cancelled — whether it ends up being submitted is unknown, so check before submitting again, or the same transaction may be submitted twice',
-            data: { transactionHash: transaction.hash.toString(), broadcastTimeout },
-          })
-      );
+      return await withTimeout(watching, watchTimeout, () => {
+        // the node will keep reporting on the transaction, which nobody is listening to any more
+        stopWatching().catch(noop);
 
-      const result = await withTimeout(
-        pollForTransactionFinalization(
-          extrinsicHashMatcher(transaction.hash),
-          startingBlock,
-          context
-        ),
-        watchTimeout,
-        () =>
-          new PolymeshError({
-            code: ErrorCode.TransactionTimeout,
-            message:
-              'The transaction was broadcast but was not found in a finalized block within the allotted time. It has not been cancelled and may still be included — it can be tracked by hash with `network.watchTransaction`',
-            data: {
-              transactionHash: transaction.hash.toString(),
-              startingBlock,
-              watchTimeout,
-            },
-          })
-      );
-
-      const failureError = getExtrinsicFailure(result);
-
-      if (failureError) {
-        throw failureError;
-      }
-
-      return {
-        blockHash: hashToString(result.status.asFinalized),
-        transactionHash: hashToString(transaction.hash),
-        transactionIndex: new BigNumber(result.txIndex!),
-        result,
-      };
+        return buildWatchTimeoutError(startingBlock);
+      });
     }
+
+    return await this.pollForSubmission(transaction, opts, buildWatchTimeoutError);
+  }
+
+  /**
+   * @hidden
+   *
+   * Polling counterpart of the subscription path in {@link broadcastExtrinsic}
+   */
+  private async pollForSubmission(
+    transaction: SubmittableExtrinsic<'promise', ISubmittableResult>,
+    opts: SubmissionOpts,
+    buildWatchTimeoutError: (startingBlock?: BigNumber) => PolymeshError
+  ): Promise<SubmissionDetails> {
+    const { context } = this;
+    const { broadcastTimeout, watchTimeout } = opts;
+
+    const startingBlock = await context.getLatestBlock();
+
+    await withTimeout(
+      transaction.send().catch((err: Error) => {
+        throw handleTransactionSubmissionError(err);
+      }),
+      broadcastTimeout,
+      () =>
+        new PolymeshError({
+          code: ErrorCode.TransactionTimeout,
+          message:
+            'The transaction was not broadcast within the allotted time. It was not cancelled — whether it ends up being submitted is unknown, so check before submitting again, or the same transaction may be submitted twice',
+          data: { transactionHash: transaction.hash.toString(), broadcastTimeout },
+        })
+    );
+
+    const result = await withTimeout(
+      pollForTransactionFinalization(
+        extrinsicHashMatcher(transaction.hash),
+        startingBlock,
+        context
+      ),
+      watchTimeout,
+      () => buildWatchTimeoutError(startingBlock)
+    );
+
+    const failureError = getExtrinsicFailure(result);
+
+    if (failureError) {
+      throw failureError;
+    }
+
+    return {
+      blockHash: hashToString(result.status.asFinalized),
+      transactionHash: hashToString(transaction.hash),
+      transactionIndex: new BigNumber(result.txIndex!),
+      result,
+    };
   }
 
   /**

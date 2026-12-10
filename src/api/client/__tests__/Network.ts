@@ -854,6 +854,104 @@ describe('Network Class', () => {
     });
   });
 
+  describe('node rejection of a broadcast', () => {
+    const rejection = new Error('1010: Invalid Transaction: Transaction call is not expected');
+
+    const expectNodeRejection = (error: unknown): void => {
+      expect(error).toBeInstanceOf(PolymeshError);
+      expect(error).toEqual(
+        expect.objectContaining({
+          code: ErrorCode.UnexpectedError,
+          message: rejection.message,
+        })
+      );
+    };
+
+    it.each([true, false])(
+      'should reject with the node message when submitEthTransaction is refused (subscription: %s)',
+      async isSubscription => {
+        context.supportsSubscription.mockReturnValue(isSubscription);
+
+        const transaction = dsMockUtils.createTxMock('revive', 'ethTransact', {
+          autoResolve: false,
+        });
+        // the node refuses the extrinsic outright, so the status callback is never invoked
+        const extrinsic = transaction('0xrawsigned') as unknown as { send: jest.Mock };
+        extrinsic.send = jest.fn().mockRejectedValue(rejection);
+
+        const error = await network.submitEthTransaction('0xrawsigned').catch(err => err);
+
+        expectNodeRejection(error);
+      }
+    );
+
+    describe('method: submitTransaction', () => {
+      const payload = {} as unknown as TransactionPayload;
+
+      beforeEach(() => {
+        context.supportsSubscription.mockReturnValue(true);
+
+        const [extrinsic] = dsMockUtils.createMockExtrinsics([
+          { toHex: (): string => '0x', hash: dsMockUtils.createMockHash('0x01') },
+        ]) as unknown as [GenericExtrinsic];
+
+        dsMockUtils.configureMocks();
+        when(context.createType).calledWith('Extrinsic', payload).mockReturnValue(extrinsic);
+      });
+
+      it('should reject with the node message over a subscription provider', async () => {
+        const transaction = dsMockUtils.createTxMock('staking', 'bond', {
+          autoResolve: false,
+        });
+        (transaction as unknown as { send: jest.Mock }).send = jest
+          .fn()
+          .mockRejectedValue(rejection);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (context.polymeshApi as any).tx = jest.fn().mockReturnValue(transaction);
+
+        const error = await network.submitTransaction(payload, '0x01').catch(err => err);
+
+        expectNodeRejection(error);
+      });
+
+      it('should translate a refusal by the signer the same way the transaction classes do', async () => {
+        const transaction = dsMockUtils.createTxMock('staking', 'bond', {
+          autoResolve: MockTxStatus.Rejected,
+        });
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (context.polymeshApi as any).tx = jest.fn().mockReturnValue(transaction);
+
+        await expect(network.submitTransaction(payload, '0x01')).rejects.toThrow(
+          expect.objectContaining({ code: ErrorCode.TransactionRejectedByUser })
+        );
+      });
+    });
+  });
+
+  describe('subscription watch timeout', () => {
+    beforeEach(() => {
+      context.supportsSubscription.mockReturnValue(true);
+    });
+
+    it('should throw a TransactionTimeout and stop listening if the transaction never finalizes', async () => {
+      const transaction = dsMockUtils.createTxMock('revive', 'ethTransact', {
+        autoResolve: false,
+      });
+      const unsubscribe = jest.fn();
+      // the node accepts the transaction, then the connection goes quiet before it is included
+      const extrinsic = transaction('0xrawsigned') as unknown as { send: jest.Mock };
+      extrinsic.send = jest.fn().mockResolvedValue(unsubscribe);
+
+      await expect(
+        network.submitEthTransaction('0xrawsigned', { watchTimeout: 5 })
+      ).rejects.toThrow(expect.objectContaining({ code: ErrorCode.TransactionTimeout }));
+
+      await new Promise(process.nextTick);
+
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('method: watchTransaction', () => {
     const fakeReceipt = new SubmittableResult({
       blockNumber: dsMockUtils.createMockU32(new BigNumber(101)),
