@@ -169,7 +169,8 @@ export interface ProcedureOpts {
  *   `transaction.run()` then uses neither bound, while
  *   {@link api/client/Network!Network.submitTransaction | network.submitTransaction} and
  *   {@link api/client/Network!Network.submitEthTransaction | network.submitEthTransaction} use
- *   `watchTimeout`, covering both broadcasting and the wait for a finalized block
+ *   both: `broadcastTimeout` until the node acknowledges the transaction, and `watchTimeout` over
+ *   the whole call, covering both broadcasting and the wait for a finalized block
  */
 export interface SubmissionOpts {
   /**

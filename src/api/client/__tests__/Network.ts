@@ -1033,6 +1033,78 @@ describe('Network Class', () => {
 
       expect(getLatestBlock).not.toHaveBeenCalled();
     });
+
+    it('should honour broadcastTimeout while the node has not acknowledged the transaction', async () => {
+      extrinsic.send = jest.fn().mockReturnValue(new Promise(noop));
+
+      const error = await network
+        .submitEthTransaction('0xrawsigned', { broadcastTimeout: 5 })
+        .catch(err => err);
+
+      expect(error).toEqual(
+        expect.objectContaining({
+          code: ErrorCode.TransactionTimeout,
+          message: expect.stringContaining('was not broadcast'),
+        })
+      );
+      expect(error.data).toEqual(expect.objectContaining({ broadcastTimeout: 5 }));
+    });
+
+    it('should stop applying broadcastTimeout once the node has acknowledged the transaction', async () => {
+      extrinsic.send = jest.fn().mockResolvedValue(jest.fn());
+
+      await expect(
+        network.submitEthTransaction('0xrawsigned', { broadcastTimeout: 5, watchTimeout: 30 })
+      ).rejects.toThrow('was broadcast but was not found');
+    });
+
+    it('should wait briefly for the block read so the timeout error says where to resume', async () => {
+      extrinsic.send = jest.fn().mockResolvedValue(jest.fn());
+      jest
+        .spyOn(context, 'getLatestBlock')
+        .mockReturnValueOnce(
+          new Promise(resolve => setTimeout(() => resolve(new BigNumber(42)), 20))
+        );
+
+      const error = await network
+        .submitEthTransaction('0xrawsigned', { watchTimeout: 5 })
+        .catch(err => err);
+
+      expect(error.data).toEqual(expect.objectContaining({ startingBlock: new BigNumber(42) }));
+    });
+
+    it('should give up on a stalled block read rather than delay the timeout error', async () => {
+      jest.useFakeTimers();
+
+      try {
+        extrinsic.send = jest.fn().mockResolvedValue(jest.fn());
+        jest.spyOn(context, 'getLatestBlock').mockReturnValueOnce(new Promise(noop));
+
+        const submitting = network
+          .submitEthTransaction('0xrawsigned', { watchTimeout: 5 })
+          .catch(err => err);
+
+        await jest.advanceTimersByTimeAsync(1005);
+
+        const error = await submitting;
+
+        expect(error.code).toBe(ErrorCode.TransactionTimeout);
+        expect(error.data.startingBlock).toBeUndefined();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('should include the block hash as a hint once the transaction is in a block', async () => {
+      dsMockUtils.createTxMock('revive', 'ethTransact', { autoResolve: MockTxStatus.InBlock });
+
+      const error = await network
+        .submitEthTransaction('0xrawsigned', { watchTimeout: 30 })
+        .catch(err => err);
+
+      expect(error.message).toContain('was broadcast but was not found');
+      expect(error.data.blockHash).toEqual(expect.any(String));
+    });
   });
 
   describe('method: watchTransaction', () => {

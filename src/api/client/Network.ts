@@ -67,6 +67,14 @@ const toSubmissionError = (err: unknown): PolymeshError =>
 
 /**
  * @hidden
+ *
+ * How long a timed out submission waits for the block read it started alongside, so the error can
+ *   say which block to resume tracking from
+ */
+const STARTING_BLOCK_GRACE = 1000;
+
+/**
+ * @hidden
  */
 const buildBroadcastTimeoutError = (data: Record<string, unknown>): PolymeshError =>
   new PolymeshError({
@@ -86,6 +94,84 @@ const buildWatchTimeoutError = (data: Record<string, unknown>): PolymeshError =>
       'The transaction was broadcast but was not found in a finalized block within the allotted time. It has not been cancelled and may still be included — it can be tracked by hash with `network.watchTransaction`',
     data,
   });
+
+/**
+ * @hidden
+ *
+ * Settle a subscription submission from one of the node's status updates
+ */
+const handleReceipt = ({
+  receipt,
+  submissionDetails,
+  gettingUnsub,
+  resolve,
+  reject,
+}: {
+  receipt: ISubmittableResult;
+  submissionDetails: SubmissionDetails;
+  gettingUnsub: Promise<() => void>;
+  resolve: (details: SubmissionDetails) => void;
+  reject: (error: unknown) => void;
+}): void => {
+  const { status } = receipt;
+  let isLastCallback = false;
+  let unsubscribing = Promise.resolve();
+  let failureError: PolymeshError | undefined;
+
+  // isCompleted implies status is one of: isFinalized, isInBlock or isError
+  if (receipt.isCompleted) {
+    if (receipt.isInBlock) {
+      const inBlockHash = status.asInBlock;
+      submissionDetails.blockHash = hashToString(inBlockHash);
+
+      // we know that the index has to be set by the time the transaction is included in a block
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+      submissionDetails.transactionIndex = new BigNumber(receipt.txIndex!);
+
+      /*
+       * if the extrinsic failed due to an on-chain error, we should handle it in a special
+       *   way. This also catches `revive.EthExtrinsicRevert`, emitted instead of
+       *   `system.ExtrinsicFailed` when the transaction was signed by an Ethereum key
+       */
+      failureError = getExtrinsicFailure(receipt);
+
+      // extrinsic failed so we can unsubscribe
+      isLastCallback = !!failureError;
+    } else {
+      // isFinalized || isError so we know we can unsubscribe
+      isLastCallback = true;
+    }
+
+    if (isLastCallback) {
+      unsubscribing = gettingUnsub.then(unsub => {
+        unsub();
+      });
+    }
+
+    /*
+     * Promise chain that handles all sub-promises in this pass through the signAndSend callback.
+     * Primarily for consistent error handling
+     */
+    let finishing = Promise.resolve();
+
+    if (failureError) {
+      const error = failureError;
+
+      finishing = Promise.all([unsubscribing]).then(() => {
+        reject(error);
+      });
+    } else if (receipt.isFinalized) {
+      submissionDetails.result = receipt;
+      finishing = Promise.all([unsubscribing]).then(() => {
+        resolve(submissionDetails);
+      });
+    } else if (receipt.isError) {
+      reject(new PolymeshError({ code: ErrorCode.TransactionAborted }));
+    }
+
+    finishing.catch((err: Error) => reject(err));
+  }
+};
 
 /**
  * Handles all Network related functionality, including querying for historical events from middleware
@@ -311,8 +397,9 @@ export class Network {
    *
    * @throws if the signature is not hex encoded
    * @throws `TransactionTimeout` if a bound in `opts` is exceeded. The transaction is not cancelled
-   *   by this, and can be tracked afterwards with {@link watchTransaction}. Over a subscription only
-   *   `watchTimeout` is used, and it also covers broadcasting
+   *   by this, and can be tracked afterwards with {@link watchTransaction}. Over a subscription
+   *   `watchTimeout` also covers broadcasting, while `broadcastTimeout` bounds the wait for the node
+   *   to acknowledge the transaction. The error's `data` says where to resume tracking from
    * @throws `UnexpectedError` if the node refuses the transaction (e.g. a bad signature, a stale
    *   nonce or fees that cannot be paid). The node's message, such as
    *   `1010: Invalid Transaction: ...`, is kept as the error message, with the original error in
@@ -383,8 +470,9 @@ export class Network {
    *   Defaults to waiting indefinitely
    *
    * @throws `TransactionTimeout` if a bound in `opts` is exceeded. The transaction is not cancelled
-   *   by this, and can be tracked afterwards with {@link watchTransaction}. Over a subscription only
-   *   `watchTimeout` is used, and it also covers broadcasting
+   *   by this, and can be tracked afterwards with {@link watchTransaction}. Over a subscription
+   *   `watchTimeout` also covers broadcasting, while `broadcastTimeout` bounds the wait for the node
+   *   to acknowledge the transaction. The error's `data` says where to resume tracking from
    * @throws `UnexpectedError` if the node refuses the transaction (e.g. a bad signature, a stale
    *   nonce or fees that cannot be paid). The node's message, such as
    *   `1010: Invalid Transaction: ...`, is kept as the error message, with the original error in
@@ -476,9 +564,9 @@ export class Network {
    *   bare `revive.ethTransact` wrapper around a raw signed Ethereum transaction) and track it
    *   through to finalization
    *
-   * @note `broadcastTimeout` only applies to the polling path. `watchTimeout` applies to both: when
-   *   polling it starts once the transaction has been broadcast, and over a subscription it covers
-   *   broadcasting too, since no signer is involved and the node reports both through one stream
+   * @note both bounds apply on both paths. `broadcastTimeout` bounds the wait for the node to accept
+   *   the transaction. `watchTimeout` starts once it has been broadcast when polling, while over a
+   *   subscription it covers broadcasting too, since the node reports both through one stream
    */
   private async broadcastExtrinsic(
     transaction: SubmittableExtrinsic<'promise', ISubmittableResult>,
@@ -502,7 +590,7 @@ export class Network {
     opts: SubmissionOpts
   ): Promise<SubmissionDetails> {
     const { context } = this;
-    const { watchTimeout } = opts;
+    const { broadcastTimeout, watchTimeout } = opts;
     const transactionHash = transaction.hash.toString();
 
     const submissionDetails: SubmissionDetails = {
@@ -516,79 +604,35 @@ export class Network {
      *   the submission, so a slow or failed read can neither delay nor fail it
      */
     let startingBlock: BigNumber | undefined;
-    if (watchTimeout !== undefined) {
-      context.getLatestBlock().then(
-        block => {
-          startingBlock = block;
-        },
-        () => undefined
-      );
-    }
+    const readingStartingBlock =
+      watchTimeout === undefined && broadcastTimeout === undefined
+        ? undefined
+        : context.getLatestBlock().then(
+            block => {
+              startingBlock = block;
+
+              return block;
+            },
+            () => undefined
+          );
 
     let isSubmitted = false;
     let stopWatching = (): void => undefined;
+    let broadcastTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const buildTimeoutData = (): Record<string, unknown> => ({
+      transactionHash,
+      startingBlock,
+      // a hint only: the block is not finalized yet, so the transaction hash stays the key to track it by
+      blockHash: submissionDetails.blockHash || undefined,
+      broadcastTimeout,
+      watchTimeout,
+    });
 
     const watching = new Promise<SubmissionDetails>((resolve, reject) => {
       const gettingUnsub = transaction.send(receipt => {
-        const { status } = receipt;
         isSubmitted = true;
-        let isLastCallback = false;
-        let unsubscribing = Promise.resolve();
-        let failureError: PolymeshError | undefined;
-
-        // isCompleted implies status is one of: isFinalized, isInBlock or isError
-        if (receipt.isCompleted) {
-          if (receipt.isInBlock) {
-            const inBlockHash = status.asInBlock;
-            submissionDetails.blockHash = hashToString(inBlockHash);
-
-            // we know that the index has to be set by the time the transaction is included in a block
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-            submissionDetails.transactionIndex = new BigNumber(receipt.txIndex!);
-
-            /*
-             * if the extrinsic failed due to an on-chain error, we should handle it in a special
-             *   way. This also catches `revive.EthExtrinsicRevert`, emitted instead of
-             *   `system.ExtrinsicFailed` when the transaction was signed by an Ethereum key
-             */
-            failureError = getExtrinsicFailure(receipt);
-
-            // extrinsic failed so we can unsubscribe
-            isLastCallback = !!failureError;
-          } else {
-            // isFinalized || isError so we know we can unsubscribe
-            isLastCallback = true;
-          }
-
-          if (isLastCallback) {
-            unsubscribing = gettingUnsub.then(unsub => {
-              unsub();
-            });
-          }
-
-          /*
-           * Promise chain that handles all sub-promises in this pass through the signAndSend callback.
-           * Primarily for consistent error handling
-           */
-          let finishing = Promise.resolve();
-
-          if (failureError) {
-            const error = failureError;
-
-            finishing = Promise.all([unsubscribing]).then(() => {
-              reject(error);
-            });
-          } else if (receipt.isFinalized) {
-            submissionDetails.result = receipt;
-            finishing = Promise.all([unsubscribing]).then(() => {
-              resolve(submissionDetails);
-            });
-          } else if (receipt.isError) {
-            reject(new PolymeshError({ code: ErrorCode.TransactionAborted }));
-          }
-
-          finishing.catch((err: Error) => reject(err));
-        }
+        handleReceipt({ receipt, submissionDetails, gettingUnsub, resolve, reject });
       });
 
       /*
@@ -599,6 +643,7 @@ export class Network {
       gettingUnsub.then(
         () => {
           isSubmitted = true;
+          clearTimeout(broadcastTimer);
         },
         (err: unknown) => reject(toSubmissionError(err))
       );
@@ -612,19 +657,49 @@ export class Network {
       };
     });
 
-    try {
-      return await withTimeout(watching, watchTimeout, () => {
-        const data = { transactionHash, startingBlock, watchTimeout };
+    // bounds the wait for the node to acknowledge the transaction, as it does when polling
+    const broadcasting = new Promise<never>((_resolve, reject) => {
+      if (broadcastTimeout === undefined || isSubmitted) {
+        return;
+      }
 
-        return isSubmitted ? buildWatchTimeoutError(data) : buildBroadcastTimeoutError(data);
-      });
+      broadcastTimer = setTimeout(() => {
+        if (!isSubmitted) {
+          reject(buildBroadcastTimeoutError(buildTimeoutData()));
+        }
+      }, broadcastTimeout);
+    });
+
+    try {
+      return await Promise.race([
+        withTimeout(watching, watchTimeout, () =>
+          isSubmitted
+            ? buildWatchTimeoutError(buildTimeoutData())
+            : buildBroadcastTimeoutError(buildTimeoutData())
+        ),
+        broadcasting,
+      ]);
     } catch (error) {
-      if ((error as PolymeshError).code === ErrorCode.TransactionTimeout) {
+      if (error instanceof PolymeshError && error.code === ErrorCode.TransactionTimeout) {
         // the node may keep reporting on the transaction, which nobody is listening to any more
         stopWatching();
+
+        /*
+         * the call has already failed, so it costs little to wait briefly for the block read and
+         *   give the caller a block to resume tracking from
+         */
+        if (startingBlock === undefined && readingStartingBlock) {
+          const block = await withTimeout(readingStartingBlock, STARTING_BLOCK_GRACE, () => {
+            return new PolymeshError({ code: ErrorCode.TransactionTimeout });
+          }).catch(() => undefined);
+
+          error.data = { ...error.data, startingBlock: block };
+        }
       }
 
       throw error;
+    } finally {
+      clearTimeout(broadcastTimer);
     }
   }
 
