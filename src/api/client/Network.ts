@@ -14,7 +14,7 @@ import {
 } from '~/base/utils';
 import { Account, Context, PolymeshError, transferPolyx } from '~/internal';
 import { eventsByArgs } from '~/middleware/queries/events';
-import { extrinsicByHash } from '~/middleware/queries/extrinsics';
+import { extrinsicByHash, feesByExtrinsic } from '~/middleware/queries/extrinsics';
 import { EventIdEnum, EventsOrderBy, ModuleIdEnum, Query } from '~/middleware/types';
 import {
   ErrorCode,
@@ -44,7 +44,6 @@ import {
   middlewareDateToDate,
   middlewareEventToEventIdentifier,
   moduleAddressToString,
-  stringToBlockHash,
   textToString,
   transactionHexToTxTag,
   u32ToBigNumber,
@@ -835,21 +834,13 @@ export class Network {
    * @param opts.txHash - hash of the transaction
    *
    * @note uses the middlewareV2
+   * @note the fees are the amounts charged, and the gas fee includes any tip. Runtimes before v5.4.0
+   *   did not record the gas fee, so for their transactions the middleware works it out
    */
   public async getTransactionByHash(opts: {
     txHash: string;
   }): Promise<ExtrinsicDataWithFees | null> {
-    const {
-      context: {
-        polymeshApi: {
-          rpc: {
-            chain: { getBlock },
-          },
-          call,
-        },
-      },
-      context,
-    } = this;
+    const { context } = this;
 
     const {
       data: {
@@ -865,6 +856,8 @@ export class Network {
 
     if (transaction) {
       const {
+        id: extrinsicId,
+        blockId,
         extrinsicIdx,
         address: rawAddress,
         nonce,
@@ -885,21 +878,32 @@ export class Network {
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
       const { hash: blockHash, blockId: blockNumber, datetime } = block!;
 
-      const rawBlockHash = stringToBlockHash(blockHash, context);
-
       const {
-        block: { extrinsics: blockExtrinsics },
-      } = await getBlock(rawBlockHash);
+        data: {
+          events: { nodes: feeEvents },
+          polyxEntries: { nodes: unannouncedFees },
+        },
+      } = await context.queryMiddleware<Ensured<Query, 'events' | 'polyxEntries'>>(
+        feesByExtrinsic({ extrinsicId, blockId })
+      );
 
-      // blockExtrinsics is a Vec<Extrinsic> from Polkadot.js, so we can safely access the index
-      const extrinsic = blockExtrinsics[extrinsicIdx]!;
+      const sumAmounts = (amounts: string[]): BigNumber =>
+        BigNumber.sum(0, ...amounts).shiftedBy(-6);
 
-      const [{ partialFee }, [protocolFees]] = await Promise.all([
-        call.transactionPaymentApi.queryInfo(extrinsic.toHex(), rawBlockHash),
-        context.getProtocolFees({ tags: [txTag], blockHash }),
+      const protocol = sumAmounts(
+        feeEvents
+          .filter(({ eventId }) => eventId === EventIdEnum.FeeCharged)
+          .map(({ args }) => args.fee)
+      );
+
+      // a runtime before v5.4.0 emitted no event for the transaction fee, so the middleware's own
+      // record of it is used
+      const gas = sumAmounts([
+        ...feeEvents
+          .filter(({ eventId }) => eventId === EventIdEnum.TransactionFeePaid)
+          .map(({ args }) => args.actualFee),
+        ...unannouncedFees.map(({ amountAbs }) => amountAbs),
       ]);
-      const protocol = protocolFees!.fees;
-      const gas = balanceToBigNumber(partialFee);
 
       return {
         blockNumber: new BigNumber(blockNumber),

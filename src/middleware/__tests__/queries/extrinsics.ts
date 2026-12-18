@@ -1,4 +1,8 @@
-import { extrinsicByHash, extrinsicsByArgs } from '~/middleware/queries/extrinsics';
+import {
+  extrinsicByHash,
+  extrinsicsByArgs,
+  feesByExtrinsic,
+} from '~/middleware/queries/extrinsics';
 import { CallIdEnum, ModuleIdEnum } from '~/middleware/types';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 
@@ -12,6 +16,23 @@ describe('extrinsicByHash', () => {
 
     expect(result.query).toBeDefined();
     expect(result.variables).toEqual(variables);
+  });
+});
+
+describe('feesByExtrinsic', () => {
+  it('should narrow both reads to the block of the transaction', () => {
+    const result = feesByExtrinsic({
+      extrinsicId: '0000000001/0000000002',
+      blockId: '0000000001',
+    });
+
+    expect(result.query).toBeDefined();
+    expect(result.variables).toEqual({
+      extrinsicId: '0000000001/0000000002',
+      blockId: '0000000001',
+      firstEntry: '0000000001/0000000000',
+      lastEntry: '0000000001/9999999999',
+    });
   });
 });
 

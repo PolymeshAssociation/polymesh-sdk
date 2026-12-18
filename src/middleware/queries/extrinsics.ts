@@ -9,7 +9,7 @@ import {
   removeUndefinedValues,
   toOrderByList,
 } from '~/middleware/queries/common';
-import { Extrinsic, ExtrinsicsOrderBy } from '~/middleware/types';
+import { EventIdEnum, Extrinsic, ExtrinsicsOrderBy, MovementKind } from '~/middleware/types';
 import { PaginatedQueryArgs, QueryArgs } from '~/types/utils';
 
 /**
@@ -26,6 +26,8 @@ export function extrinsicByHash(
     query TransactionByHashQuery($extrinsicHash: String!) {
       extrinsics(filter: { extrinsicHash: { equalTo: $extrinsicHash } }) {
         nodes {
+          id
+          blockId
           extrinsicIdx
           address
           nonce
@@ -48,6 +50,70 @@ export function extrinsicByHash(
   return {
     query,
     variables,
+  };
+}
+
+/**
+ * @hidden
+ *
+ * Get the fees charged for a transaction
+ *
+ * @param blockId - zero padded block id, as the middleware stores it
+ *
+ * @note a runtime before v5.4.0 emitted no event for the transaction fee. The middleware works it out
+ *   and files it as a `Fee` entry against the event that closed the extrinsic
+ * @note `events` and `polyxEntries` have no index on `extrinsicId`, so each read is narrowed to the
+ *   block first: events by `blockId`, entries by `id`, which is `<block>/<event index>/<side>`
+ */
+export function feesByExtrinsic({
+  extrinsicId,
+  blockId,
+}: {
+  extrinsicId: string;
+  blockId: string;
+}): QueryOptions<{ extrinsicId: string; blockId: string; firstEntry: string; lastEntry: string }> {
+  const query = gql`
+    query TransactionFeesQuery(
+      $extrinsicId: String!
+      $blockId: String!
+      $firstEntry: String!
+      $lastEntry: String!
+    ) {
+      events(
+        filter: {
+          blockId: { equalTo: $blockId }
+          extrinsicId: { equalTo: $extrinsicId }
+          eventId: { in: [${EventIdEnum.TransactionFeePaid}, ${EventIdEnum.FeeCharged}] }
+        }
+      ) {
+        nodes {
+          eventId
+          args
+        }
+      }
+      polyxEntries(
+        filter: {
+          id: { greaterThanOrEqualTo: $firstEntry, lessThan: $lastEntry }
+          extrinsicId: { equalTo: $extrinsicId }
+          kind: { equalTo: ${MovementKind.Fee} }
+          eventId: { in: [${EventIdEnum.ExtrinsicSuccess}, ${EventIdEnum.ExtrinsicFailed}] }
+        }
+      ) {
+        nodes {
+          amountAbs
+        }
+      }
+    }
+  `;
+
+  return {
+    query,
+    variables: {
+      extrinsicId,
+      blockId,
+      firstEntry: `${blockId}/0000000000`,
+      lastEntry: `${blockId}/9999999999`,
+    },
   };
 }
 

@@ -9,7 +9,7 @@ import * as ethTransactionUtils from '~/base/ethTransaction';
 import * as baseUtils from '~/base/utils';
 import { Context, PolymeshError, PolymeshTransaction } from '~/internal';
 import { eventsByArgs } from '~/middleware/queries/events';
-import { extrinsicByHash } from '~/middleware/queries/extrinsics';
+import { extrinsicByHash, feesByExtrinsic } from '~/middleware/queries/extrinsics';
 import { CallIdEnum, EventIdEnum, ModuleIdEnum } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { createMockCall, MockTxStatus } from '~/testUtils/mocks/dataSources';
@@ -36,8 +36,6 @@ jest.mock(
 describe('Network Class', () => {
   let context: Mocked<Context>;
   let network: Network;
-  let stringToBlockHashSpy: jest.SpyInstance;
-  let balanceToBigNumberSpy: jest.SpyInstance;
   let metadata: MiddlewareMetadata | null;
 
   beforeEach(async () => {
@@ -50,8 +48,6 @@ describe('Network Class', () => {
     dsMockUtils.initMocks();
     entityMockUtils.initMocks();
     procedureMockUtils.initMocks();
-    stringToBlockHashSpy = jest.spyOn(utilsConversionModule, 'stringToBlockHash');
-    balanceToBigNumberSpy = jest.spyOn(utilsConversionModule, 'balanceToBigNumber');
   });
 
   afterEach(() => {
@@ -373,150 +369,115 @@ describe('Network Class', () => {
 
   describe('method: getTransactionByHash', () => {
     const variable = { txHash: 'someHash' };
-    let getBlockMock: jest.Mock;
-    let queryInfoMock: jest.Mock;
+    const extrinsicId = '0000000001/0000000000';
+    const blockId = '0000000001';
 
-    beforeEach(() => {
-      getBlockMock = dsMockUtils.createRpcMock('chain', 'getBlock');
-    });
+    const transaction = {
+      id: extrinsicId,
+      blockId,
+      moduleId: ModuleIdEnum.Asset,
+      callId: CallIdEnum.RegisterTicker,
+      extrinsicIdx: 0,
+      specVersionId: 8002010,
+      args: { ticker: 'TICKER' },
+      address: 'someAddress',
+      success: 1,
+      extrinsicHash: variable.txHash,
+      block: { blockId: 1, hash: 'blockHash', datetime: '2022-12-25T00:00:00.000' },
+    };
+
+    const mockTransaction = (
+      overrides: Record<string, unknown>,
+      feeEvents: unknown[],
+      feeEntries: unknown[] = []
+    ): void => {
+      dsMockUtils.createApolloQueryMock(extrinsicByHash({ extrinsicHash: variable.txHash }), {
+        extrinsics: { nodes: [{ ...transaction, ...overrides }] },
+      });
+      dsMockUtils.createApolloQueryMock(feesByExtrinsic({ extrinsicId, blockId }), {
+        events: { nodes: feeEvents },
+        polyxEntries: { nodes: feeEntries },
+      });
+    };
+
+    const gasEvent = {
+      eventId: EventIdEnum.TransactionFeePaid,
+      args: { who: 'someAddress', actualFee: '328883', tip: '0' },
+    };
+    const protocolEvent = {
+      eventId: EventIdEnum.FeeCharged,
+      args: { account: 'someAddress', fee: '25000000' },
+    };
 
     it('should return a transaction', async () => {
-      const blockNumber = new BigNumber(1);
-      const blockHash = 'blockHash';
-      const blockDate = new Date('2022-12-25T00:00:00Z');
-      const extrinsicIdx = new BigNumber(0);
-      const address = 'someAddress';
-      const specVersionId = new BigNumber(2006);
-      const gasFees = new BigNumber(10);
-      const protocolFees = new BigNumber(1000);
+      mockTransaction({}, [gasEvent, protocolEvent]);
 
-      dsMockUtils.configureMocks({
-        contextOptions: {
-          withSigningManager: true,
-          transactionFees: [
-            {
-              tag: TxTags.asset.RegisterUniqueTicker,
-              fees: protocolFees,
-            },
-          ],
-        },
-      });
+      const result = await network.getTransactionByHash(variable);
 
-      dsMockUtils.createApolloQueryMock(extrinsicByHash({ extrinsicHash: variable.txHash }), {
-        extrinsics: {
-          nodes: [
-            {
-              moduleId: ModuleIdEnum.Asset,
-              callId: CallIdEnum.RegisterTicker,
-              extrinsicIdx: extrinsicIdx.toNumber(),
-              specVersionId: specVersionId.toNumber(),
-              args: { ticker: 'TICKER' },
-              address,
-              success: 0,
-              block: {
-                blockId: blockNumber.toNumber(),
-                hash: blockHash,
-                datetime: blockDate.toISOString().replace('Z', ''),
-              },
-            },
-          ],
-        },
-      });
-
-      const rawBlockHash = dsMockUtils.createMockBlockHash(blockHash);
-
-      when(stringToBlockHashSpy).calledWith(blockHash, context).mockReturnValue(rawBlockHash);
-
-      when(getBlockMock)
-        .calledWith(rawBlockHash)
-        .mockResolvedValue(
-          dsMockUtils.createMockSignedBlock({
-            block: {
-              header: undefined,
-              extrinsics: [
-                {
-                  toHex: jest.fn().mockImplementation(() => 'hex'),
-                  hash: dsMockUtils.createMockHash(),
-                },
-              ],
-            },
-          })
-        );
-
-      const rawGasFees = dsMockUtils.createMockBalance(gasFees);
-
-      when(balanceToBigNumberSpy).calledWith(rawGasFees).mockReturnValue(gasFees);
-
-      queryInfoMock = dsMockUtils.createCallMock('transactionPaymentApi', 'queryInfo');
-      when(queryInfoMock)
-        .calledWith('hex', rawBlockHash)
-        .mockResolvedValue(
-          dsMockUtils.createMockRuntimeDispatchInfo({
-            partialFee: rawGasFees,
-            weight: dsMockUtils.createMockWeight(),
-          })
-        );
-
-      let result = await network.getTransactionByHash(variable);
       expect(result).toEqual({
-        blockNumber,
-        blockHash,
-        blockDate,
-        extrinsicIdx,
-        address,
+        blockNumber: new BigNumber(1),
+        blockHash: 'blockHash',
+        blockDate: new Date('2022-12-25T00:00:00Z'),
+        extrinsicIdx: new BigNumber(0),
+        address: 'someAddress',
         nonce: null,
         txTag: 'asset.registerTicker',
         params: { ticker: 'TICKER' },
-        success: false,
-        specVersionId,
-        extrinsicHash: undefined,
+        success: true,
+        specVersionId: new BigNumber(8002010),
+        extrinsicHash: variable.txHash,
         fee: {
-          gas: gasFees,
-          protocol: protocolFees,
-          total: gasFees.plus(protocolFees),
+          gas: new BigNumber('0.328883'),
+          protocol: new BigNumber(25),
+          total: new BigNumber('25.328883'),
         },
       });
+    });
 
-      dsMockUtils.createApolloQueryMock(extrinsicByHash({ extrinsicHash: variable.txHash }), {
-        extrinsics: {
-          nodes: [
-            {
-              moduleId: ModuleIdEnum.Asset,
-              callId: CallIdEnum.RegisterTicker,
-              extrinsicIdx,
-              specVersionId,
-              args: null,
-              nonce: 12345,
-              address: null,
-              success: 0,
-              block: {
-                blockId: blockNumber.toNumber(),
-                hash: blockHash,
-                datetime: blockDate.toISOString().replace('Z', ''),
-              },
-            },
-          ],
-        },
+    it('should handle a transaction without an address or params', async () => {
+      mockTransaction({ address: null, args: null, nonce: 12345 }, [gasEvent]);
+
+      const result = await network.getTransactionByHash(variable);
+
+      expect(result).toEqual(
+        expect.objectContaining({ address: null, params: null, nonce: new BigNumber(12345) })
+      );
+    });
+
+    it('should add up every protocol fee of a batch', async () => {
+      mockTransaction({ moduleId: ModuleIdEnum.Utility, callId: CallIdEnum.BatchAll }, [
+        protocolEvent,
+        protocolEvent,
+        gasEvent,
+      ]);
+
+      const result = await network.getTransactionByHash(variable);
+
+      expect(result?.fee.protocol).toEqual(new BigNumber(50));
+    });
+
+    it('should not report a protocol fee that was not charged', async () => {
+      mockTransaction({ success: 0 }, [gasEvent]);
+
+      const result = await network.getTransactionByHash(variable);
+
+      expect(result?.success).toBe(false);
+      expect(result?.fee).toEqual({
+        gas: new BigNumber('0.328883'),
+        protocol: new BigNumber(0),
+        total: new BigNumber('0.328883'),
       });
+    });
 
-      result = await network.getTransactionByHash(variable);
-      expect(result).toEqual({
-        blockNumber,
-        blockHash,
-        blockDate,
-        extrinsicIdx,
-        address: null,
-        nonce: new BigNumber(12345),
-        txTag: 'asset.registerTicker',
-        params: null,
-        success: false,
-        specVersionId,
-        extrinsicHash: undefined,
-        fee: {
-          gas: gasFees,
-          protocol: protocolFees,
-          total: gasFees.plus(protocolFees),
-        },
+    it("should use the middleware's record of a gas fee the chain emitted no event for", async () => {
+      mockTransaction({ specVersionId: 3000 }, [protocolEvent], [{ amountAbs: '99576' }]);
+
+      const result = await network.getTransactionByHash(variable);
+
+      expect(result?.fee).toEqual({
+        gas: new BigNumber('0.099576'),
+        protocol: new BigNumber(25),
+        total: new BigNumber('25.099576'),
       });
     });
 
