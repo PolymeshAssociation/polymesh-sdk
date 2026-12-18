@@ -442,10 +442,15 @@ export class MultiSig extends Account {
    * @note signed by the primary Account of the MultiSig's admin Identity, the change is made directly.
    *   Signed by one of the MultiSig's signers, it is sent as a proposal of the MultiSig
    *   (`runAsProposal`), for its signers to approve. Either way, an added signer only joins the
-   *   MultiSig once it accepts its Authorization Request
+   *   MultiSig once it accepts its Authorization Request, and signers are removed after any change
+   *   to the required signatures is applied
    *
    * @throws if the signing Account is neither the primary Account of the admin Identity nor one of the
    *   MultiSig's signers
+   * @throws if the signers being removed would leave fewer of the current signers than the required
+   *   signatures (the new value if `requiredSignatures` is given, else the current one). For instance,
+   *   swapping a signer of a 2 of 2 MultiSig is refused unless `requiredSignatures` is lowered to 1 in
+   *   the same call
    */
   public modify: ProcedureMethod<
     Pick<ModifyMultiSigParams, 'signers' | 'requiredSignatures'>,
