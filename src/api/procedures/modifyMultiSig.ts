@@ -1,7 +1,7 @@
 import { AccountId } from '@polkadot/types/interfaces';
 import BigNumber from 'bignumber.js';
 
-import { PolymeshError, Procedure } from '~/internal';
+import { Context, MultiSig, PolymeshError, Procedure } from '~/internal';
 import { Account, ErrorCode, Identity, ModifyMultiSigParams, Signer } from '~/types';
 import { BatchTransactionSpec } from '~/types/internal';
 import { bigNumberToU64, signerToString, stringToAccountId } from '~/utils/conversion';
@@ -10,6 +10,7 @@ import { checkTxType } from '~/utils/internal';
 export interface Storage {
   signersToAdd: Account[];
   signersToRemove: Account[];
+  currentSigners: Account[];
   currentSignerCount: number;
   requiredSignatures: BigNumber;
   admin: Identity | null;
@@ -101,6 +102,61 @@ export function assertValidRequiredSignatures(newRequiredSignatures?: BigNumber)
 
 /**
  * @hidden
+ *
+ * Throws unless the signing Account can modify the MultiSig, and returns whether it does so as the
+ * admin, through the `*_via_admin` extrinsics
+ */
+export async function assertCanModify(
+  context: Context,
+  multiSig: MultiSig,
+  currentSigners: Account[],
+  admin: Identity | null
+): Promise<boolean> {
+  const signingIdentity = await context.getSigningIdentity();
+
+  const signingAccount = context.getSigningAccount();
+  const isSigner = currentSigners.some(signer => signer.isEqual(signingAccount));
+
+  /*
+   * The chain only accepts the `*_via_admin` extrinsics from the primary key of the admin Identity.
+   * That key can be another MultiSig, so it is compared with the acting Account. Signers are checked
+   * first, because a signer resolves to the MultiSig's own Identity, which can be the admin, while
+   * the MultiSig is only one of its secondary keys
+   */
+  let isAdmin = false;
+
+  if (!isSigner && admin?.isEqual(signingIdentity)) {
+    const [{ account: primaryAccount }, actingAccount] = await Promise.all([
+      admin.getPrimaryAccount(),
+      context.getActingAccount(),
+    ]);
+
+    isAdmin = primaryAccount.address === actingAccount.address;
+  }
+
+  /*
+   * Without the admin, the plain extrinsics are sent, which only the MultiSig itself can call. They
+   * reach the chain that way only as a proposal of this MultiSig, which is what one of its signers
+   * sends
+   */
+  if (!isSigner && !isAdmin) {
+    throw new PolymeshError({
+      code: ErrorCode.ValidationError,
+      message:
+        "The signing Account is neither the primary Account of the MultiSig's admin nor one of its signers. Only the admin's primary Account, or a signer as a proposal, can modify a MultiSig",
+      data: {
+        signingAccount: signingAccount.address,
+        multiSig: multiSig.address,
+        admin: admin?.did ?? null,
+      },
+    });
+  }
+
+  return isAdmin;
+}
+
+/**
+ * @hidden
  */
 export async function prepareModifyMultiSig(
   this: Procedure<ModifyMultiSigParams, void, Storage>,
@@ -110,14 +166,19 @@ export async function prepareModifyMultiSig(
     context: {
       polymeshApi: { tx },
     },
-    storage: { signersToAdd, signersToRemove, requiredSignatures, currentSignerCount, admin },
+    storage: {
+      signersToAdd,
+      signersToRemove,
+      requiredSignatures,
+      currentSigners,
+      currentSignerCount,
+      admin,
+    },
     context,
   } = this;
   const { signers, multiSig, requiredSignatures: newRequiredSignatures } = args;
 
-  const signingIdentity = await context.getSigningIdentity();
-
-  const isAdmin = admin?.isEqual(signingIdentity);
+  const isAdmin = await assertCanModify(context, multiSig, currentSigners, admin);
 
   const rawAddress = stringToAccountId(multiSig.address, context);
 
@@ -216,6 +277,7 @@ export async function prepareStorage(
   return {
     ...calculateSignerDelta(currentSigners, signers),
     requiredSignatures,
+    currentSigners,
     currentSignerCount: currentSigners.length,
     admin,
   };

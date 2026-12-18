@@ -437,7 +437,15 @@ export class MultiSig extends Account {
   }
 
   /**
-   * Modify the signers for the MultiSig. The signing Account must belong to the Identity of the creator of the MultiSig
+   * Modify the signers, or the number of signatures required, of the MultiSig
+   *
+   * @note signed by the primary Account of the MultiSig's admin Identity, the change is made directly.
+   *   Signed by one of the MultiSig's signers, it is sent as a proposal of the MultiSig
+   *   (`runAsProposal`), for its signers to approve. Either way, an added signer only joins the
+   *   MultiSig once it accepts its Authorization Request
+   *
+   * @throws if the signing Account is neither the primary Account of the admin Identity nor one of the
+   *   MultiSig's signers
    */
   public modify: ProcedureMethod<
     Pick<ModifyMultiSigParams, 'signers' | 'requiredSignatures'>,

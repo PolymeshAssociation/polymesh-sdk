@@ -10,7 +10,14 @@ import {
   prepareModifyMultiSig,
   prepareStorage,
 } from '~/api/procedures/modifyMultiSig';
-import { Context, ModifyMultiSigStorage, MultiSig, PolymeshError, Procedure } from '~/internal';
+import {
+  Context,
+  Identity,
+  ModifyMultiSigStorage,
+  MultiSig,
+  PolymeshError,
+  Procedure,
+} from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { getAccountInstance, getIdentityInstance, MockMultiSig } from '~/testUtils/mocks/entities';
 import { Mocked } from '~/testUtils/types';
@@ -33,6 +40,30 @@ describe('modifyMultiSig procedure', () => {
   const oldSigner2 = getAccountInstance({ address: 'def' });
   const newSigner1 = getAccountInstance({ address: 'xyz' });
   const newSigner2 = getAccountInstance({ address: 'jki' });
+  // a current signer that equals the signing Account
+  const memberSigner = getAccountInstance({ address: 'member', isEqual: true });
+  // a current signer that is not the signing Account
+  const otherSigner = getAccountInstance({ address: 'other', isEqual: false });
+
+  /**
+   * An admin Identity the signing Account belongs to, by default as its primary Account
+   */
+  const getAdmin = (
+    primaryAddress = mockContext.getSigningAccount().address
+  ): ReturnType<typeof getIdentityInstance> =>
+    getIdentityInstance({
+      did: 'adminDid',
+      isEqual: true,
+      getPrimaryAccount: {
+        account: getAccountInstance({ address: primaryAddress }),
+        permissions: {
+          assets: null,
+          portfolios: null,
+          transactions: null,
+          transactionGroups: [],
+        },
+      },
+    });
 
   let rawOldSigner1: AccountId;
   let rawOldSigner2: AccountId;
@@ -119,7 +150,8 @@ describe('modifyMultiSig procedure', () => {
         signersToRemove: [],
         requiredSignatures: new BigNumber(2),
         currentSignerCount: 2,
-        admin: entityMockUtils.getIdentityInstance(),
+        currentSigners: [otherSigner],
+        admin: getAdmin(),
       }
     );
 
@@ -153,7 +185,8 @@ describe('modifyMultiSig procedure', () => {
         signersToRemove: [oldSigner1, oldSigner2],
         requiredSignatures: new BigNumber(2),
         currentSignerCount: 2,
-        admin: entityMockUtils.getIdentityInstance(),
+        currentSigners: [otherSigner],
+        admin: getAdmin(),
       }
     );
 
@@ -196,7 +229,8 @@ describe('modifyMultiSig procedure', () => {
         signersToRemove: [],
         requiredSignatures: new BigNumber(2),
         currentSignerCount: 2,
-        admin: entityMockUtils.getIdentityInstance(),
+        currentSigners: [otherSigner],
+        admin: getAdmin(),
       }
     );
 
@@ -220,6 +254,7 @@ describe('modifyMultiSig procedure', () => {
         signersToRemove: [],
         requiredSignatures: new BigNumber(2),
         currentSignerCount: 2,
+        currentSigners: [memberSigner],
         admin: entityMockUtils.getIdentityInstance({ isEqual: false }),
       }
     );
@@ -259,7 +294,8 @@ describe('modifyMultiSig procedure', () => {
         signersToRemove: [oldSigner2],
         requiredSignatures: new BigNumber(1),
         currentSignerCount: 2,
-        admin: entityMockUtils.getIdentityInstance(),
+        currentSigners: [otherSigner],
+        admin: getAdmin(),
       }
     );
 
@@ -281,6 +317,7 @@ describe('modifyMultiSig procedure', () => {
         signersToRemove: [oldSigner2],
         requiredSignatures: new BigNumber(1),
         currentSignerCount: 2,
+        currentSigners: [memberSigner],
         admin: entityMockUtils.getIdentityInstance({ isEqual: false }),
       }
     );
@@ -319,7 +356,8 @@ describe('modifyMultiSig procedure', () => {
         signersToRemove: [],
         requiredSignatures: new BigNumber(1),
         currentSignerCount: 3,
-        admin: entityMockUtils.getIdentityInstance(),
+        currentSigners: [otherSigner],
+        admin: getAdmin(),
       }
     );
 
@@ -345,6 +383,7 @@ describe('modifyMultiSig procedure', () => {
         signersToRemove: [],
         requiredSignatures: new BigNumber(1),
         currentSignerCount: 3,
+        currentSigners: [memberSigner],
         admin: null,
       }
     );
@@ -353,6 +392,94 @@ describe('modifyMultiSig procedure', () => {
 
     expect(result).toEqual({
       transactions: [{ transaction: changeSigsRequiredTx, args: [rawSigsRequired] }],
+    });
+  });
+
+  describe('who can modify the MultiSig', () => {
+    let multiSig: MultiSig;
+    const rawSigsRequired = dsMockUtils.createMockU64(new BigNumber(1));
+
+    const prepare = (
+      storage: Pick<ModifyMultiSigStorage, 'currentSigners' | 'admin'>
+    ): ReturnType<typeof prepareModifyMultiSig> => {
+      const proc = procedureMockUtils.getInstance<
+        ModifyMultiSigParams,
+        void,
+        ModifyMultiSigStorage
+      >(mockContext, {
+        signersToAdd: [],
+        signersToRemove: [],
+        requiredSignatures: new BigNumber(2),
+        currentSignerCount: 2,
+        ...storage,
+      });
+
+      return prepareModifyMultiSig.call(proc, { multiSig, requiredSignatures: new BigNumber(1) });
+    };
+
+    beforeEach(() => {
+      multiSig = entityMockUtils.getMultiSigInstance({ address: DUMMY_ACCOUNT_ID });
+      jest.spyOn(utilsConversionModule, 'bigNumberToU64').mockReturnValue(rawSigsRequired);
+    });
+
+    it.each([
+      ['there is no admin', (): null => null, null],
+      [
+        'the admin is another Identity',
+        (): Identity => getIdentityInstance({ did: 'adminDid', isEqual: false }),
+        'adminDid',
+      ],
+      [
+        'it is a secondary Account of the admin',
+        (): Identity => getAdmin('primaryAddress'),
+        'adminDid',
+      ],
+    ])('should refuse an Account that is not a signer if %s', async (_, admin, adminDid) => {
+      await expect(
+        prepare({ currentSigners: [otherSigner], admin: admin() })
+      ).rejects.toMatchObject({
+        code: ErrorCode.ValidationError,
+        message:
+          "The signing Account is neither the primary Account of the MultiSig's admin nor one of its signers. Only the admin's primary Account, or a signer as a proposal, can modify a MultiSig",
+        data: {
+          signingAccount: mockContext.getSigningAccount().address,
+          multiSig: DUMMY_ACCOUNT_ID,
+          admin: adminDid,
+        },
+      });
+    });
+
+    it('should let the primary Account of the admin modify it without being a signer', async () => {
+      const transaction = dsMockUtils.createTxMock('multiSig', 'changeSigsRequiredViaAdmin');
+
+      const result = await prepare({ currentSigners: [otherSigner], admin: getAdmin() });
+
+      expect(result.transactions).toEqual([{ transaction, args: [rawAccountId, rawSigsRequired] }]);
+    });
+
+    it('should let a signer of the MultiSig that is the primary Account of the admin modify it', async () => {
+      const transaction = dsMockUtils.createTxMock('multiSig', 'changeSigsRequiredViaAdmin');
+      mockContext.getActingAccount.mockResolvedValue(
+        getAccountInstance({ address: 'adminMultiSig' })
+      );
+
+      const result = await prepare({
+        currentSigners: [otherSigner],
+        admin: getAdmin('adminMultiSig'),
+      });
+
+      expect(result.transactions).toEqual([{ transaction, args: [rawAccountId, rawSigsRequired] }]);
+    });
+
+    it("should send a signer's change as the MultiSig when its own Identity is the admin", async () => {
+      const transaction = dsMockUtils.createTxMock('multiSig', 'changeSigsRequired');
+
+      const result = await prepare({
+        currentSigners: [memberSigner],
+        admin: getAdmin('primaryAddress'),
+      });
+
+      expect(result.transactions).toEqual([{ transaction, args: [rawSigsRequired] }]);
     });
   });
 
@@ -375,6 +502,7 @@ describe('modifyMultiSig procedure', () => {
         signersToRemove: [],
         requiredSignatures: new BigNumber(3),
         currentSignerCount: 2,
+        currentSigners: [memberSigner],
         admin,
       });
 
@@ -386,6 +514,7 @@ describe('modifyMultiSig procedure', () => {
         signersToAdd: [newSigner1, newSigner2],
         requiredSignatures: new BigNumber(3),
         currentSignerCount: 2,
+        currentSigners: [oldSigner1, oldSigner2],
         admin: expect.objectContaining({ did: admin.did }),
       });
     });
@@ -407,6 +536,7 @@ describe('modifyMultiSig procedure', () => {
         signersToRemove: [],
         requiredSignatures: new BigNumber(3),
         currentSignerCount: 2,
+        currentSigners: [memberSigner],
         admin,
       });
 
@@ -418,6 +548,7 @@ describe('modifyMultiSig procedure', () => {
         signersToAdd: [],
         requiredSignatures: new BigNumber(3),
         currentSignerCount: 2,
+        currentSigners: [oldSigner1, oldSigner2],
         admin: expect.objectContaining({ did: admin.did }),
       });
     });
