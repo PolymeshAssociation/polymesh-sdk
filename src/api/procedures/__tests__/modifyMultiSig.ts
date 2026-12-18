@@ -4,6 +4,7 @@ import { when } from 'jest-when';
 
 import {
   assertNoDataChange,
+  assertRemovalsLeaveEnoughSigners,
   assertRequiredSignersExceedsSigners,
   assertValidRequiredSignatures,
   modifyMultiSig,
@@ -184,7 +185,7 @@ describe('modifyMultiSig procedure', () => {
         signersToAdd: [newSigner1, newSigner2],
         signersToRemove: [oldSigner1, oldSigner2],
         requiredSignatures: new BigNumber(2),
-        currentSignerCount: 2,
+        currentSignerCount: 4,
         currentSigners: [otherSigner],
         admin: getAdmin(),
       }
@@ -483,6 +484,78 @@ describe('modifyMultiSig procedure', () => {
     });
   });
 
+  it('should throw an error if swapping a signer of a 2 of 2 MultiSig would leave one signer', () => {
+    const args = {
+      multiSig: entityMockUtils.getMultiSigInstance({ address: DUMMY_ACCOUNT_ID }),
+      signers: [oldSigner1, newSigner1],
+    };
+
+    const proc = procedureMockUtils.getInstance<ModifyMultiSigParams, void, ModifyMultiSigStorage>(
+      mockContext,
+      {
+        signersToAdd: [newSigner1],
+        signersToRemove: [oldSigner2],
+        requiredSignatures: new BigNumber(2),
+        currentSignerCount: 2,
+        currentSigners: [otherSigner],
+        admin: getAdmin(),
+      }
+    );
+
+    return expect(prepareModifyMultiSig.call(proc, args)).rejects.toThrow(
+      expect.objectContaining({
+        code: ErrorCode.ValidationError,
+        data: {
+          currentSignerCount: 2,
+          signersToRemoveCount: 1,
+          remainingSignerCount: 1,
+          requiredSignatures: new BigNumber(2),
+        },
+      })
+    );
+  });
+
+  it('should swap a signer of a 2 of 2 MultiSig if the required signatures are lowered first', async () => {
+    const bigNumberToU64Spy = jest.spyOn(utilsConversionModule, 'bigNumberToU64');
+    const newRequiredSignatures = new BigNumber(1);
+    const rawSigsRequired = dsMockUtils.createMockU64(newRequiredSignatures);
+    when(bigNumberToU64Spy)
+      .calledWith(newRequiredSignatures, mockContext)
+      .mockReturnValue(rawSigsRequired);
+
+    const args = {
+      multiSig: entityMockUtils.getMultiSigInstance({ address: DUMMY_ACCOUNT_ID }),
+      signers: [oldSigner1, newSigner1],
+      requiredSignatures: newRequiredSignatures,
+    };
+
+    const changeSigsRequiredTx = dsMockUtils.createTxMock('multiSig', 'changeSigsRequiredViaAdmin');
+    const addTransaction = dsMockUtils.createTxMock('multiSig', 'addMultisigSignersViaAdmin');
+    const removeTransaction = dsMockUtils.createTxMock('multiSig', 'removeMultisigSignersViaAdmin');
+
+    const proc = procedureMockUtils.getInstance<ModifyMultiSigParams, void, ModifyMultiSigStorage>(
+      mockContext,
+      {
+        signersToAdd: [newSigner1],
+        signersToRemove: [oldSigner2],
+        requiredSignatures: new BigNumber(2),
+        currentSignerCount: 2,
+        currentSigners: [otherSigner],
+        admin: getAdmin(),
+      }
+    );
+
+    const result = await prepareModifyMultiSig.call(proc, args);
+
+    expect(result).toEqual({
+      transactions: [
+        { transaction: changeSigsRequiredTx, args: [rawAccountId, rawSigsRequired] },
+        { transaction: addTransaction, args: [rawAccountId, [rawNewSigner1]] },
+        { transaction: removeTransaction, args: [rawAccountId, [rawOldSigner2]] },
+      ],
+    });
+  });
+
   describe('prepareStorage', () => {
     it('should return the relevant data', async () => {
       const multiSig = new MultiSig({ address: 'abc' }, mockContext) as MockMultiSig;
@@ -591,6 +664,66 @@ describe('modifyMultiSig procedure', () => {
           new BigNumber(3)
         )
       ).toThrow(expectedError);
+    });
+  });
+
+  describe('assertRemovalsLeaveEnoughSigners', () => {
+    it('should throw an error if swapping a signer of a 2 of 2 MultiSig would leave one signer', () => {
+      const expectedError = new PolymeshError({
+        code: ErrorCode.ValidationError,
+        message:
+          'Removing these signers would leave fewer signers than the required signatures. Signers being added only count once they accept their Authorization Request',
+      });
+
+      let error;
+      try {
+        assertRemovalsLeaveEnoughSigners(2, [oldSigner1], new BigNumber(2));
+      } catch (err) {
+        error = err;
+      }
+
+      expect(error).toEqual(expectedError);
+      expect(error.data).toEqual({
+        currentSignerCount: 2,
+        signersToRemoveCount: 1,
+        remainingSignerCount: 1,
+        requiredSignatures: new BigNumber(2),
+      });
+    });
+
+    it('should throw an error if the removals would leave fewer signers than the new required signatures', () => {
+      expect(() =>
+        assertRemovalsLeaveEnoughSigners(
+          3,
+          [oldSigner1, oldSigner2],
+          new BigNumber(1),
+          new BigNumber(2)
+        )
+      ).toThrow(
+        expect.objectContaining({
+          code: ErrorCode.ValidationError,
+          data: expect.objectContaining({
+            remainingSignerCount: 1,
+            requiredSignatures: new BigNumber(2),
+          }),
+        })
+      );
+    });
+
+    it('should not throw if a spare signer remains after the removals', () => {
+      expect(() =>
+        assertRemovalsLeaveEnoughSigners(3, [oldSigner1], new BigNumber(2))
+      ).not.toThrow();
+    });
+
+    it('should not throw if the required signatures are lowered in the same call', () => {
+      expect(() =>
+        assertRemovalsLeaveEnoughSigners(2, [oldSigner1], new BigNumber(2), new BigNumber(1))
+      ).not.toThrow();
+    });
+
+    it('should not throw if no signers are removed', () => {
+      expect(() => assertRemovalsLeaveEnoughSigners(2, [], new BigNumber(3))).not.toThrow();
     });
   });
 

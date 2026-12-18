@@ -63,6 +63,38 @@ export function assertRequiredSignersExceedsSigners(
 
 /**
  * @hidden
+ *
+ * The chain removes signers in a step of its own, after any change to the required signatures and
+ * after new signers are invited. Invited signers only count once they accept their Authorization
+ * Request, so the removals must leave at least as many of the current signers as the required
+ * signatures in force at that point: the new value if one is given, else the current one
+ */
+export function assertRemovalsLeaveEnoughSigners(
+  currentSignerCount: number,
+  signersToRemove: Signer[],
+  requiredSignatures: BigNumber,
+  newRequiredSignatures?: BigNumber
+): void {
+  const remainingSignerCount = currentSignerCount - signersToRemove.length;
+  const requiredAfterChange = newRequiredSignatures ?? requiredSignatures;
+
+  if (signersToRemove.length && requiredAfterChange.gt(remainingSignerCount)) {
+    throw new PolymeshError({
+      code: ErrorCode.ValidationError,
+      message:
+        'Removing these signers would leave fewer signers than the required signatures. Signers being added only count once they accept their Authorization Request',
+      data: {
+        currentSignerCount,
+        signersToRemoveCount: signersToRemove.length,
+        remainingSignerCount,
+        requiredSignatures: requiredAfterChange,
+      },
+    });
+  }
+}
+
+/**
+ * @hidden
  */
 export function assertNoDataChange(
   requiredSignatures: BigNumber,
@@ -194,6 +226,12 @@ export async function prepareModifyMultiSig(
     currentSignerCount,
     requiredSignatures,
     signers,
+    newRequiredSignatures
+  );
+  assertRemovalsLeaveEnoughSigners(
+    currentSignerCount,
+    signersToRemove,
+    requiredSignatures,
     newRequiredSignatures
   );
 
