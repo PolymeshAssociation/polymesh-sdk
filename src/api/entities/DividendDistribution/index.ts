@@ -16,6 +16,7 @@ import {
   Context,
   CorporateActionBase,
   DefaultPortfolio,
+  FungibleAsset,
   Identity,
   modifyCaCheckpoint,
   NumberedPortfolio,
@@ -314,18 +315,20 @@ export class DividendDistribution extends CorporateActionBase {
 
     const isExclusion = treatment === TargetTreatment.Exclude;
 
+    const isCurrencyDivisible = await this.isCurrencyDivisible();
+
     const participants: DistributionParticipant[] = [];
     const clonedTargets = [...targetIdentities];
 
     balances.forEach(({ identity, balance }) => {
       const isTarget = !!remove(clonedTargets, target => identity.isEqual(target)).length;
       if (balance.gt(0) && xor(isTarget, isExclusion)) {
-        participants.push(this.assembleParticipant(identity, balance));
+        participants.push(this.assembleParticipant(identity, balance, isCurrencyDivisible));
       }
     });
 
     // participants can't be paid before the payment date
-    if (paymentDate < new Date()) {
+    if (paymentDate > new Date()) {
       return participants;
     }
 
@@ -384,13 +387,13 @@ export class DividendDistribution extends CorporateActionBase {
     const isExclusion = treatment === TargetTreatment.Exclude;
 
     if (balance.gt(0) && xor(isTarget, isExclusion)) {
-      participant = this.assembleParticipant(identity, balance);
+      participant = this.assembleParticipant(identity, balance, await this.isCurrencyDivisible());
     } else {
       return null;
     }
 
     // participant can't be paid before the payment date
-    if (paymentDate < new Date()) {
+    if (paymentDate > new Date()) {
       return participant;
     }
 
@@ -405,7 +408,25 @@ export class DividendDistribution extends CorporateActionBase {
   /**
    * @hidden
    */
-  private assembleParticipant(identity: Identity, balance: BigNumber): DistributionParticipant {
+  private async isCurrencyDivisible(): Promise<boolean> {
+    const { currency, context } = this;
+
+    const { isDivisible } = await new FungibleAsset({ assetId: currency }, context).details();
+
+    return isDivisible;
+  }
+
+  /**
+   * @hidden
+   *
+   * Calculates the amounts as the chain does when it pays the participant, so that they match what
+   *   is received
+   */
+  private assembleParticipant(
+    identity: Identity,
+    balance: BigNumber,
+    isCurrencyDivisible: boolean
+  ): DistributionParticipant {
     const { defaultTaxWithholding, taxWithholdings, perShare } = this;
 
     let taxWithholdingPercentage = defaultTaxWithholding;
@@ -417,13 +438,17 @@ export class DividendDistribution extends CorporateActionBase {
       taxWithholdingPercentage = taxWithholding.percentage;
     }
 
-    const amount = balance.multipliedBy(perShare);
+    const amount = balance.multipliedBy(perShare).decimalPlaces(MAX_DECIMALS, BigNumber.ROUND_DOWN);
 
+    const withheldTax = amount
+      .multipliedBy(taxWithholdingPercentage)
+      .dividedBy(100)
+      .decimalPlaces(MAX_DECIMALS, BigNumber.ROUND_HALF_DOWN);
+
+    // an indivisible currency is paid in whole units
     const amountAfterTax = amount
-      .minus(
-        amount.multipliedBy(taxWithholdingPercentage).dividedBy(100).decimalPlaces(MAX_DECIMALS)
-      )
-      .decimalPlaces(MAX_DECIMALS);
+      .minus(withheldTax)
+      .decimalPlaces(isCurrencyDivisible ? MAX_DECIMALS : 0, BigNumber.ROUND_DOWN);
 
     return {
       identity,
@@ -540,7 +565,9 @@ export class DividendDistribution extends CorporateActionBase {
     } = result;
 
     const count = new BigNumber(totalCount);
-    const data = nodes.map(node => middlewareDistributionPaymentToDistributionPayment(node, context));
+    const data = nodes.map(node =>
+      middlewareDistributionPaymentToDistributionPayment(node, context)
+    );
 
     const next = calculateNextKey(count, data.length, start);
 

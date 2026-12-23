@@ -361,12 +361,14 @@ describe('DividendDistribution class', () => {
         checkpointOptions: {
           allBalances: allBalancesMock,
         },
+        fungibleAssetOptions: { details: { isDivisible: true } },
       });
 
       dividendDistribution.targets = {
         identities: [excluded],
         treatment: TargetTreatment.Exclude,
       };
+      dividendDistribution.paymentDate = new Date('10/14/1987');
       jest
         .spyOn(dividendDistribution, 'checkpoint')
         .mockResolvedValue(entityMockUtils.getCheckpointInstance());
@@ -396,7 +398,8 @@ describe('DividendDistribution class', () => {
 
       expect(result[0]!.amountAfterTax.decimalPlaces()).toBeLessThanOrEqual(MAX_DECIMALS);
 
-      dividendDistribution.paymentDate = new Date('10/14/1987');
+      // nobody can be paid before the payment date, so the chain isn't asked
+      dividendDistribution.paymentDate = new Date(Date.now() + 60 * 60 * 1000);
 
       balances[0]!.identity = entityMockUtils.getIdentityInstance({
         did: 'targetDid',
@@ -428,6 +431,37 @@ describe('DividendDistribution class', () => {
 
       expect(result).toEqual([]);
     });
+
+    it('should read the currency once and pay whole units of an indivisible one', async () => {
+      const allBalances = jest.fn().mockResolvedValue({
+        data: ['someDid', 'otherDid'].map(did => ({
+          identity: entityMockUtils.getIdentityInstance({ did, isEqual: false }),
+          balance: new BigNumber(2.85),
+        })),
+        next: null,
+      });
+      const details = jest.fn().mockResolvedValue({ isDivisible: false });
+
+      entityMockUtils.configureMocks({
+        checkpointOptions: { allBalances },
+        fungibleAssetOptions: { details },
+      });
+
+      dividendDistribution.targets = { identities: [], treatment: TargetTreatment.Exclude };
+      dividendDistribution.perShare = new BigNumber(1);
+      dividendDistribution.defaultTaxWithholding = new BigNumber(10);
+      jest
+        .spyOn(dividendDistribution, 'checkpoint')
+        .mockResolvedValue(entityMockUtils.getCheckpointInstance());
+
+      const result = await dividendDistribution.getParticipants();
+
+      expect(result.map(({ amountAfterTax }) => amountAfterTax)).toEqual([
+        new BigNumber(2),
+        new BigNumber(2),
+      ]);
+      expect(details).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('method: getParticipant', () => {
@@ -440,6 +474,10 @@ describe('DividendDistribution class', () => {
         identities: [excluded],
         treatment: TargetTreatment.Exclude,
       };
+      dividendDistribution.paymentDate = new Date('10/14/1987');
+      entityMockUtils.configureMocks({
+        fungibleAssetOptions: { details: { isDivisible: true } },
+      });
       jest.spyOn(dividendDistribution, 'checkpoint').mockResolvedValue(
         entityMockUtils.getCheckpointInstance({
           balance,
@@ -453,10 +491,10 @@ describe('DividendDistribution class', () => {
       jest
         .spyOn(utilsConversionModule, 'corporateActionIdentifierToCaId')
         .mockReturnValue(dsMockUtils.createMockCaId({ assetId, localId: id }));
-      jest.spyOn(utilsConversionModule, 'boolToBoolean').mockReturnValue(false);
+      jest.spyOn(utilsConversionModule, 'boolToBoolean').mockReturnValue(true);
 
       dsMockUtils.createQueryMock('capitalDistribution', 'holderPaid', {
-        returnValue: false,
+        returnValue: dsMockUtils.createMockBool(true),
       });
 
       let result = await dividendDistribution.getParticipant({
@@ -465,11 +503,12 @@ describe('DividendDistribution class', () => {
 
       expect(result?.identity.did).toBe(did);
       expect(result?.amount).toEqual(balance.multipliedBy(dividendDistribution.perShare));
-      expect(result?.paid).toBe(false);
+      expect(result?.paid).toBe(true);
       expect(result?.taxWithholdingPercentage).toEqual(defaultTaxWithholding);
       expect(result?.amountAfterTax.decimalPlaces()).toBeLessThanOrEqual(MAX_DECIMALS);
 
-      dividendDistribution.paymentDate = new Date('10/14/1987');
+      // nobody can be paid before the payment date, so the chain isn't asked
+      dividendDistribution.paymentDate = new Date(Date.now() + 60 * 60 * 1000);
 
       const targetIdentity = entityMockUtils.getIdentityInstance({
         isEqual: false,
@@ -499,6 +538,53 @@ describe('DividendDistribution class', () => {
       expect(result?.taxWithholdingPercentage).toEqual(defaultTaxWithholding);
       expect(result?.amountAfterTax.decimalPlaces()).toBeLessThanOrEqual(MAX_DECIMALS);
     });
+
+    it.each([
+      // gain of 2.565, paid in whole units
+      { balance: 2.85, share: 1, tax: 10, isDivisible: false, amount: 2.85, afterTax: 2 },
+      { balance: 2.85, share: 1, tax: 10, isDivisible: true, amount: 2.85, afterTax: 2.565 },
+      // tax of half the smallest unit, rounded down
+      {
+        balance: 0.000005,
+        share: 1,
+        tax: 10,
+        isDivisible: true,
+        amount: 0.000005,
+        afterTax: 0.000005,
+      },
+      // tax of more than half the smallest unit, rounded up
+      { balance: 0.000003, share: 1, tax: 90, isDivisible: true, amount: 0.000003, afterTax: 0 },
+      // benefit of 1.5 times the smallest unit, rounded down
+      {
+        balance: 0.000003,
+        share: 0.5,
+        tax: 0,
+        isDivisible: true,
+        amount: 0.000001,
+        afterTax: 0.000001,
+      },
+    ])(
+      'should calculate what the chain pays for $balance at $share per share and $tax% tax, divisible: $isDivisible',
+      async ({ balance, share, tax, isDivisible, amount, afterTax }) => {
+        entityMockUtils.configureMocks({ fungibleAssetOptions: { details: { isDivisible } } });
+
+        dividendDistribution.targets = { identities: [], treatment: TargetTreatment.Exclude };
+        dividendDistribution.perShare = new BigNumber(share);
+        dividendDistribution.defaultTaxWithholding = new BigNumber(tax);
+        jest
+          .spyOn(dividendDistribution, 'checkpoint')
+          .mockResolvedValue(
+            entityMockUtils.getCheckpointInstance({ balance: new BigNumber(balance) })
+          );
+
+        const result = await dividendDistribution.getParticipant({
+          identity: entityMockUtils.getIdentityInstance({ isEqual: false, did: 'someDid' }),
+        });
+
+        expect(result?.amount).toEqual(new BigNumber(amount));
+        expect(result?.amountAfterTax).toEqual(new BigNumber(afterTax));
+      }
+    );
 
     it("should return null if the distribution checkpoint hasn't been created yet", async () => {
       jest
