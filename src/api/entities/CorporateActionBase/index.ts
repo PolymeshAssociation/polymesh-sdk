@@ -265,7 +265,17 @@ export abstract class CorporateActionBase extends Entity<UniqueIdentifiers, unkn
       query.checkpoint.schedulePoints(rawAssetId, scheduleId),
     ]);
 
+    /*
+     * the record date stores the index its checkpoint has, or will have, among the schedule's own.
+     *   A schedule outlives that checkpoint when it has later dates, so the index is read first
+     */
     const createdCheckpointIndex = u64ToBigNumber(amount).toNumber();
+    const rawCheckpointId = rawCheckpointIds[createdCheckpointIndex];
+
+    if (rawCheckpointId) {
+      return new Checkpoint({ assetId, id: u64ToBigNumber(rawCheckpointId) }, context);
+    }
+
     if (schedule.isSome) {
       const id = u64ToBigNumber(scheduleId);
       const points = [...schedule.unwrap().pending].map(rawPoint => momentToDate(rawPoint));
@@ -279,16 +289,10 @@ export abstract class CorporateActionBase extends Entity<UniqueIdentifiers, unkn
       );
     }
 
-    const rawCheckpointId = rawCheckpointIds[createdCheckpointIndex];
-
-    if (!rawCheckpointId) {
-      throw new PolymeshError({
-        code: ErrorCode.DataUnavailable,
-        message: 'No checkpoint found',
-      });
-    }
-
-    return new Checkpoint({ assetId, id: u64ToBigNumber(rawCheckpointId) }, context);
+    throw new PolymeshError({
+      code: ErrorCode.DataUnavailable,
+      message: 'No checkpoint found',
+    });
   }
 
   /**
