@@ -430,6 +430,47 @@ describe('consumeJoinOrRotateAuthorization procedure', () => {
     });
   });
 
+  it('should have the target pay to remove an expired Authorization Request', async () => {
+    // the chain refuses a removal the issuer would pay for once the request has expired
+    const proc = procedureMockUtils.getInstance<
+      ConsumeJoinOrRotateAuthorizationParams,
+      void,
+      Storage
+    >(mockContext, {
+      actingAccount: targetAccount,
+      calledByTarget: true,
+    });
+
+    const transaction = dsMockUtils.createTxMock('identity', 'removeAuthorization');
+
+    const rawSignatory = dsMockUtils.createMockSignatory({
+      Account: dsMockUtils.createMockAccountId(targetAccount.address),
+    });
+
+    jest.spyOn(utilsConversionModule, 'signerValueToSignatory').mockReturnValue(rawSignatory);
+
+    const result = await prepareConsumeJoinOrRotateAuthorization.call(proc, {
+      authRequest: new AuthorizationRequest(
+        {
+          target: targetAccount,
+          issuer: entityMockUtils.getIdentityInstance(),
+          authId,
+          expiry: new Date('10/14/1987'),
+          data: { type: AuthorizationType.RotatePrimaryKey },
+        },
+        mockContext
+      ),
+      accept: false,
+    });
+
+    expect(result).toEqual({
+      transaction,
+      args: [rawSignatory, rawAuthId, rawFalse],
+      resolver: undefined,
+    });
+    expect(result).not.toHaveProperty('paidForBy');
+  });
+
   describe('prepareStorage', () => {
     it("should return the signing Account, whether the target is the caller and the target's Identity (if any)", async () => {
       const proc = procedureMockUtils.getInstance<

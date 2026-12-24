@@ -72,7 +72,13 @@ export async function prepareConsumeJoinOrRotateAuthorization(
   if (!accept) {
     const baseArgs: { paidForBy?: Identity } = {};
 
-    if (calledByTarget) {
+    /*
+     * the issuer pays for a rejection by the target, but only while the request is valid: the chain
+     *   finds no payer for an expired one and refuses the transaction, so the target pays for it
+     */
+    const issuerPays = calledByTarget && !authRequest.isExpired();
+
+    if (issuerPays) {
       baseArgs.paidForBy = issuer;
     }
 
@@ -82,7 +88,7 @@ export async function prepareConsumeJoinOrRotateAuthorization(
       args: [
         signerValueToSignatory(signerToSignerValue(target), context),
         rawAuthId,
-        booleanToBool(calledByTarget, context),
+        booleanToBool(issuerPays, context),
       ],
       resolver: undefined,
     };
