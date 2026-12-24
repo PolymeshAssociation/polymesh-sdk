@@ -5,6 +5,7 @@ import { Context, CorporateBallot, FungibleAsset, Namespace } from '~/internal';
 import { CorporateBallotWithDetails, CreateBallotParams, ProcedureMethod } from '~/types';
 import {
   assetToMeshAssetId,
+  corporateActionIdentifierToCaId,
   meshCorporateActionToCorporateActionParams,
   u32ToBigNumber,
 } from '~/utils/conversion';
@@ -83,14 +84,18 @@ export class Ballots extends Namespace<FungibleAsset> {
     );
 
     const corporateActions = rawEntries
-      .map(([rawCaId, rawCorporateAction]) => ({
-        rawCaId,
-        id: u32ToBigNumber(rawCaId.args[1]),
+      .map(([storageKey, rawCorporateAction]) => ({
+        id: u32ToBigNumber(storageKey.args[1]),
         corporateAction: rawCorporateAction.unwrap(),
       }))
       .filter(({ corporateAction }) => corporateAction.kind.isIssuerNotice);
 
-    const caDetailsPromises = corporateActions.map(ca => query.corporateAction.details(ca.rawCaId));
+    // `details` is keyed by the Corporate Action's id, and answers '' for the entry's storage key
+    const caDetailsPromises = corporateActions.map(ca =>
+      query.corporateAction.details(
+        corporateActionIdentifierToCaId({ asset: parent, localId: ca.id }, context)
+      )
+    );
     const ballotDetailsPromises = corporateActions.map(ca =>
       getCorporateBallotDetailsOrNull(parent, ca.id, context)
     );
