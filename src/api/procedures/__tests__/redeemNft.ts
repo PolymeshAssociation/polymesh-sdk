@@ -327,6 +327,32 @@ describe('redeemNft procedure', () => {
       });
     });
 
+    it('should throw if fromAccount is not the Account that sends the transaction', async () => {
+      mockContext.getActingAccount.mockResolvedValue(
+        entityMockUtils.getAccountInstance({ address: 'actingAddress', isEqual: false })
+      );
+      const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext);
+      const boundFunc = prepareStorage.bind(proc);
+
+      const expectedError = new PolymeshError({
+        code: ErrorCode.UnmetPrerequisite,
+        message: 'Assets can only be redeemed from the Account that sends the transaction',
+      });
+
+      let error;
+      try {
+        await boundFunc({ fromAccount: '0xdummy' } as Params);
+      } catch (err) {
+        error = err;
+      }
+
+      expect(error).toEqual(expectedError);
+      expect((error as PolymeshError).data).toEqual({
+        fromAccount: '0xdummy',
+        actingAccount: 'actingAddress',
+      });
+    });
+
     it('should throw if both from and fromAccount are provided', () => {
       const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext);
       const boundFunc = prepareStorage.bind(proc);

@@ -12,10 +12,10 @@ import {
   Storage,
 } from '~/api/procedures/redeemTokens';
 import * as procedureUtilsModule from '~/api/procedures/utils';
-import { Context, NumberedPortfolio, Procedure } from '~/internal';
+import { Context, NumberedPortfolio, PolymeshError, Procedure } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
-import { FungibleAsset, PortfolioBalance, TxTags } from '~/types';
+import { ErrorCode, FungibleAsset, PortfolioBalance, TxTags } from '~/types';
 import * as utilsConversionModule from '~/utils/conversion';
 
 jest.mock(
@@ -317,6 +317,32 @@ describe('redeemTokens procedure', () => {
 
       expect(result).toEqual({
         fromAssetHolder: from,
+      });
+    });
+
+    it('should throw if fromAccount is not the Account that sends the transaction', async () => {
+      mockContext.getActingAccount.mockResolvedValue(
+        entityMockUtils.getAccountInstance({ address: 'actingAddress', isEqual: false })
+      );
+      const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext);
+      const boundFunc = prepareStorage.bind(proc);
+
+      const expectedError = new PolymeshError({
+        code: ErrorCode.UnmetPrerequisite,
+        message: 'Assets can only be redeemed from the Account that sends the transaction',
+      });
+
+      let error;
+      try {
+        await boundFunc({ fromAccount: '0xdummy' } as Params);
+      } catch (err) {
+        error = err;
+      }
+
+      expect(error).toEqual(expectedError);
+      expect((error as PolymeshError).data).toEqual({
+        fromAccount: '0xdummy',
+        actingAccount: 'actingAddress',
       });
     });
 

@@ -1413,14 +1413,15 @@ export interface RedeemTokensParams {
   /**
    * portfolio (or portfolio ID) from which Assets will be redeemed (optional, defaults to the default Portfolio)
    *
-   * @note either `from` or `fromAccount` must be provided
+   * @note only one of `from` or `fromAccount` can be provided
    */
   from?: BigNumber | DefaultPortfolio | NumberedPortfolio;
 
   /**
-   * (optional) Account from which Assets will be redeemed
+   * (optional) Account from which Assets will be redeemed. It must be the Account that sends the
+   *   transaction: the signing Account, or the MultiSig when the signing Account is one of its signers
    *
-   * @note either `from` or `fromAccount` must be provided. `fromAccount` takes precedence over `from`
+   * @note only one of `from` or `fromAccount` can be provided. If none are provided, defaults to the default Portfolio
    */
   fromAccount?: string | Account;
 }
@@ -1429,12 +1430,13 @@ export interface RedeemNftParams {
   /**
    * portfolio (or portfolio ID) from which Assets will be redeemed (optional, defaults to the default Portfolio)
    *
-   * @note either `from` or `fromAccount` must be provided
+   * @note only one of `from` or `fromAccount` can be provided
    */
   from?: BigNumber | DefaultPortfolio | NumberedPortfolio;
 
   /**
-   * (optional) Account from which Assets will be redeemed
+   * (optional) Account from which Assets will be redeemed. It must be the Account that sends the
+   *   transaction: the signing Account, or the MultiSig when the signing Account is one of its signers
    *
    * @note only one of `from` or `fromAccount` can be provided. If none are provided, defaults to the default Portfolio
    */
