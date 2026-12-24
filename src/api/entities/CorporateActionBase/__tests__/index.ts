@@ -320,6 +320,44 @@ describe('CorporateAction class', () => {
     });
   });
 
+  describe('method: recordDate', () => {
+    it('should return the record date of the Corporate Action', async () => {
+      const result = await corporateAction.recordDate();
+
+      expect(result).toEqual(new Date('10/14/2019'));
+    });
+
+    it('should return null if the Corporate Action has no record date', async () => {
+      corporateActionsQueryMock.mockResolvedValue(
+        dsMockUtils.createMockOption(
+          dsMockUtils.createMockCorporateAction({
+            kind,
+            declDate: new BigNumber(declarationDate.getTime()),
+            recordDate: dsMockUtils.createMockOption(),
+            targets: {
+              identities: [],
+              treatment: TargetTreatment.Exclude,
+            },
+            defaultWithholdingTax: new BigNumber(100000),
+            withholdingTax: [],
+          })
+        )
+      );
+
+      const result = await corporateAction.recordDate();
+
+      expect(result).toBeNull();
+    });
+
+    it('should throw an error if the Corporate Action does not exist', () => {
+      corporateActionsQueryMock.mockResolvedValue(dsMockUtils.createMockOption());
+
+      return expect(corporateAction.recordDate()).rejects.toThrow(
+        'The Corporate Action no longer exists'
+      );
+    });
+  });
+
   describe('method: getDocuments', () => {
     afterAll(() => {
       jest.restoreAllMocks();
