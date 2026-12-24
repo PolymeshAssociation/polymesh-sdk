@@ -296,6 +296,35 @@ export abstract class CorporateActionBase extends Entity<UniqueIdentifiers, unkn
   }
 
   /**
+   * Retrieve the record date of this Corporate Action: the moment as of which its holders are
+   *   determined. A null value means the Corporate Action was created without one
+   *
+   * @note once the record date has passed, holders are those of the Checkpoint returned by
+   *   `checkpoint`. That Checkpoint is only created when the Asset next moves, so until then the
+   *   chain goes by current balances
+   *
+   * @throws if the Corporate Action no longer exists
+   */
+  public async recordDate(): Promise<Date | null> {
+    const corporateAction = await this.fetchCorporateAction();
+
+    if (corporateAction.isNone) {
+      throw new PolymeshError({
+        code: ErrorCode.DataUnavailable,
+        message: 'The Corporate Action no longer exists',
+      });
+    }
+
+    const { recordDate } = corporateAction.unwrap();
+
+    if (recordDate.isNone) {
+      return null;
+    }
+
+    return momentToDate(recordDate.unwrap().date);
+  }
+
+  /**
    * @hidden
    */
   private fetchCorporateAction(): Promise<Option<PalletCorporateActionsCorporateAction>> {
