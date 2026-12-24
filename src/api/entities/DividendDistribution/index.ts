@@ -284,33 +284,40 @@ export class DividendDistribution extends CorporateActionBase {
    *   the amount they are entitled to and whether they have been paid or not
    *
    * @note this request can take a lot of time with large amounts of Asset Holders
-   * @note if the Distribution Checkpoint hasn't been created yet, the result will be an empty array.
-   *   This is because the Distribution participants cannot be determined without a Checkpoint
+   * @note until the record date has passed, the result will be an empty array, as the participants
+   *   are the Asset's holders at that moment. Once it has passed they are read from its Checkpoint,
+   *   or from current balances while that Checkpoint has not been created (it is created when the
+   *   Asset next moves)
    */
   public async getParticipants(): Promise<DistributionParticipant[]> {
     const {
+      asset,
       targets: { identities: targetIdentities, treatment },
       paymentDate,
     } = this;
 
-    let balances: IdentityBalance[] = [];
+    const balances = await this.readAsOfRecordDate(async source => {
+      const read: IdentityBalance[] = [];
+      let allFetched = false;
+      let start: string | undefined;
 
-    const checkpoint = await this.checkpoint();
+      while (!allFetched) {
+        // each page starts where the previous one ended, so the pages are read one after another
+        const page =
+          source === 'current'
+            ? asset.assetHolders.get({ size: MAX_PAGE_SIZE, start })
+            : source.allBalances({ size: MAX_PAGE_SIZE, start });
+        const { data, next } = await page; // NOSONAR
+        start = (next as string) || undefined;
+        allFetched = !next;
+        read.push(...data);
+      }
 
-    if (checkpoint instanceof CheckpointSchedule) {
+      return read;
+    });
+
+    if (!balances) {
       return [];
-    }
-
-    let allFetched = false;
-    let start: string | undefined;
-
-    while (!allFetched) {
-      // each page starts where the previous one ended, so the pages are read one after another
-      const page = checkpoint.allBalances({ size: MAX_PAGE_SIZE, start });
-      const { data, next } = await page; // NOSONAR
-      start = (next as string) || undefined;
-      allFetched = !next;
-      balances = [...balances, ...data];
     }
 
     const isExclusion = treatment === TargetTreatment.Exclude;
@@ -352,8 +359,10 @@ export class DividendDistribution extends CorporateActionBase {
    *
    * @param args.identity - defaults to the signing Identity
    *
-   * @note if the Distribution Checkpoint hasn't been created yet, the result will be null.
-   *   This is because the Distribution participant's corresponding payment cannot be determined without a Checkpoint
+   * @note until the record date has passed, the result will be null, as the payment depends on the
+   *   balance held at that moment. Once it has passed the balance is read from its Checkpoint, or is
+   *   the current balance while that Checkpoint has not been created (it is created when the Asset
+   *   next moves)
    */
   public async getParticipant(args?: {
     identity: string | Identity;
@@ -369,16 +378,20 @@ export class DividendDistribution extends CorporateActionBase {
       },
     } = this;
 
-    const checkpoint = await this.checkpoint();
+    const holding = await this.readAsOfRecordDate(async source => {
+      const identity = await getIdentity(args?.identity, context);
+      const balance = await (source === 'current'
+        ? identity.getAssetBalance({ assetId: asset.id })
+        : source.balance({ identity }));
 
-    if (checkpoint instanceof CheckpointSchedule) {
+      return { identity, balance };
+    });
+
+    if (!holding) {
       return null;
     }
 
-    const [identity, balance] = await Promise.all([
-      getIdentity(args?.identity, context),
-      checkpoint.balance(args),
-    ]);
+    const { identity, balance } = holding;
 
     const isTarget = !!targetIdentities.find(target => identity.isEqual(target));
 
@@ -403,6 +416,55 @@ export class DividendDistribution extends CorporateActionBase {
     const paid = boolToBoolean(holderPaid);
 
     return { ...participant, paid };
+  }
+
+  /**
+   * @hidden
+   *
+   * Where the balances this Distribution pays on are read from, as the chain decides it
+   *   (`record_date_cp` and `balance_at_cp`): the record date's Checkpoint if it has been created;
+   *   `'current'` if the record date has passed and it has not, as a Checkpoint is only created
+   *   when the Asset next moves; `null` while the record date is still ahead
+   */
+  private async balancesAsOfRecordDate(): Promise<Checkpoint | 'current' | null> {
+    const checkpoint = await this.checkpoint();
+
+    if (!(checkpoint instanceof CheckpointSchedule)) {
+      return checkpoint;
+    }
+
+    const recordDate = await this.recordDate();
+
+    return recordDate && recordDate <= new Date() ? 'current' : null;
+  }
+
+  /**
+   * @hidden
+   *
+   * Read balances from wherever {@link balancesAsOfRecordDate} says they are, or return `null`
+   *   without reading if the record date is still ahead
+   *
+   * Current balances stop being the ones paid on as soon as the Asset moves, which is also when the
+   *   Checkpoint is created. If that happened during the read, it is done again from the Checkpoint
+   */
+  private async readAsOfRecordDate<T>(
+    read: (source: Checkpoint | 'current') => Promise<T>
+  ): Promise<T | null> {
+    const source = await this.balancesAsOfRecordDate();
+
+    if (!source) {
+      return null;
+    }
+
+    const result = await read(source);
+
+    if (source !== 'current') {
+      return result;
+    }
+
+    const latestSource = await this.balancesAsOfRecordDate();
+
+    return latestSource && latestSource !== 'current' ? read(latestSource) : result;
   }
 
   /**
