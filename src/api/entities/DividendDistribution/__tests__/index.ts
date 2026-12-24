@@ -18,7 +18,7 @@ import {
   TargetTreatment,
   TaxWithholding,
 } from '~/types';
-import { MAX_DECIMALS } from '~/utils/constants';
+import { MAX_DECIMALS, MAX_PAGE_SIZE } from '~/utils/constants';
 import * as utilsConversionModule from '~/utils/conversion';
 import * as utilsInternalModule from '~/utils/internal';
 
@@ -422,14 +422,66 @@ describe('DividendDistribution class', () => {
       expect(result[0]!.amountAfterTax.decimalPlaces()).toBeLessThanOrEqual(MAX_DECIMALS);
     });
 
-    it("should return an empty array if the distribution checkpoint hasn't been created yet", async () => {
+    it('should return an empty array if the record date has not passed', async () => {
       jest
         .spyOn(dividendDistribution, 'checkpoint')
         .mockResolvedValue(entityMockUtils.getCheckpointScheduleInstance());
+      jest
+        .spyOn(dividendDistribution, 'recordDate')
+        .mockResolvedValue(new Date(Date.now() + 60 * 60 * 1000));
 
       const result = await dividendDistribution.getParticipants();
 
       expect(result).toEqual([]);
+    });
+
+    it('should use current balances once the record date has passed with no checkpoint', async () => {
+      const holder = entityMockUtils.getIdentityInstance({ did: 'someDid', isEqual: false });
+      const otherHolder = entityMockUtils.getIdentityInstance({ did: 'otherDid', isEqual: false });
+
+      const getHoldersMock = jest
+        .fn()
+        .mockResolvedValueOnce({
+          data: [{ identity: holder, balance: new BigNumber(10) }],
+          next: 'secondPage',
+        })
+        .mockResolvedValueOnce({
+          data: [{ identity: otherHolder, balance: new BigNumber(30) }],
+          next: null,
+        });
+
+      entityMockUtils.configureMocks({
+        fungibleAssetOptions: { details: { isDivisible: true } },
+      });
+      (dividendDistribution.asset as unknown as { assetHolders: unknown }).assetHolders = {
+        get: getHoldersMock,
+      };
+
+      dividendDistribution.targets = { identities: [], treatment: TargetTreatment.Exclude };
+      jest
+        .spyOn(dividendDistribution, 'checkpoint')
+        .mockResolvedValue(entityMockUtils.getCheckpointScheduleInstance());
+      jest.spyOn(dividendDistribution, 'recordDate').mockResolvedValue(new Date('10/14/1987'));
+
+      const result = await dividendDistribution.getParticipants();
+
+      expect(getHoldersMock).toHaveBeenNthCalledWith(1, { size: MAX_PAGE_SIZE, start: undefined });
+      expect(getHoldersMock).toHaveBeenNthCalledWith(2, {
+        size: MAX_PAGE_SIZE,
+        start: 'secondPage',
+      });
+      expect(result).toEqual([
+        expect.objectContaining({
+          identity: holder,
+          amount: new BigNumber(10).multipliedBy(dividendDistribution.perShare),
+          paid: false,
+        }),
+        expect.objectContaining({
+          identity: otherHolder,
+          amount: new BigNumber(30).multipliedBy(dividendDistribution.perShare),
+          paid: false,
+        }),
+      ]);
     });
 
     it('should read the currency once and pay whole units of an indivisible one', async () => {
@@ -586,10 +638,38 @@ describe('DividendDistribution class', () => {
       }
     );
 
-    it("should return null if the distribution checkpoint hasn't been created yet", async () => {
+    it('should use the current balance once the record date has passed with no checkpoint', async () => {
+      const balance = new BigNumber(100);
+      const identity = entityMockUtils.getIdentityInstance({
+        did: 'someDid',
+        isEqual: false,
+        getAssetBalance: balance,
+      });
+
+      entityMockUtils.configureMocks({
+        fungibleAssetOptions: { details: { isDivisible: true } },
+      });
+      dividendDistribution.targets = { identities: [], treatment: TargetTreatment.Exclude };
       jest
         .spyOn(dividendDistribution, 'checkpoint')
         .mockResolvedValue(entityMockUtils.getCheckpointScheduleInstance());
+      jest.spyOn(dividendDistribution, 'recordDate').mockResolvedValue(new Date('10/14/1987'));
+
+      const result = await dividendDistribution.getParticipant({ identity });
+
+      expect(identity.getAssetBalance).toHaveBeenCalledWith({ assetId });
+      expect(result?.identity.did).toBe('someDid');
+      expect(result?.amount).toEqual(balance.multipliedBy(dividendDistribution.perShare));
+      expect(result?.paid).toBe(false);
+    });
+
+    it('should return null if the record date has not passed', async () => {
+      jest
+        .spyOn(dividendDistribution, 'checkpoint')
+        .mockResolvedValue(entityMockUtils.getCheckpointScheduleInstance());
+      jest
+        .spyOn(dividendDistribution, 'recordDate')
+        .mockResolvedValue(new Date(Date.now() + 60 * 60 * 1000));
 
       const result = await dividendDistribution.getParticipant({
         identity: 'someDid',
