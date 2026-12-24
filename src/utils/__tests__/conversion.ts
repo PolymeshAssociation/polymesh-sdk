@@ -3895,7 +3895,7 @@ describe('transferReportToTransferBreakdown', () => {
       restrictions: [
         {
           restriction: { type: TransferRestrictionType.Count, value: new BigNumber(100) },
-          result: true,
+          result: false,
         },
       ],
       result: false,

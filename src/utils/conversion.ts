@@ -6449,7 +6449,8 @@ export function transferReportToTransferBreakdown(
   if (transferRestrictions.length) {
     restrictions = transferRestrictions.map(condition => ({
       restriction: transferConditionToTransferRestriction(condition, context),
-      result: true,
+      // the chain reports only the conditions the transfer would break
+      result: false,
     }));
     canTransfer = false;
   }
