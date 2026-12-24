@@ -1,6 +1,6 @@
 import BigNumber from 'bignumber.js';
 
-import { assertHoldersNotFrozen } from '~/api/procedures/utils';
+import { assertHoldersNotFrozen, assertRedeemsFromActingAccount } from '~/api/procedures/utils';
 import {
   Account,
   DefaultPortfolio,
@@ -113,6 +113,7 @@ export async function prepareStorage(
 
   if (fromAccount) {
     fromAssetHolder = asAccount(fromAccount, context);
+    await assertRedeemsFromActingAccount(fromAssetHolder, context);
   } else if (!from) {
     fromAssetHolder = new DefaultPortfolio({ did }, context);
   } else if (BigNumber.isBigNumber(from)) {
