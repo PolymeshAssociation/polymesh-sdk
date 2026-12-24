@@ -231,9 +231,28 @@ describe('CorporateAction class', () => {
           })
         ),
       });
+      // the checkpoint at the record date's index has not been created yet
+      schedulePointsQueryMock.mockResolvedValue([dsMockUtils.createMockU64(new BigNumber(1))]);
+
       const result = (await corporateAction.checkpoint()) as CheckpointSchedule;
 
+      expect(result).toBeInstanceOf(CheckpointSchedule);
       expect(result.id).toEqual(new BigNumber(1));
+    });
+
+    it('should return the Checkpoint at the record date index while its schedule still exists', async () => {
+      dsMockUtils.createQueryMock('checkpoint', 'scheduledCheckpoints', {
+        returnValue: dsMockUtils.createMockOption(
+          dsMockUtils.createMockCheckpointSchedule({
+            pending: createMockBtreeSet([createMockU64(new BigNumber(1))]),
+          })
+        ),
+      });
+
+      const result = await corporateAction.checkpoint();
+
+      expect(result).toBeInstanceOf(Checkpoint);
+      expect((result as Checkpoint).id).toEqual(new BigNumber(2));
     });
 
     it('should return null if the CA does not have a record date', async () => {
