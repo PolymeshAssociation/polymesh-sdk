@@ -142,7 +142,7 @@ export async function assertInstructionValidForManualExecution(
   if (type === InstructionType.SettleManual) {
     const latestBlock = await context.getLatestBlock();
     const { endAfterBlock } = details;
-    if (latestBlock.lte(endAfterBlock)) {
+    if (latestBlock.lt(endAfterBlock)) {
       throw new PolymeshError({
         code: ErrorCode.UnmetPrerequisite,
         message: 'The Instruction cannot be executed until the specified end after block',
