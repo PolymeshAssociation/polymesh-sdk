@@ -120,6 +120,18 @@ export async function assertInstructionValidForManualExecution(
 
   assertInstructionIsNotPruned(status);
 
+  // a locked instruction is executed by one of its mediators, whatever the block
+  if (status === InstructionStatus.LockedForExecution) {
+    return;
+  }
+
+  if (type === InstructionType.SettleAfterLock && status !== InstructionStatus.Failed) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: `An Instruction of type '${type}' must be locked before it can be executed`,
+    });
+  }
+
   if (type !== InstructionType.SettleManual && status !== InstructionStatus.Failed) {
     throw new PolymeshError({
       code: ErrorCode.UnmetPrerequisite,

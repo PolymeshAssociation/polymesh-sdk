@@ -11,11 +11,19 @@ import {
   Storage,
 } from '~/api/procedures/executeManualInstruction';
 import * as procedureUtilsModule from '~/api/procedures/utils';
-import { Context, DefaultPortfolio, Instruction, Procedure, Venue } from '~/internal';
+import {
+  Context,
+  DefaultPortfolio,
+  Instruction,
+  PolymeshError,
+  Procedure,
+  Venue,
+} from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
 import {
   AffirmationStatus,
+  ErrorCode,
   InstructionAffirmationOperation,
   InstructionDetails,
   InstructionStatus,
@@ -182,6 +190,72 @@ describe('executeManualInstruction procedure', () => {
         skipAffirmationCheck: false,
       })
     ).rejects.toThrow('The signer is not involved in this Instruction');
+  });
+
+  it('should throw an error if a locked instruction is executed by an Identity that is not a mediator', () => {
+    const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
+      allowedAssetHolders: [portfolio],
+      offChainParties: new Set<string>(),
+      instructionDetails: {
+        ...instructionDetails,
+        status: InstructionStatus.LockedForExecution,
+        type: InstructionType.SettleAfterLock,
+      } as InstructionDetails,
+      signerDid: did,
+      mediatorDids: ['someOtherDid'],
+      senders: [],
+    });
+
+    const expectedError = new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: 'Only a mediator can execute a locked Instruction',
+    });
+
+    return expect(
+      prepareExecuteManualInstruction.call(proc, {
+        id,
+        skipAffirmationCheck: false,
+      })
+    ).rejects.toThrow(expectedError);
+  });
+
+  it('should return an execute manual instruction transaction spec for a locked instruction executed by a mediator', async () => {
+    const transaction = dsMockUtils.createTxMock('settlement', 'executeManualInstruction');
+
+    dsMockUtils.createQueryMock('settlement', 'instructionAffirmsPending', {
+      returnValue: dsMockUtils.createMockU64(new BigNumber(0)),
+    });
+
+    const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
+      allowedAssetHolders: [],
+      offChainParties: new Set<string>(),
+      instructionDetails: {
+        ...instructionDetails,
+        status: InstructionStatus.LockedForExecution,
+        type: InstructionType.SettleAfterLock,
+      } as InstructionDetails,
+      signerDid: did,
+      mediatorDids: [did],
+      senders: [],
+    });
+
+    const result = await prepareExecuteManualInstruction.call(proc, {
+      id,
+      skipAffirmationCheck: false,
+    });
+
+    expect(result).toEqual({
+      transaction,
+      args: [
+        rawInstructionId,
+        null,
+        fungibleTokens,
+        nonFungibleTokens,
+        offChainAssets,
+        consumedWeight,
+      ],
+      resolver: expect.objectContaining({ id }),
+    });
   });
 
   it('should throw an error if there are some pending affirmations', () => {
