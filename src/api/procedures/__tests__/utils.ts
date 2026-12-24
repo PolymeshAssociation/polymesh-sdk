@@ -379,6 +379,36 @@ describe('assertInstructionValidForManualExecution', () => {
     ).rejects.toThrow(expectedError);
   });
 
+  it('should throw an error if a SettleAfterLock instruction has not been locked', () => {
+    const expectedError = new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: "An Instruction of type 'SettleAfterLock' must be locked before it can be executed",
+    });
+
+    return expect(
+      assertInstructionValidForManualExecution(
+        {
+          ...instructionDetails,
+          type: InstructionType.SettleAfterLock,
+        } as InstructionDetails,
+        mockContext
+      )
+    ).rejects.toThrow(expectedError);
+  });
+
+  it('should not throw an error for a locked SettleAfterLock instruction', () => {
+    return expect(
+      assertInstructionValidForManualExecution(
+        {
+          ...instructionDetails,
+          status: InstructionStatus.LockedForExecution,
+          type: InstructionType.SettleAfterLock,
+        } as InstructionDetails,
+        mockContext
+      )
+    ).resolves.not.toThrow();
+  });
+
   it('should not throw an error', async () => {
     // executing instruction of type SettleManual
     await expect(

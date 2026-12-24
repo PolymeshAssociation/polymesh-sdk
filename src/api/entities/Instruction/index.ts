@@ -1003,7 +1003,11 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
   public affirmAsMediator: OptionalArgsProcedureMethod<AffirmAsMediatorParams, Instruction>;
 
   /**
-   * Executes an Instruction either of type `SettleManual` or a `Failed` instruction
+   * Executes an Instruction of type `SettleManual`, one that has `Failed`, or one of type
+   *   `SettleAfterLock` that is locked for execution
+   *
+   * @note a locked Instruction can only be executed by one of its mediators, and only until its lock
+   *   lapses (see {@link getLockedInfo})
    */
   public executeManually: OptionalArgsProcedureMethod<ExecuteManualInstructionParams, Instruction>;
 

@@ -10,6 +10,7 @@ import {
   ErrorCode,
   ExecuteManualInstructionParams,
   InstructionDetails,
+  InstructionStatus,
   TxTags,
 } from '~/types';
 import { ExtrinsicParams, ProcedureAuthorization, TransactionSpec } from '~/types/internal';
@@ -38,6 +39,35 @@ export interface Storage {
 export type Params = ExecuteManualInstructionParams & {
   id: BigNumber;
 };
+
+/**
+ * @hidden
+ *
+ * A locked Instruction can only be executed by one of its mediators, and only until its lock lapses.
+ *   Its status on chain stays `LockedForExecution` after that
+ */
+async function assertCanExecuteLocked(
+  instruction: Instruction,
+  signerDid: string,
+  mediatorDids: string[]
+): Promise<void> {
+  if (!mediatorDids.includes(signerDid)) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: 'Only a mediator can execute a locked Instruction',
+    });
+  }
+
+  const { unlocksAt } = await instruction.getLockedInfo();
+
+  if (unlocksAt && unlocksAt < new Date()) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: 'The period in which the locked Instruction could be executed has ended',
+      data: { unlocksAt },
+    });
+  }
+}
 
 /**
  * @hidden
@@ -72,6 +102,10 @@ export async function prepareExecuteManualInstruction(
   const instruction = new Instruction({ id }, context);
 
   await assertInstructionValidForManualExecution(instructionDetails, context);
+
+  if (instructionDetails.status === InstructionStatus.LockedForExecution) {
+    await assertCanExecuteLocked(instruction, signerDid, mediatorDids);
+  }
 
   if (!allowedAssetHolders.length) {
     const details = await instructionDetails.venue?.details();
