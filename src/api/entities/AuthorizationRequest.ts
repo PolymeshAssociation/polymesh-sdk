@@ -162,6 +162,7 @@ export class AuthorizationRequest extends Entity<UniqueIdentifiers, HumanReadabl
         getProcedureAndArgs: () => {
           switch (this.data.type) {
             case AuthorizationType.JoinIdentity:
+            case AuthorizationType.RotatePrimaryKey:
             case AuthorizationType.RotatePrimaryKeyToSecondary: {
               return [consumeJoinOrRotateAuthorization, { authRequest: this, accept: false }];
             }

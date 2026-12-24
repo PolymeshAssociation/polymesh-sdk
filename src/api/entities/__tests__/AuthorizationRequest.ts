@@ -249,7 +249,7 @@ describe('AuthorizationRequest class', () => {
           expiry: null,
           target: new Identity({ did: 'someDid' }, context),
           issuer: new Identity({ did: 'otherDid' }, context),
-          data: { type: AuthorizationType.RotatePrimaryKey },
+          data: { type: AuthorizationType.TransferTicker, value: 'TICKER' },
         },
         context
       );
@@ -257,6 +257,34 @@ describe('AuthorizationRequest class', () => {
       const args = {
         accept: false,
         authRequests: [authorizationRequest],
+      };
+
+      const expectedTransaction = 'someTransaction' as unknown as PolymeshTransaction<void>;
+
+      when(procedureMockUtils.getPrepareMock())
+        .calledWith({ args, transformer: undefined }, context, {})
+        .mockResolvedValue(expectedTransaction);
+
+      const tx = await authorizationRequest.remove();
+
+      expect(tx).toBe(expectedTransaction);
+    });
+
+    it('should prepare the consumeJoinOrRotateAuthorization procedure for a RotatePrimaryKey request', async () => {
+      const authorizationRequest = new AuthorizationRequest(
+        {
+          authId: new BigNumber(1),
+          expiry: null,
+          target: new Identity({ did: 'someDid' }, context),
+          issuer: new Identity({ did: 'otherDid' }, context),
+          data: { type: AuthorizationType.RotatePrimaryKey },
+        },
+        context
+      );
+
+      const args = {
+        authRequest: authorizationRequest,
+        accept: false,
       };
 
       const expectedTransaction = 'someTransaction' as unknown as PolymeshTransaction<void>;
