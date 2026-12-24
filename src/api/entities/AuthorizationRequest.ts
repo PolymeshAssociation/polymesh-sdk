@@ -195,6 +195,11 @@ export class AuthorizationRequest extends Entity<UniqueIdentifiers, HumanReadabl
    *
    * @note an expired Request can be removed. Until it is, it counts towards the number of Requests
    *   its issuer can have open
+   * @note when the target Account rejects a `JoinIdentity`, `RotatePrimaryKey`,
+   *   `RotatePrimaryKeyToSecondary` or `AddMultiSigSigner` Request, its issuer pays the fee, unless
+   *   the Request can no longer be accepted because it has expired, or because the Account has been
+   *   removed from an Identity or a MultiSig since it was made. The chain makes the target pay to
+   *   remove one of those
    */
   public remove: NoArgsProcedureMethod<void>;
 

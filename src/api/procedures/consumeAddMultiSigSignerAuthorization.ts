@@ -1,4 +1,4 @@
-import { assertAuthorizationRequestValid } from '~/api/procedures/utils';
+import { assertAuthorizationRequestValid, issuerPaysForRejection } from '~/api/procedures/utils';
 import { Account, AuthorizationRequest, Identity, Procedure } from '~/internal';
 import { TxTags } from '~/types';
 import { ExtrinsicParams, ProcedureAuthorization, TransactionSpec } from '~/types/internal';
@@ -45,7 +45,8 @@ export async function prepareConsumeAddMultiSigSignerAuthorization(
   if (!accept) {
     const { address } = await context.getActingAccount();
 
-    const paidByThirdParty = address === signerToString(target);
+    const paidByThirdParty =
+      address === signerToString(target) && (await issuerPaysForRejection(authRequest, context));
     const addTransactionArgs: { paidForBy?: Identity } = {};
 
     if (paidByThirdParty) {

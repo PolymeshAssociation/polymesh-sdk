@@ -54,6 +54,9 @@ describe('consumeJoinOrRotateAuthorization procedure', () => {
   });
 
   beforeEach(() => {
+    dsMockUtils.createQueryMock('identity', 'outdatedAuthorizations', {
+      returnValue: dsMockUtils.createMockOption(),
+    });
     dsMockUtils.createQueryMock('identity', 'authorizations', {
       returnValue: dsMockUtils.createMockOption(
         dsMockUtils.createMockAuthorization({
@@ -428,6 +431,57 @@ describe('consumeJoinOrRotateAuthorization procedure', () => {
       args: [rawSignatory, rawAuthId, rawTrue],
       resolve: undefined,
     });
+  });
+
+  it.each([
+    { reason: 'an expired', expiry: new Date('10/14/1987'), outdatedId: undefined },
+    { reason: 'an outdated', expiry: null, outdatedId: new BigNumber(1) },
+  ])('should have the target pay to remove $reason Authorization Request', async args => {
+    // the chain finds no issuer to charge for a request that can no longer be accepted
+    const { expiry, outdatedId } = args;
+    dsMockUtils.createQueryMock('identity', 'outdatedAuthorizations', {
+      returnValue: dsMockUtils.createMockOption(
+        outdatedId && dsMockUtils.createMockU64(outdatedId)
+      ),
+    });
+
+    const proc = procedureMockUtils.getInstance<
+      ConsumeJoinOrRotateAuthorizationParams,
+      void,
+      Storage
+    >(mockContext, {
+      actingAccount: targetAccount,
+      calledByTarget: true,
+    });
+
+    const transaction = dsMockUtils.createTxMock('identity', 'removeAuthorization');
+
+    const rawSignatory = dsMockUtils.createMockSignatory({
+      Account: dsMockUtils.createMockAccountId(targetAccount.address),
+    });
+
+    jest.spyOn(utilsConversionModule, 'signerValueToSignatory').mockReturnValue(rawSignatory);
+
+    const result = await prepareConsumeJoinOrRotateAuthorization.call(proc, {
+      authRequest: new AuthorizationRequest(
+        {
+          target: targetAccount,
+          issuer: entityMockUtils.getIdentityInstance(),
+          authId,
+          expiry,
+          data: { type: AuthorizationType.RotatePrimaryKey },
+        },
+        mockContext
+      ),
+      accept: false,
+    });
+
+    expect(result).toEqual({
+      transaction,
+      args: [rawSignatory, rawAuthId, rawFalse],
+      resolver: undefined,
+    });
+    expect(result).not.toHaveProperty('paidForBy');
   });
 
   describe('prepareStorage', () => {

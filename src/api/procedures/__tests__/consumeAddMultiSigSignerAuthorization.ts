@@ -57,6 +57,9 @@ describe('consumeAddMultiSigSignerAuthorization procedure', () => {
     when(bigNumberToU64Spy).calledWith(authId, mockContext).mockReturnValue(rawAuthId);
     when(booleanToBoolSpy).calledWith(true, mockContext).mockReturnValue(rawTrue);
     when(booleanToBoolSpy).calledWith(false, mockContext).mockReturnValue(rawFalse);
+    dsMockUtils.createQueryMock('identity', 'outdatedAuthorizations', {
+      returnValue: dsMockUtils.createMockOption(),
+    });
     dsMockUtils.createQueryMock('identity', 'authorizations', {
       returnValue: dsMockUtils.createMockOption(
         dsMockUtils.createMockAuthorization({
@@ -292,6 +295,48 @@ describe('consumeAddMultiSigSignerAuthorization procedure', () => {
       transaction,
       paidForBy: issuer,
       args: [rawSignatory, rawAuthId, rawTrue],
+      resolver: undefined,
+    });
+  });
+
+  it.each([
+    { reason: 'an expired', expiry: new Date('10/14/1987'), outdatedId: undefined },
+    { reason: 'an outdated', expiry: null, outdatedId: new BigNumber(1) },
+  ])('should have the target pay to remove $reason Authorization Request', async args => {
+    // the chain finds no issuer to charge for a request that can no longer be accepted
+    const { expiry, outdatedId } = args;
+    dsMockUtils.createQueryMock('identity', 'outdatedAuthorizations', {
+      returnValue: dsMockUtils.createMockOption(
+        outdatedId && dsMockUtils.createMockU64(outdatedId)
+      ),
+    });
+
+    const proc = procedureMockUtils.getInstance<ConsumeAddMultiSigSignerAuthorizationParams, void>(
+      mockContext
+    );
+    const transaction = dsMockUtils.createTxMock('identity', 'removeAuthorization');
+    const rawSignatory = dsMockUtils.createMockSignatory({
+      Account: dsMockUtils.createMockAccountId(targetAddress),
+    });
+    jest.spyOn(utilsConversionModule, 'signerValueToSignatory').mockReturnValue(rawSignatory);
+
+    const result = await prepareConsumeAddMultiSigSignerAuthorization.call(proc, {
+      authRequest: new AuthorizationRequest(
+        {
+          target: entityMockUtils.getAccountInstance({ address: targetAddress }),
+          issuer: entityMockUtils.getIdentityInstance(),
+          authId,
+          expiry,
+          data: { type: AuthorizationType.AddMultiSigSigner, value: 'multiSigAddr' },
+        },
+        mockContext
+      ),
+      accept: false,
+    });
+
+    expect(result).toEqual({
+      transaction,
+      args: [rawSignatory, rawAuthId, rawFalse],
       resolver: undefined,
     });
   });

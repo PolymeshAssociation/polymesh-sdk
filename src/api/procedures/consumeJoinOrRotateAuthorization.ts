@@ -1,4 +1,4 @@
-import { assertAuthorizationRequestValid } from '~/api/procedures/utils';
+import { assertAuthorizationRequestValid, issuerPaysForRejection } from '~/api/procedures/utils';
 import { Account, AuthorizationRequest, Identity, PolymeshError, Procedure } from '~/internal';
 import { AuthorizationType, ErrorCode, TxTags } from '~/types';
 import { ExtrinsicParams, ProcedureAuthorization, TransactionSpec } from '~/types/internal';
@@ -72,7 +72,9 @@ export async function prepareConsumeJoinOrRotateAuthorization(
   if (!accept) {
     const baseArgs: { paidForBy?: Identity } = {};
 
-    if (calledByTarget) {
+    const issuerPays = calledByTarget && (await issuerPaysForRejection(authRequest, context));
+
+    if (issuerPays) {
       baseArgs.paidForBy = issuer;
     }
 
@@ -82,7 +84,7 @@ export async function prepareConsumeJoinOrRotateAuthorization(
       args: [
         signerValueToSignatory(signerToSignerValue(target), context),
         rawAuthId,
-        booleanToBool(calledByTarget, context),
+        booleanToBool(issuerPays, context),
       ],
       resolver: undefined,
     };
