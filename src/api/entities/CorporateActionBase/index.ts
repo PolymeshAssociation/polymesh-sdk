@@ -265,7 +265,17 @@ export abstract class CorporateActionBase extends Entity<UniqueIdentifiers, unkn
       query.checkpoint.schedulePoints(rawAssetId, scheduleId),
     ]);
 
+    /*
+     * the record date stores the index its checkpoint has, or will have, among the schedule's own.
+     *   A schedule outlives that checkpoint when it has later dates, so the index is read first
+     */
     const createdCheckpointIndex = u64ToBigNumber(amount).toNumber();
+    const rawCheckpointId = rawCheckpointIds[createdCheckpointIndex];
+
+    if (rawCheckpointId) {
+      return new Checkpoint({ assetId, id: u64ToBigNumber(rawCheckpointId) }, context);
+    }
+
     if (schedule.isSome) {
       const id = u64ToBigNumber(scheduleId);
       const points = [...schedule.unwrap().pending].map(rawPoint => momentToDate(rawPoint));
@@ -279,16 +289,39 @@ export abstract class CorporateActionBase extends Entity<UniqueIdentifiers, unkn
       );
     }
 
-    const rawCheckpointId = rawCheckpointIds[createdCheckpointIndex];
+    throw new PolymeshError({
+      code: ErrorCode.DataUnavailable,
+      message: 'No checkpoint found',
+    });
+  }
 
-    if (!rawCheckpointId) {
+  /**
+   * Retrieve the record date of this Corporate Action: the moment as of which its holders are
+   *   determined. A null value means the Corporate Action was created without one
+   *
+   * @note once the record date has passed, holders are those of the Checkpoint returned by
+   *   `checkpoint`. That Checkpoint is only created when the Asset next moves, so until then the
+   *   chain goes by current balances
+   *
+   * @throws if the Corporate Action no longer exists
+   */
+  public async recordDate(): Promise<Date | null> {
+    const corporateAction = await this.fetchCorporateAction();
+
+    if (corporateAction.isNone) {
       throw new PolymeshError({
         code: ErrorCode.DataUnavailable,
-        message: 'No checkpoint found',
+        message: 'The Corporate Action no longer exists',
       });
     }
 
-    return new Checkpoint({ assetId, id: u64ToBigNumber(rawCheckpointId) }, context);
+    const { recordDate } = corporateAction.unwrap();
+
+    if (recordDate.isNone) {
+      return null;
+    }
+
+    return momentToDate(recordDate.unwrap().date);
   }
 
   /**

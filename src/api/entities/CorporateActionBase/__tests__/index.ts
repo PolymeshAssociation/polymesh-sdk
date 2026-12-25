@@ -231,9 +231,28 @@ describe('CorporateAction class', () => {
           })
         ),
       });
+      // the checkpoint at the record date's index has not been created yet
+      schedulePointsQueryMock.mockResolvedValue([dsMockUtils.createMockU64(new BigNumber(1))]);
+
       const result = (await corporateAction.checkpoint()) as CheckpointSchedule;
 
+      expect(result).toBeInstanceOf(CheckpointSchedule);
       expect(result.id).toEqual(new BigNumber(1));
+    });
+
+    it('should return the Checkpoint at the record date index while its schedule still exists', async () => {
+      dsMockUtils.createQueryMock('checkpoint', 'scheduledCheckpoints', {
+        returnValue: dsMockUtils.createMockOption(
+          dsMockUtils.createMockCheckpointSchedule({
+            pending: createMockBtreeSet([createMockU64(new BigNumber(1))]),
+          })
+        ),
+      });
+
+      const result = await corporateAction.checkpoint();
+
+      expect(result).toBeInstanceOf(Checkpoint);
+      expect((result as Checkpoint).id).toEqual(new BigNumber(2));
     });
 
     it('should return null if the CA does not have a record date', async () => {
@@ -298,6 +317,44 @@ describe('CorporateAction class', () => {
       schedulePointsQueryMock.mockResolvedValue([]);
 
       return expect(corporateAction.checkpoint()).rejects.toThrow('No checkpoint found');
+    });
+  });
+
+  describe('method: recordDate', () => {
+    it('should return the record date of the Corporate Action', async () => {
+      const result = await corporateAction.recordDate();
+
+      expect(result).toEqual(new Date('10/14/2019'));
+    });
+
+    it('should return null if the Corporate Action has no record date', async () => {
+      corporateActionsQueryMock.mockResolvedValue(
+        dsMockUtils.createMockOption(
+          dsMockUtils.createMockCorporateAction({
+            kind,
+            declDate: new BigNumber(declarationDate.getTime()),
+            recordDate: dsMockUtils.createMockOption(),
+            targets: {
+              identities: [],
+              treatment: TargetTreatment.Exclude,
+            },
+            defaultWithholdingTax: new BigNumber(100000),
+            withholdingTax: [],
+          })
+        )
+      );
+
+      const result = await corporateAction.recordDate();
+
+      expect(result).toBeNull();
+    });
+
+    it('should throw an error if the Corporate Action does not exist', () => {
+      corporateActionsQueryMock.mockResolvedValue(dsMockUtils.createMockOption());
+
+      return expect(corporateAction.recordDate()).rejects.toThrow(
+        'The Corporate Action no longer exists'
+      );
     });
   });
 
