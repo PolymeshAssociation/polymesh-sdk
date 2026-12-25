@@ -2,7 +2,6 @@ import { Bytes, Option } from '@polkadot/types';
 import { PalletStoFundraiser, PolymeshPrimitivesAssetAssetId } from '@polkadot/types/lookup';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
-import lodash from 'lodash';
 
 import { Offerings } from '~/api/entities/Asset/Fungible/Offerings';
 import { Context, FungibleAsset, Namespace, Offering, PolymeshTransaction } from '~/internal';
@@ -314,9 +313,17 @@ describe('Offerings class', () => {
       expect(result.length).toBe(1);
     });
 
+    it('should return the same Offerings to two calls made at the same time', async () => {
+      const [first, second] = await Promise.all([offerings.get(), offerings.get()]);
+
+      expect(first.map(({ offering: { id } }) => id)).toEqual([new BigNumber(1), new BigNumber(2)]);
+      expect(second.map(({ offering: { id } }) => id)).toEqual([new BigNumber(1), new BigNumber(2)]);
+    });
+
     it('should throw if named entry not found in fundraiserEntries', () => {
-      const removeSpy = jest.spyOn(lodash, 'remove');
-      removeSpy.mockReturnValue([]);
+      dsMockUtils.createQueryMock('sto', 'fundraiserNames', {
+        entries: [tuple([rawAssetId, dsMockUtils.createMockU64(new BigNumber(1))], rawName)],
+      });
 
       return expect(offerings.get()).rejects.toThrow('Named entry not found in fundraiserEntries');
     });

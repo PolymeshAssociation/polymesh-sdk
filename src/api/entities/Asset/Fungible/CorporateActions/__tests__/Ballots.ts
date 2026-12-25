@@ -243,9 +243,23 @@ describe('Ballots class', () => {
         ],
       });
 
-      dsMockUtils.createQueryMock('corporateAction', 'details', {
-        returnValue: mockDescription,
+      // as on chain, `details` only has the description under the Corporate Action's id
+      const rawBallotCaId = dsMockUtils.createMockCaId({ assetId, localId: ballotId });
+      const corporateActionIdentifierToCaIdSpy = jest.spyOn(
+        utilsConversionModule,
+        'corporateActionIdentifierToCaId'
+      );
+      when(corporateActionIdentifierToCaIdSpy)
+        .calledWith({ asset, localId: ballotId }, context)
+        .mockReturnValue(rawBallotCaId);
+      when(corporateActionIdentifierToCaIdSpy)
+        .calledWith({ asset, localId: ballotWithoutDetailsId }, context)
+        .mockReturnValue(dsMockUtils.createMockCaId({ assetId, localId: ballotWithoutDetailsId }));
+
+      const detailsMock = dsMockUtils.createQueryMock('corporateAction', 'details', {
+        returnValue: dsMockUtils.createMockBytes(''),
       });
+      when(detailsMock).calledWith(rawBallotCaId).mockResolvedValue(mockDescription);
 
       when(getCorporateBallotDetailsOrNullSpy)
         .calledWith(asset, ballotId, context)

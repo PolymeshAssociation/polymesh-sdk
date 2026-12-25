@@ -1,5 +1,4 @@
 import BigNumber from 'bignumber.js';
-import { remove } from 'lodash';
 
 import {
   Context,
@@ -98,6 +97,18 @@ export class Offerings extends Namespace<FungibleAsset> {
       sto.fundraiserNames.entries(rawAssetId),
     ]);
 
+    // looked up by id without changing `nameEntries`, which polkadot hands to every concurrent call
+    const namesById = new Map(
+      nameEntries.map(
+        ([
+          {
+            args: [, rawId],
+          },
+          name,
+        ]) => [u64ToBigNumber(rawId).toString(), name] as const
+      )
+    );
+
     const offerings = fundraiserEntries.map(
       ([
         {
@@ -106,16 +117,9 @@ export class Offerings extends Namespace<FungibleAsset> {
         fundraiser,
       ]) => {
         const id = u64ToBigNumber(rawFundraiserId);
-        const [removed] = remove(
-          nameEntries,
-          ([
-            {
-              args: [, rawId],
-            },
-          ]) => u64ToBigNumber(rawId).eq(id)
-        );
+        const name = namesById.get(id.toString());
 
-        if (!removed) {
+        if (!name) {
           throw new PolymeshError({
             code: ErrorCode.UnexpectedError,
             message: 'Named entry not found in fundraiserEntries',
@@ -126,8 +130,6 @@ export class Offerings extends Namespace<FungibleAsset> {
             },
           });
         }
-
-        const [, name] = removed;
 
         return {
           offering: new Offering({ id, assetId: parent.id }, context),

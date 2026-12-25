@@ -111,6 +111,31 @@ function assertInstructionIsNotPruned(status: InstructionStatus): void {
 
 /**
  * @hidden
+ *
+ * The chain's `AssetHolderKind::Account` carries no address: it always means the Account the call
+ *   runs as (the MultiSig, for one of its signers). Redeeming from any other Account would check
+ *   that Account's balance and then burn from the caller's
+ */
+export async function assertRedeemsFromActingAccount(
+  fromAccount: Account,
+  context: Context
+): Promise<void> {
+  const actingAccount = await context.getActingAccount();
+
+  if (!actingAccount.isEqual(fromAccount)) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: 'Assets can only be redeemed from the Account that sends the transaction',
+      data: {
+        fromAccount: fromAccount.address,
+        actingAccount: actingAccount.address,
+      },
+    });
+  }
+}
+
+/**
+ * @hidden
  */
 export async function assertInstructionValidForManualExecution(
   details: InstructionDetails,
@@ -119,6 +144,18 @@ export async function assertInstructionValidForManualExecution(
   const { status, type } = details;
 
   assertInstructionIsNotPruned(status);
+
+  // a locked instruction is executed by one of its mediators, whatever the block
+  if (status === InstructionStatus.LockedForExecution) {
+    return;
+  }
+
+  if (type === InstructionType.SettleAfterLock && status !== InstructionStatus.Failed) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: `An Instruction of type '${type}' must be locked before it can be executed`,
+    });
+  }
 
   if (type !== InstructionType.SettleManual && status !== InstructionStatus.Failed) {
     throw new PolymeshError({
@@ -130,7 +167,7 @@ export async function assertInstructionValidForManualExecution(
   if (type === InstructionType.SettleManual) {
     const latestBlock = await context.getLatestBlock();
     const { endAfterBlock } = details;
-    if (latestBlock.lte(endAfterBlock)) {
+    if (latestBlock.lt(endAfterBlock)) {
       throw new PolymeshError({
         code: ErrorCode.UnmetPrerequisite,
         message: 'The Instruction cannot be executed until the specified end after block',

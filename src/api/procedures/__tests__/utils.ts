@@ -358,7 +358,7 @@ describe('assertInstructionValidForManualExecution', () => {
   });
 
   it('should throw an error if the instruction is being executed before endAfterBlock', () => {
-    const endAfterBlock = new BigNumber(1000);
+    const endAfterBlock = latestBlock.plus(1);
 
     const expectedError = new PolymeshError({
       code: ErrorCode.UnmetPrerequisite,
@@ -377,6 +377,48 @@ describe('assertInstructionValidForManualExecution', () => {
         mockContext
       )
     ).rejects.toThrow(expectedError);
+  });
+
+  it('should not throw an error for a SettleManual instruction at its end block', () => {
+    return expect(
+      assertInstructionValidForManualExecution(
+        {
+          ...instructionDetails,
+          endAfterBlock: latestBlock,
+        } as InstructionDetails,
+        mockContext
+      )
+    ).resolves.not.toThrow();
+  });
+
+  it('should throw an error if a SettleAfterLock instruction has not been locked', () => {
+    const expectedError = new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: "An Instruction of type 'SettleAfterLock' must be locked before it can be executed",
+    });
+
+    return expect(
+      assertInstructionValidForManualExecution(
+        {
+          ...instructionDetails,
+          type: InstructionType.SettleAfterLock,
+        } as InstructionDetails,
+        mockContext
+      )
+    ).rejects.toThrow(expectedError);
+  });
+
+  it('should not throw an error for a locked SettleAfterLock instruction', () => {
+    return expect(
+      assertInstructionValidForManualExecution(
+        {
+          ...instructionDetails,
+          status: InstructionStatus.LockedForExecution,
+          type: InstructionType.SettleAfterLock,
+        } as InstructionDetails,
+        mockContext
+      )
+    ).resolves.not.toThrow();
   });
 
   it('should not throw an error', async () => {

@@ -197,7 +197,8 @@ export interface TransferBreakdown {
    */
   compliance: Compliance;
   /**
-   * list of transfer restrictions and whether the transfer satisfies each one
+   * the transfer restrictions this transfer would break. The chain reports only those, so `result`
+   *   is `false` on each. A restriction the transfer satisfies is not listed
    */
   restrictions: TransferRestrictionResult[];
   /**

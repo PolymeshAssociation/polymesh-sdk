@@ -10,6 +10,7 @@ import {
   ErrorCode,
   ExecuteManualInstructionParams,
   InstructionDetails,
+  InstructionStatus,
   TxTags,
 } from '~/types';
 import { ExtrinsicParams, ProcedureAuthorization, TransactionSpec } from '~/types/internal';
@@ -72,6 +73,16 @@ export async function prepareExecuteManualInstruction(
   const instruction = new Instruction({ id }, context);
 
   await assertInstructionValidForManualExecution(instructionDetails, context);
+
+  if (
+    instructionDetails.status === InstructionStatus.LockedForExecution &&
+    !mediatorDids.includes(signerDid)
+  ) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: 'Only a mediator can execute a locked Instruction',
+    });
+  }
 
   if (!allowedAssetHolders.length) {
     const details = await instructionDetails.venue?.details();

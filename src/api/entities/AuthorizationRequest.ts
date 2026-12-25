@@ -162,6 +162,7 @@ export class AuthorizationRequest extends Entity<UniqueIdentifiers, HumanReadabl
         getProcedureAndArgs: () => {
           switch (this.data.type) {
             case AuthorizationType.JoinIdentity:
+            case AuthorizationType.RotatePrimaryKey:
             case AuthorizationType.RotatePrimaryKeyToSecondary: {
               return [consumeJoinOrRotateAuthorization, { authRequest: this, accept: false }];
             }
@@ -194,6 +195,9 @@ export class AuthorizationRequest extends Entity<UniqueIdentifiers, HumanReadabl
    *
    * @note an expired Request can be removed. Until it is, it counts towards the number of Requests
    *   its issuer can have open
+   * @note when the target Account rejects a `JoinIdentity`, `RotatePrimaryKey` or
+   *   `RotatePrimaryKeyToSecondary` Request, its issuer pays the fee, unless the Request has
+   *   expired. The chain makes the target pay to remove an expired one
    */
   public remove: NoArgsProcedureMethod<void>;
 
