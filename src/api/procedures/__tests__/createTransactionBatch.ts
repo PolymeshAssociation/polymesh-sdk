@@ -500,6 +500,72 @@ describe('createTransactionBatch procedure', () => {
     expect(validation2).toHaveBeenCalledWith({ asProposal: false });
   });
 
+  describe('MultiSig proposal expiry', () => {
+    const early = new Date('2050-01-01');
+    const late = new Date('2060-01-01');
+
+    const prepareBatch = (
+      transactions: unknown[]
+    ): Promise<BatchTransactionSpec<ReturnValues, unknown[][]>> => {
+      const args = { transactions } as unknown as CreateTransactionBatchParams<ReturnValues>;
+      const storage = prepareStorage.call(
+        procedureMockUtils.getInstance(mockContext) as never,
+        args as never
+      );
+
+      return prepareCreateTransactionBatch.call(
+        procedureMockUtils.getInstance(mockContext, storage) as never
+      ) as Promise<BatchTransactionSpec<ReturnValues, unknown[][]>>;
+    };
+
+    const construction = {
+      signingAddress: 'someAddress',
+      signer: {} as PolkadotSigner,
+      mortality: { immortal: false } as const,
+      resolver: 1,
+    };
+    const single = (expiry?: Date): unknown =>
+      new PolymeshTransaction(
+        {
+          ...construction,
+          transaction: tx1,
+          args: ['foo'] as unknown[],
+          ...(expiry && { multiSigOpts: { expiry } }),
+        },
+        mockContext
+      );
+    const batch = (expiry: Date): unknown =>
+      new PolymeshTransactionBatch(
+        {
+          ...construction,
+          transactions: [{ transaction: tx2, args: ['bar'] as unknown[] }],
+          multiSigOpts: { expiry },
+        },
+        mockContext
+      );
+
+    it('should be the earliest among the transactions, including batches', async () => {
+      await expect(prepareBatch([single(late), single(), batch(early)])).resolves.toEqual(
+        expect.objectContaining({ multiSigOpts: { expiry: early } })
+      );
+      await expect(prepareBatch([single(early), batch(late)])).resolves.toEqual(
+        expect.objectContaining({ multiSigOpts: { expiry: early } })
+      );
+    });
+
+    it('should be kept for a batch of one transaction', async () => {
+      await expect(prepareBatch([single(late)])).resolves.toEqual(
+        expect.objectContaining({ multiSigOpts: { expiry: late } })
+      );
+    });
+
+    it('should not be set if no transaction has one', async () => {
+      const { multiSigOpts } = await prepareBatch([single(), single()]);
+
+      expect(multiSigOpts).toBeUndefined();
+    });
+  });
+
   it('should not include preRunValidation if no transactions have it', async () => {
     const transactions = [
       new PolymeshTransaction(

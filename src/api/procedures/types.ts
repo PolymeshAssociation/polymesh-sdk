@@ -214,7 +214,7 @@ export interface MortalProcedureOptValue {
 
 export interface MultiSigProcedureOpt {
   /**
-   * The block number for which the proposal expires
+   * when the proposal lapses if it has not been executed or rejected. It never does if not given
    */
   expiry?: Date;
 }

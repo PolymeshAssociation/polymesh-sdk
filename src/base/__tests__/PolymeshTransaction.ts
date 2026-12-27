@@ -53,6 +53,7 @@ describe('Polymesh Transaction class', () => {
       );
 
       expect(PolymeshTransaction.toTransactionSpec(tx)).toEqual({
+        multiSigOpts: {},
         resolver,
         transformer,
         paidForBy,
@@ -80,6 +81,7 @@ describe('Polymesh Transaction class', () => {
       );
 
       expect(PolymeshTransaction.toTransactionSpec(tx)).toEqual({
+        multiSigOpts: {},
         resolver,
         transformer,
         paidForBy,

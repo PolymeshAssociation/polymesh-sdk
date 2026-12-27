@@ -2,7 +2,12 @@
 import { ISubmittableResult } from '@polkadot/types/types';
 import { identity } from 'lodash';
 
-import { PolymeshTransaction, PolymeshTransactionBatch, Procedure } from '~/internal';
+import {
+  PolymeshTransaction,
+  PolymeshTransactionBase,
+  PolymeshTransactionBatch,
+  Procedure,
+} from '~/internal';
 import { CreateTransactionBatchParams, TxTag } from '~/types';
 import {
   BatchTransactionSpec,
@@ -21,7 +26,22 @@ export interface Storage {
   tags: TxTag[];
   resolvers: ResolverFunction<unknown>[];
   preRunValidations: (((args: { asProposal: boolean }) => Promise<void>) | undefined)[];
+  expiry?: Date | undefined;
 }
+
+/**
+ * @hidden
+ *
+ * The batch is a single proposal, so it lapses as soon as any of the transactions in it would have
+ */
+const getEarliestExpiry = (transactions: readonly PolymeshTransactionBase[]): Date | undefined => {
+  const expiries = transactions.flatMap(
+    transaction =>
+      PolymeshTransactionBase.toTransactionSpec(transaction).multiSigOpts!.expiry?.getTime() ?? []
+  );
+
+  return expiries.length ? new Date(Math.min(...expiries)) : undefined;
+};
 
 /**
  * @hidden
@@ -29,7 +49,12 @@ export interface Storage {
 export async function prepareCreateTransactionBatch<ReturnValues extends unknown[]>(
   this: Procedure<CreateTransactionBatchParams<ReturnValues>, ReturnValues, Storage>
 ): Promise<BatchTransactionSpec<ReturnValues, unknown[][]>> {
-  const { processedTransactions: transactions, resolvers, preRunValidations } = this.storage;
+  const {
+    processedTransactions: transactions,
+    resolvers,
+    preRunValidations,
+    expiry,
+  } = this.storage;
 
   // Combine all preRunValidation functions into one
   const combinedPreRunValidation = preRunValidations.some(v => v !== undefined)
@@ -50,6 +75,7 @@ export async function prepareCreateTransactionBatch<ReturnValues extends unknown
     resolver: receipt =>
       Promise.all(resolvers.map(resolver => resolver(receipt))) as Promise<ReturnValues>,
     preRunValidation: combinedPreRunValidation,
+    ...(expiry && { multiSigOpts: { expiry } }),
   };
 }
 
@@ -87,6 +113,9 @@ export function prepareStorage<ReturnValues extends unknown[]>(
   const transactions: TxWithArgs[] = [];
   const tags: TxTag[] = [];
   const preRunValidations: (((args: { asProposal: boolean }) => Promise<void>) | undefined)[] = [];
+  const expiry = getEarliestExpiry(
+    inputTransactions as unknown as readonly PolymeshTransactionBase[]
+  );
 
   /*
    * We extract each transaction spec and build an array of all transactions (with args and fees), resolvers and transformers,
@@ -133,6 +162,7 @@ export function prepareStorage<ReturnValues extends unknown[]>(
       resolvers,
       tags,
       preRunValidations,
+      expiry,
     };
   }
 
@@ -198,6 +228,7 @@ export function prepareStorage<ReturnValues extends unknown[]>(
     resolvers,
     tags,
     preRunValidations,
+    expiry,
   };
 }
 

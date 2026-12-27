@@ -199,6 +199,11 @@ export interface BaseTransactionSpec<ReturnValue, TransformedReturnValue = Retur
   preRunValidation?: ((args: { asProposal: boolean }) => Promise<void>) | undefined;
 
   /**
+   * options for the MultiSig proposal, used where the caller does not give their own
+   */
+  multiSigOpts?: MultiSigProcedureOpt | undefined;
+
+  /**
    * value that the transaction will return once it has run, or a function that returns that value
    */
   resolver: MaybeResolverFunction<ReturnValue>;

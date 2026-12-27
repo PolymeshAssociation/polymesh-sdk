@@ -350,7 +350,7 @@ export class Procedure<Args = void, ReturnValue = void, Storage = Record<string,
         immortal: false,
       };
 
-      const submission = opts?.submission;
+      const { submission, multiSigOpts } = opts ?? {};
 
       const ctx = await this.setup(procArgs, context, opts);
 
@@ -425,6 +425,8 @@ export class Procedure<Args = void, ReturnValue = void, Storage = Record<string,
         signingAddress,
         mortality,
         submission,
+        // the procedure can have its own, as a batch does from the transactions in it
+        multiSigOpts: multiSigOpts?.expiry ? multiSigOpts : procedureResult.multiSigOpts,
         transformer,
         multiSig: this._signerMultiSig ?? null,
       };

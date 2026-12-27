@@ -92,6 +92,7 @@ describe('Polymesh Transaction Base class', () => {
       );
 
       expect(PolymeshTransactionBase.toTransactionSpec(tx)).toEqual({
+        multiSigOpts: {},
         multiSig: null,
         resolver,
         transformer,
@@ -118,6 +119,7 @@ describe('Polymesh Transaction Base class', () => {
       );
 
       expect(PolymeshTransactionBase.toTransactionSpec(tx)).toEqual({
+        multiSigOpts: {},
         multiSig: null,
         resolver,
         transformer: undefined,
@@ -1396,31 +1398,38 @@ describe('Polymesh Transaction Base class', () => {
       expect(createProposal).toHaveBeenLastCalledWith(undefined, expect.anything(), rawExpiry);
     });
 
-    it('should refuse an expiry that has passed, and let the transaction be proposed with another', async () => {
-      dsMockUtils.createTxMock('multiSig', 'createProposal', {
-        autoResolve: MockTxStatus.Succeeded,
-      });
+    it.each([
+      { problem: 'has passed', bad: new Date('10/14/1987'), reason: 'must be in the future' },
+      { problem: 'is not a date', bad: new Date('nonsense'), reason: 'must be a valid date' },
+    ])(
+      'should refuse an expiry that $problem, and let the transaction be proposed with another',
+      async args => {
+        const { bad, reason } = args;
+        dsMockUtils.createTxMock('multiSig', 'createProposal', {
+          autoResolve: MockTxStatus.Succeeded,
+        });
 
-      const tx = new PolymeshTransaction(
-        {
-          ...txSpec,
-          transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
-          args: tuple('A_TICKER'),
-          resolver: 3,
-          multiSig,
-        },
-        context
-      );
+        const tx = new PolymeshTransaction(
+          {
+            ...txSpec,
+            transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+            args: tuple('A_TICKER'),
+            resolver: 3,
+            multiSig,
+          },
+          context
+        );
 
-      await expect(tx.runAsProposal({ expiry: new Date('10/14/1987') })).rejects.toThrow(
-        'The expiry of a MultiSig proposal must be in the future'
-      );
-      expect(tx.status).toBe(TransactionStatus.Idle);
+        await expect(tx.runAsProposal({ expiry: bad })).rejects.toThrow(
+          `The expiry of a MultiSig proposal ${reason}`
+        );
+        expect(tx.status).toBe(TransactionStatus.Idle);
 
-      await expect(
-        tx.runAsProposal({ expiry: new Date(Date.now() + 60000) })
-      ).resolves.toBeInstanceOf(MultiSigProposal);
-    });
+        await expect(
+          tx.runAsProposal({ expiry: new Date(Date.now() + 60000) })
+        ).resolves.toBeInstanceOf(MultiSigProposal);
+      }
+    );
 
     it('should throw an error if trying to run a transaction that already ran', async () => {
       const underlyingTx = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
@@ -2533,6 +2542,24 @@ describe('Polymesh Transaction Base class', () => {
       await tx.toSignablePayload();
 
       expect(mockNextIndex).toHaveBeenCalled();
+    });
+
+    it('should refuse a proposal whose expiry has passed', async () => {
+      const tx = new PolymeshTransaction(
+        {
+          ...txSpec,
+          transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+          args: tuple('FOO'),
+          resolver: undefined,
+          multiSig: entityMockUtils.getMultiSigInstance({ address: DUMMY_ACCOUNT_ID }),
+          multiSigOpts: { expiry: new Date('10/14/1987') },
+        },
+        context
+      );
+
+      await expect(tx.toSignablePayload()).rejects.toThrow(
+        'The expiry of a MultiSig proposal must be in the future'
+      );
     });
 
     it('should set multiSig to null when asProposal is false even if MultiSig is set', async () => {
@@ -4010,6 +4037,24 @@ describe('Polymesh Transaction Base class', () => {
           })
         );
         expect(result.tag).toBe(tag);
+      });
+
+      it('should refuse a proposal whose expiry has passed', async () => {
+        const tx = new PolymeshTransaction(
+          {
+            ...ethTxSpec,
+            transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+            args: tuple('FOO'),
+            resolver: undefined,
+            multiSig: entityMockUtils.getMultiSigInstance(),
+            multiSigOpts: { expiry: new Date('10/14/1987') },
+          },
+          context
+        );
+
+        await expect(tx.toEthSignablePayload()).rejects.toThrow(
+          'The expiry of a MultiSig proposal must be in the future'
+        );
       });
 
       it('should build the payload with no Ethereum signer attached, since detached signing is the point', async () => {

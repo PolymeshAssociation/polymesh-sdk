@@ -93,7 +93,8 @@ export abstract class PolymeshTransactionBase<
   public static toTransactionSpec<R, T>(
     transaction: PolymeshTransactionBase<R, T>
   ): BaseTransactionSpec<R, T> {
-    const { resolver, transformer, paidForBy, multiSig, preRunValidation } = transaction;
+    const { resolver, transformer, paidForBy, multiSig, preRunValidation, multiSigOpts } =
+      transaction;
 
     return {
       resolver,
@@ -101,6 +102,7 @@ export abstract class PolymeshTransactionBase<
       paidForBy,
       multiSig,
       preRunValidation,
+      multiSigOpts,
     };
   }
 
@@ -348,7 +350,7 @@ export abstract class PolymeshTransactionBase<
    * @param opts.expiry - when the proposal lapses if it has not been executed or rejected. Replaces
    *   any `multiSigOpts.expiry` the transaction was prepared with, which applies if this is left out
    *
-   * @throws if the expiry is not in the future
+   * @throws if the expiry is not a valid date in the future
    */
   public async runAsProposal(opts?: MultiSigProcedureOpt): Promise<MultiSigProposal> {
     if (this.hasRun) {
@@ -403,6 +405,24 @@ export abstract class PolymeshTransactionBase<
       return;
     }
 
+    this.assertProposalExpiryValid(expiry);
+
+    this.multiSigOpts = { ...this.multiSigOpts, expiry };
+  }
+
+  /**
+   * @hidden
+   *
+   * @throws if the chain would not accept a proposal with this expiry
+   */
+  private assertProposalExpiryValid(expiry: Date): void {
+    if (Number.isNaN(expiry.getTime())) {
+      throw new PolymeshError({
+        code: ErrorCode.ValidationError,
+        message: 'The expiry of a MultiSig proposal must be a valid date',
+      });
+    }
+
     if (expiry <= new Date()) {
       throw new PolymeshError({
         code: ErrorCode.ValidationError,
@@ -410,8 +430,23 @@ export abstract class PolymeshTransactionBase<
         data: { expiry },
       });
     }
+  }
 
-    this.multiSigOpts = { ...this.multiSigOpts, expiry };
+  /**
+   * @hidden
+   *
+   * Check the expiry the transaction was prepared with, if it is going to be a proposal. A payload
+   *   for offline signing is built from it, and the chain would only refuse it once submitted
+   */
+  private assertPreparedExpiryValid(): void {
+    const {
+      multiSig,
+      multiSigOpts: { expiry },
+    } = this;
+
+    if (multiSig && expiry) {
+      this.assertProposalExpiryValid(expiry);
+    }
   }
 
   /**
@@ -530,7 +565,7 @@ export abstract class PolymeshTransactionBase<
    * @param opts.expiry - when the proposal lapses if it has not been executed or rejected. Replaces
    *   any `multiSigOpts.expiry` the transaction was prepared with, which applies if this is left out
    *
-   * @throws if the expiry is not in the future
+   * @throws if the expiry is not a valid date in the future
    * @throws if the transaction has already been run or broadcast
    * @throws if the signing Account is not a MultiSig signer, or the transaction is to approve or
    *   reject a proposal. Use {@link broadcast} instead
@@ -1794,6 +1829,8 @@ export abstract class PolymeshTransactionBase<
    * @param asProposal - When `true` (default), treats the transaction as a MultiSig proposal if the signing account is a MultiSig signer.
    *   When `false`, treats the transaction as a direct transaction from the signing account, ignoring the MultiSig.
    *
+   * @throws if the transaction is a proposal prepared with a `multiSigOpts.expiry` that is not in the future
+   *
    * @note Usually `.run()` should be preferred due to is simplicity.
    *
    * @note When using this method, details like account nonces, and transaction mortality require extra consideration. Generating a payload for offline sign implies asynchronicity. If using this API, be sure each procedure is created with the correct nonce, accounting for in flight transactions, and the lifetime is sufficient.
@@ -1817,6 +1854,10 @@ export abstract class PolymeshTransactionBase<
           'A SCALE `SignerPayload` cannot be produced for a transaction signed by an Ethereum key, since an Ethereum key cannot sign it. Use `toEthSignablePayload` instead',
         data: { signingAddress },
       });
+    }
+
+    if (asProposal) {
+      this.assertPreparedExpiryValid();
     }
 
     const tx = this.composeTxForFees(asProposal);
@@ -1890,6 +1931,7 @@ export abstract class PolymeshTransactionBase<
    *   `toEthersTransaction` / `toViemTransaction` for that, usable without the manager itself
    *
    * @throws `ValidationError` if the signing Account is not Ethereum-derived
+   * @throws if the transaction is a proposal prepared with a `multiSigOpts.expiry` that is not in the future
    */
   public async toEthSignablePayload(
     metadata: Record<string, string> = {},
@@ -1906,6 +1948,8 @@ export abstract class PolymeshTransactionBase<
         data: { signingAddress },
       });
     }
+
+    this.assertPreparedExpiryValid();
 
     const composedTx = this.composeTxForFees(true);
 

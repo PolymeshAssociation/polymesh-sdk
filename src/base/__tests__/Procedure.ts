@@ -413,6 +413,49 @@ describe('Procedure class', () => {
       );
     });
 
+    it('should pass the MultiSig proposal options on to the transaction', async () => {
+      const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
+      const multiSigOpts = { expiry: new Date() };
+
+      const proc = new Procedure<typeof procArgs, string>(() =>
+        Promise.resolve({ transaction, args: [ticker], resolver: returnValue })
+      );
+
+      await proc.prepare({ args: procArgs }, context, { multiSigOpts });
+
+      expect(polymeshTransactionMockUtils.getTransactionConstructorMock()).toHaveBeenLastCalledWith(
+        expect.objectContaining({ multiSigOpts }),
+        expect.anything()
+      );
+    });
+
+    describe('when the procedure returns MultiSig proposal options', () => {
+      const returned = { expiry: new Date('2050-01-01') };
+      const given = { expiry: new Date('2060-01-01') };
+
+      it.each([
+        ['use them if it is given none', {}, returned],
+        ['use them if it is given no expiry', { multiSigOpts: {} }, returned],
+        ['use the expiry it is given instead', { multiSigOpts: given }, given],
+      ])('should %s', async (_description, opts, multiSigOpts) => {
+        const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
+        const proc = new Procedure<typeof procArgs, string>(() =>
+          Promise.resolve({
+            transaction,
+            args: [ticker],
+            resolver: returnValue,
+            multiSigOpts: returned,
+          })
+        );
+
+        await proc.prepare({ args: procArgs }, context, opts);
+
+        expect(
+          polymeshTransactionMockUtils.getTransactionConstructorMock()
+        ).toHaveBeenLastCalledWith(expect.objectContaining({ multiSigOpts }), expect.anything());
+      });
+    });
+
     it('should prepare and return a transaction spec with the corresponding transactions, arguments, fees and return value', async () => {
       const tx1 = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
       const tx2 = dsMockUtils.createTxMock('identity', 'cddRegisterDid');
