@@ -3076,6 +3076,36 @@ describe('Polymesh Transaction Base class', () => {
         expect(unsub).toHaveBeenCalledTimes(1);
       });
 
+      it('should ignore a wallet that broadcasts after the timeout', async () => {
+        const tx = buildStalledBroadcast({ broadcastTimeout: 5000 });
+        let answer: (hash: string) => void = noop;
+        const ethSigner = buildEthSigner({ signTransaction: false, sendTransaction: true });
+        sendMockOf(ethSigner).mockReturnValue(
+          new Promise(resolve => {
+            answer = resolve;
+          })
+        );
+        context.getEthSigner.mockReturnValue(ethSigner);
+
+        const broadcasting = tx.broadcast();
+        broadcasting.catch(noop);
+        await fakePromise(40);
+        expect(sendMockOf(ethSigner)).toHaveBeenCalledTimes(1);
+
+        jest.advanceTimersByTime(5000);
+        await expect(broadcasting).rejects.toThrow(
+          expect.objectContaining({ code: ErrorCode.TransactionTimeout })
+        );
+        const { status } = tx;
+
+        // a wallet's broadcast has no status subscription to close
+        answer('0xlatehash');
+        await fakePromise(40);
+
+        expect(tx.status).toBe(status);
+        expect(tx.txHash).toBeUndefined();
+      });
+
       it('should wait indefinitely for the broadcast when no timeout is set', async () => {
         const tx = buildStalledBroadcast();
         let settled = false;
@@ -3550,6 +3580,21 @@ describe('Polymesh Transaction Base class', () => {
           expect(tx.succeededInBlock).toBe(false);
           expect(tx.error).toBe(revertError);
         });
+      });
+
+      it('should leave a subscribed block scan bounded only by the timeout given', async () => {
+        const { tx } = buildWalletBroadcastTx('resolved value');
+        context.supportsSubscription.mockReturnValue(true);
+
+        const subscribeSpy = jest
+          .spyOn(baseUtils, 'subscribeForTransactionFinalization')
+          .mockResolvedValue(fakeReceipt() as never);
+
+        const handle = await tx.broadcast();
+
+        await expect(handle.watch({ timeout: 5000 })).resolves.toBe('resolved value');
+
+        expect(subscribeSpy.mock.lastCall?.[4]?.maxFinalizedBlocks).toBe(Infinity);
       });
 
       it('should subscribe for the block scan where the connection supports it', async () => {

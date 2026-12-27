@@ -1110,7 +1110,12 @@ describe('pollForTransactionFinalization', () => {
        * Poll the chain, applying one step before each pass
        */
       const poll = (
-        steps: { best: number; finalized: number; changes?: [height: number, block: FakeBlock][] }[]
+        steps: {
+          best: number;
+          finalized: number;
+          changes?: [height: number, block: FakeBlock][];
+        }[],
+        reportsInclusion = true
       ): Promise<unknown> => {
         const pending = [...steps];
         let best = 0;
@@ -1135,7 +1140,7 @@ describe('pollForTransactionFinalization', () => {
           startingBlock,
           context,
           { delayMs: 0, maxAttempts: steps.length },
-          onInBlock
+          reportsInclusion ? onInBlock : undefined
         );
       };
 
@@ -1151,6 +1156,21 @@ describe('pollForTransactionFinalization', () => {
           ])
         ).resolves.toEqual(expect.objectContaining({ txIndex: 0 }));
         expect(onInBlock).toHaveBeenCalledTimes(1);
+      });
+
+      it('should wait for the finalized block when no callback was passed', async () => {
+        const result = await poll(
+          [
+            { best: 2, finalized: 1, changes: [[2, { hash: '2a', outcome: 'success' }]] },
+            { best: 2, finalized: 2 },
+          ],
+          false
+        );
+
+        expect(result).toEqual(expect.objectContaining({ txIndex: 0 }));
+        // it was in a block after the first pass, but only the second found that block final
+        expect(context.getLatestBlock).toHaveBeenCalledTimes(2);
+        expect(onInBlock).not.toHaveBeenCalled();
       });
 
       it('should report the outcome in each block the transaction is found in', async () => {
