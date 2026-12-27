@@ -78,6 +78,7 @@ export function assetAgentHistoryQuery(
         totalCount
         nodes {
           identityId
+          type
           createdEvent {
             ${eventIdentifierFields}
           }
@@ -122,6 +123,9 @@ export function assetAgentActionsQuery(
       ) {
         totalCount
         nodes {
+          callerId
+          palletName
+          eventId
           createdEvent {
             ${eventIdentifierFields}
           }

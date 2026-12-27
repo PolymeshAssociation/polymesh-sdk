@@ -42,6 +42,7 @@ describe('assetAgentHistoryQuery', () => {
     expect(result.variables).toEqual({ ...variables, size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
     expect(print(result.query)).toContain('orderBy: [CREATED_EVENT_ID_DESC, ID_DESC]');
     expect(print(result.query)).toContain('totalCount');
+    expect(print(result.query)).toMatch(/nodes {\s+identityId\s+type\s+createdEvent {/);
 
     result = assetAgentHistoryQuery(variables, new BigNumber(100), new BigNumber(200));
 
@@ -73,6 +74,9 @@ describe('assetAgentActionsQuery', () => {
 
     expect(result.query).toBeDefined();
     expect(result.variables).toEqual({ size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
+    expect(print(result.query)).toMatch(
+      /nodes {\s+callerId\s+palletName\s+eventId\s+createdEvent {/
+    );
 
     const variables = {
       assetId: 'SOME_TICKER',

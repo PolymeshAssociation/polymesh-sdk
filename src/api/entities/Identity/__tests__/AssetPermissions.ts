@@ -511,6 +511,8 @@ describe('AssetPermissions class', () => {
             totalCount: 1,
             nodes: [
               {
+                palletName: 'asset',
+                eventId: EventIdEnum.AssetCreated,
                 createdEvent: {
                   eventIdx: eventIndex.toNumber(),
                   block: {
@@ -541,6 +543,8 @@ describe('AssetPermissions class', () => {
           blockHash,
           blockDate: new Date(`${datetime}Z`),
           eventIndex,
+          moduleId: ModuleIdEnum.Asset,
+          eventId: EventIdEnum.AssetCreated,
         },
       ]);
 

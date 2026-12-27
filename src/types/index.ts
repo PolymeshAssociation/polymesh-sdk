@@ -18,6 +18,7 @@ export * from '~/base/types';
 export * from '~/types/txGroupConstants';
 export * from '@polymeshassociation/polymesh-types/generated/types';
 export {
+  AgentHistoryType,
   AssetAgentActionsOrderBy,
   AssetAgentHistoriesOrderBy,
   AssetHoldersOrderBy,

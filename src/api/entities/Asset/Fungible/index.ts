@@ -19,8 +19,7 @@ import {
   redeemTokens,
 } from '~/internal';
 import { assetQuery, assetTransactionQuery } from '~/middleware/queries/assets';
-import { assetAgentHistoryQuery } from '~/middleware/queries/externalAgents';
-import { AssetAgentHistoriesOrderBy, AssetTransactionsOrderBy, Query } from '~/middleware/types';
+import { AssetTransactionsOrderBy, Query } from '~/middleware/types';
 import {
   ApproveAllowanceParams,
   AssetAllowance,
@@ -28,7 +27,6 @@ import {
   ControllerTransferParams,
   EventIdentifier,
   FrozenTokensParams,
-  HistoricAgentOperation,
   HistoricAssetTransaction,
   MiddlewarePaginationOptions,
   ProcedureMethod,
@@ -244,53 +242,6 @@ export class FungibleAsset extends BaseAsset {
    * @note the transfer ignores holder freezes, so it can seize tokens an agent has frozen
    */
   public controllerTransfer: ProcedureMethod<ControllerTransferParams, void>;
-
-  /**
-   * Retrieve this Asset's Operation History: one row per operation, with the agent Identity that
-   *   performed it and the event it triggered, newest first unless `opts.orderBy` says otherwise
-   *
-   * @param opts.size - page size
-   * @param opts.start - page offset
-   * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
-   *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
-   *   that paging cannot repeat or skip a row
-   *
-   * @note `identity.assetPermissions.getOperationHistory()` gives the operations of one agent
-   * @note uses the middlewareV2
-   * @note supports pagination
-   */
-  public async getOperationHistory(
-    opts: MiddlewarePaginationOptions & {
-      orderBy?: AssetAgentHistoriesOrderBy | AssetAgentHistoriesOrderBy[];
-    } = {}
-  ): Promise<ResultSet<HistoricAgentOperation>> {
-    const { context, id: assetId } = this;
-    const { size, start, orderBy } = opts;
-
-    const middlewareAssetId = await getAssetIdForMiddleware(assetId, context);
-
-    const {
-      data: {
-        assetAgentHistories: { nodes, totalCount },
-      },
-    } = await context.queryMiddleware<Ensured<Query, 'assetAgentHistories'>>(
-      assetAgentHistoryQuery({ assetId: middlewareAssetId }, size, start, orderBy)
-    );
-
-    const data = nodes.map(({ identityId, createdEvent }) => ({
-      identity: new Identity({ did: identityId }, context),
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      event: middlewareEventToEventIdentifier(createdEvent!),
-    }));
-
-    const count = new BigNumber(totalCount);
-
-    return {
-      data,
-      next: calculateNextKey(count, data.length, start),
-      count,
-    };
-  }
 
   /**
    * Retrieve this Asset's transaction history, newest first unless ordered otherwise

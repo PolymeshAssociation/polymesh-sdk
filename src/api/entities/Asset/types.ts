@@ -9,7 +9,12 @@ import {
   NftCollection,
   NumberedPortfolio,
 } from '~/internal';
-import { AssetTransactionsOrderBy, EventIdEnum } from '~/middleware/types';
+import {
+  AgentHistoryType,
+  AssetTransactionsOrderBy,
+  EventIdEnum,
+  ModuleIdEnum,
+} from '~/middleware/types';
 import {
   Account,
   ClaimType,
@@ -505,18 +510,46 @@ export interface AssetWithGroup {
 }
 
 /**
- * An event triggered by a transaction performed by an Agent Identity, related to the Token's configuration
- *   For example: changing compliance requirements, inviting/removing agent Identities, freezing/unfreezing transfers
- *
- * Token transfers (settlements or movements between Portfolios) do not count as Operations
+ * An operation performed on an Asset
  */
-export interface HistoricAgentOperation {
+export interface HistoricAssetOperation {
   /**
-   * Agent Identity that performed the operation
+   * Identity that performed the operation. `null` if it was not performed by an Identity
+   */
+  identity: Identity | null;
+  /**
+   * The module the event belongs to
+   */
+  moduleId: ModuleIdEnum;
+  /**
+   * What happened, for example `EventIdEnum.AssetFrozen`
+   */
+  eventId: EventIdEnum;
+  /**
+   * Where the event is on the chain
+   */
+  event: EventIdentifier;
+}
+
+/**
+ * An operation one Identity performed on an Asset: where its event is on the chain, and what it was
+ */
+export type AgentOperation = EventIdentifier & Pick<HistoricAssetOperation, 'eventId' | 'moduleId'>;
+
+/**
+ * A change to who the agents of an Asset are, or to what one of them may do
+ */
+export interface HistoricAgentChange {
+  /**
+   * The agent Identity that was changed
    */
   identity: Identity;
   /**
-   * The event the operation triggered
+   * What changed
+   */
+  type: AgentHistoryType;
+  /**
+   * Where the event is on the chain
    */
   event: EventIdentifier;
 }

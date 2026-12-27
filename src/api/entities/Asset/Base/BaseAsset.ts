@@ -29,16 +29,31 @@ import {
   Venue,
 } from '~/internal';
 import {
+  assetAgentActionsQuery,
+  assetAgentHistoryQuery,
+} from '~/middleware/queries/externalAgents';
+import {
+  AssetAgentActionsOrderBy,
+  AssetAgentHistoriesOrderBy,
+  EventIdEnum,
+  ModuleIdEnum,
+  Query,
+} from '~/middleware/types';
+import {
   Asset,
   AssetDetails,
   AssetMediatorParams,
   AuthorizationRequest,
   ErrorCode,
   FreezeHolderParams,
+  HistoricAgentChange,
+  HistoricAssetOperation,
   LinkTickerToAssetParams,
+  MiddlewarePaginationOptions,
   ModifyAssetParams,
   NoArgsProcedureMethod,
   ProcedureMethod,
+  ResultSet,
   SecurityIdentifier,
   SetVenueFilteringParams,
   SubCallback,
@@ -47,6 +62,7 @@ import {
   UnsubCallback,
   VenueFilteringDetails,
 } from '~/types';
+import { Ensured } from '~/types/utils';
 import { uuidToHex } from '~/utils';
 import {
   assetIdentifierToSecurityIdentifier,
@@ -59,10 +75,11 @@ import {
   fundingRoundToAssetFundingRound,
   identitiesSetToIdentities,
   identityIdToString,
+  middlewareEventToEventIdentifier,
   tickerToString,
   u64ToBigNumber,
 } from '~/utils/conversion';
-import { createProcedureMethod } from '~/utils/internal';
+import { calculateNextKey, createProcedureMethod, getAssetIdForMiddleware } from '~/utils/internal';
 
 /**
  * Class used to manage functionality common to all assets.
@@ -599,6 +616,112 @@ export class BaseAsset extends Entity<UniqueIdentifiers, string> {
     const issued = await asset.issuedInFundingRound([rawAssetId, rawFundingRound]);
 
     return balanceToBigNumber(issued);
+  }
+
+  /**
+   * Retrieve the operations performed on this Asset, such as issuing it, changing its compliance
+   *   rules or adding a document: one row per event, with the Identity that performed it. Newest
+   *   first unless `opts.orderBy` says otherwise
+   *
+   * @param opts.moduleId - filters results by module
+   * @param opts.eventId - filters results by event
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
+   *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
+   *   that paging cannot repeat or skip a row
+   *
+   * @note most are performed by the Asset's agents, but not all: an Identity accepting to become an
+   *   agent is listed too
+   * @note `identity.assetPermissions.getOperationHistory()` gives the operations of one Identity, and
+   *   {@link getAgentHistory} the changes to who the agents are
+   * @note uses the middlewareV2
+   * @note supports pagination
+   */
+  public async getOperationHistory(
+    opts: MiddlewarePaginationOptions & {
+      moduleId?: ModuleIdEnum;
+      eventId?: EventIdEnum;
+      orderBy?: AssetAgentActionsOrderBy | AssetAgentActionsOrderBy[];
+    } = {}
+  ): Promise<ResultSet<HistoricAssetOperation>> {
+    const { context, id } = this;
+    const { moduleId: palletName, eventId, size, start, orderBy } = opts;
+
+    const assetId = await getAssetIdForMiddleware(id, context);
+
+    const {
+      data: {
+        assetAgentActions: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'assetAgentActions'>>(
+      assetAgentActionsQuery({ assetId, palletName, eventId }, size, start, orderBy)
+    );
+
+    const data = nodes.map(({ callerId, createdEvent, ...node }) => ({
+      identity: callerId ? new Identity({ did: callerId }, context) : null,
+      moduleId: node.palletName as ModuleIdEnum,
+      eventId: node.eventId,
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+      event: middlewareEventToEventIdentifier(createdEvent!),
+    }));
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data,
+      next: calculateNextKey(count, data.length, start),
+      count,
+    };
+  }
+
+  /**
+   * Retrieve the changes to this Asset's agents: one row each time an Identity was made an agent,
+   *   stopped being one, or was given different permissions. Newest first unless `opts.orderBy`
+   *   says otherwise
+   *
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
+   *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
+   *   that paging cannot repeat or skip a row
+   *
+   * @note {@link getOperationHistory} gives what was done to the Asset
+   * @note uses the middlewareV2
+   * @note supports pagination
+   */
+  public async getAgentHistory(
+    opts: MiddlewarePaginationOptions & {
+      orderBy?: AssetAgentHistoriesOrderBy | AssetAgentHistoriesOrderBy[];
+    } = {}
+  ): Promise<ResultSet<HistoricAgentChange>> {
+    const { context, id } = this;
+    const { size, start, orderBy } = opts;
+
+    const assetId = await getAssetIdForMiddleware(id, context);
+
+    const {
+      data: {
+        assetAgentHistories: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'assetAgentHistories'>>(
+      assetAgentHistoryQuery({ assetId }, size, start, orderBy)
+    );
+
+    const data = nodes.map(({ identityId, type, createdEvent }) => ({
+      identity: new Identity({ did: identityId }, context),
+      type,
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+      event: middlewareEventToEventIdentifier(createdEvent!),
+    }));
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data,
+      next: calculateNextKey(count, data.length, start),
+      count,
+    };
   }
 
   /**

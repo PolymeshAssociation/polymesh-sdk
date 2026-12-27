@@ -4,7 +4,6 @@ import {
   BaseAsset,
   Context,
   CustomPermissionGroup,
-  FungibleAsset,
   Identity,
   KnownPermissionGroup,
   Namespace,
@@ -15,6 +14,7 @@ import {
 import { assetAgentActionsQuery, assetAgentQuery } from '~/middleware/queries/externalAgents';
 import { AssetAgentActionsOrderBy, EventIdEnum, ModuleIdEnum, Query } from '~/middleware/types';
 import {
+  AgentOperation,
   Asset,
   AssetWithGroup,
   CheckPermissionsResult,
@@ -356,7 +356,8 @@ export class AssetPermissions extends Namespace<Identity> {
   >;
 
   /**
-   * Retrieve all Events triggered by Operations this Identity has performed on a specific Asset
+   * Retrieve all Events triggered by Operations this Identity has performed on a specific Asset,
+   *   with the module and the kind of each
    *
    * @param opts.moduleId - filters results by module
    * @param opts.eventId - filters results by event
@@ -371,12 +372,12 @@ export class AssetPermissions extends Namespace<Identity> {
    */
   public async getOperationHistory(
     opts: MiddlewarePaginationOptions & {
-      asset: string | FungibleAsset;
+      asset: string | BaseAsset;
       moduleId?: ModuleIdEnum;
       eventId?: EventIdEnum;
       orderBy?: AssetAgentActionsOrderBy | AssetAgentActionsOrderBy[];
     }
-  ): Promise<ResultSet<EventIdentifier>> {
+  ): Promise<ResultSet<AgentOperation>> {
     const {
       context,
       parent: { did },
@@ -404,10 +405,12 @@ export class AssetPermissions extends Namespace<Identity> {
       )
     );
 
-    const data = nodes.map(({ createdEvent }) =>
+    const data = nodes.map(({ createdEvent, ...node }) => ({
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      middlewareEventToEventIdentifier(createdEvent!)
-    );
+      ...middlewareEventToEventIdentifier(createdEvent!),
+      moduleId: node.palletName as ModuleIdEnum,
+      eventId: node.eventId,
+    }));
 
     const count = new BigNumber(totalCount);
     const next = calculateNextKey(count, data.length, start);
