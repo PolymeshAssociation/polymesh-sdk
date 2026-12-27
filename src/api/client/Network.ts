@@ -11,6 +11,7 @@ import {
   getExtrinsicFailure,
   pollForTransactionFinalization,
   subscribeForTransactionFinalization,
+  TransactionInclusionInfo,
 } from '~/base/utils';
 import { Account, Context, PolymeshError, transferPolyx } from '~/internal';
 import { eventsByArgs } from '~/middleware/queries/events';
@@ -29,6 +30,7 @@ import {
   SubmissionDetails,
   SubmissionOpts,
   TransactionArgument,
+  TransactionInclusion,
   TransactionPayloadInput,
   TransferPolyxParams,
   TxTag,
@@ -508,6 +510,11 @@ export class Network {
    *   `revive.ethTransact` extrinsic, so they are matched by their payload rather than by the
    *   extrinsic hash
    * @param args.timeout - milliseconds to wait before giving up. Defaults to waiting indefinitely
+   * @param args.onInBlock - called when the transaction is found in a block that isn't final yet,
+   *   with its location there and, if the chain refused it, the error. Called again if that block is
+   *   replaced and the transaction is found in a different one. The transaction's outcome is only
+   *   certain once this method returns or throws. May not be called at all if the block is already
+   *   final when the search reaches it
    *
    * @throws `TransactionTimeout` if the transaction is not found in time. It may still be included
    *   afterwards — this reports only that the search stopped
@@ -517,17 +524,29 @@ export class Network {
     txHash: string;
     isEthTxHash?: boolean;
     timeout?: number;
+    onInBlock?: (inclusion: TransactionInclusion) => void;
   }): Promise<SubmissionDetails> {
     const { context } = this;
-    const { startingBlock, txHash, isEthTxHash = false, timeout } = args;
+    const { startingBlock, txHash, isEthTxHash = false, timeout, onInBlock } = args;
 
     const matcher: ExtrinsicMatcher = isEthTxHash
       ? ethTransactKeccakMatcher(txHash)
       : extrinsicHashMatcher(context.createType('Hash', txHash));
 
+    // the scan outlives a timeout, so what it finds after this method has thrown is not reported
+    let isWatching = true;
+
+    const reportInclusion =
+      onInBlock &&
+      (({ txIndex, ...inclusion }: TransactionInclusionInfo): void => {
+        if (isWatching) {
+          onInBlock({ ...inclusion, transactionIndex: new BigNumber(txIndex) });
+        }
+      });
+
     const scanning = context.supportsSubscription()
-      ? subscribeForTransactionFinalization(matcher, startingBlock, context)
-      : pollForTransactionFinalization(matcher, startingBlock, context);
+      ? subscribeForTransactionFinalization(matcher, startingBlock, context, reportInclusion)
+      : pollForTransactionFinalization(matcher, startingBlock, context, undefined, reportInclusion);
 
     const result = await withTimeout(
       scanning,
@@ -539,7 +558,9 @@ export class Network {
             'The transaction was not found in a finalized block within the allotted time. It has not been cancelled and may still be included, so this can be retried',
           data: { txHash, startingBlock, timeout },
         })
-    );
+    ).finally(() => {
+      isWatching = false;
+    });
 
     const failureError = getExtrinsicFailure(result);
 

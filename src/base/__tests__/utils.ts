@@ -1,5 +1,5 @@
 import { SpRuntimeDispatchError } from '@polkadot/types/lookup';
-import { ISubmittableResult, TypeDef } from '@polkadot/types/types';
+import { Codec, ISubmittableResult, TypeDef } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
@@ -653,6 +653,306 @@ describe('pollForTransactionFinalization', () => {
       ).rejects.toThrowError(expectedError);
 
       expect(unsubFinalized).toHaveBeenCalled();
+    });
+  });
+
+  describe('a chain that re-organises', () => {
+    interface FakeBlock {
+      hash: string;
+      /* not set if the block doesn't carry the transaction */
+      outcome?: 'success' | 'failure';
+    }
+
+    /* blocks by height. Assigning a height again replaces the block there, as a re-org does */
+    let blocks: Record<string, FakeBlock>;
+    let sendBestHead: (height: number) => Promise<void>;
+    let sendFinalizedHead: (height: number) => Promise<void>;
+    let onInBlock: jest.Mock;
+
+    const failedEvent = {
+      phase: {
+        isApplyExtrinsic: true,
+        asApplyExtrinsic: { eq: (index: number): boolean => index === 0 },
+      },
+      event: {
+        section: 'system',
+        method: 'ExtrinsicFailed',
+        data: [{ isBadOrigin: true, type: 'BadOrigin' }],
+      },
+    };
+
+    const findByHash = (hash: unknown): FakeBlock =>
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+      Object.values(blocks).find(block => block.hash === String(hash))!;
+
+    const toHeader = (height: number): unknown => ({
+      number: dsMockUtils.createMockCompact(dsMockUtils.createMockU32(new BigNumber(height))),
+    });
+
+    const captureHeads = (
+      rpcName: 'subscribeNewHeads' | 'subscribeFinalizedHeads'
+    ): ((height: number) => Promise<void>) => {
+      let callback: (header: unknown) => void;
+
+      dsMockUtils.createRpcMock('chain', rpcName).mockImplementation((cb): Promise<jest.Mock> => {
+        callback = cb;
+
+        return Promise.resolve(jest.fn());
+      });
+
+      return async (height): Promise<void> => {
+        callback(toHeader(height));
+        await fakePromise(5);
+      };
+    };
+
+    beforeEach(() => {
+      blocks = {};
+      onInBlock = jest.fn();
+
+      context.createType.mockImplementation((_type, value) => value as Codec);
+
+      dsMockUtils
+        .createRpcMock('chain', 'getBlockHash')
+        .mockImplementation((height: string) =>
+          Promise.resolve(dsMockUtils.createMockBlockHash(blocks[height]?.hash))
+        );
+
+      dsMockUtils.createRpcMock('chain', 'getBlock').mockImplementation((hash: unknown) =>
+        Promise.resolve({
+          block: {
+            header: { hash, number: { unwrap: (): BigNumber => new BigNumber(0) } },
+            extrinsics: findByHash(hash).outcome ? [{ hash: txHash }] : [],
+          },
+        })
+      );
+
+      dsMockUtils.getApiInstance().at = jest.fn().mockImplementation((hash: unknown) => {
+        const events = findByHash(hash).outcome === 'failure' ? [failedEvent] : [];
+
+        return Promise.resolve({ query: { system: { events: () => Promise.resolve(events) } } });
+      });
+
+      sendBestHead = captureHeads('subscribeNewHeads');
+      sendFinalizedHead = captureHeads('subscribeFinalizedHeads');
+    });
+
+    describe('over a subscription', () => {
+      let watching: Promise<unknown>;
+
+      beforeEach(() => {
+        watching = subscribeForTransactionFinalization(
+          extrinsicHashMatcher(txHash),
+          startingBlock,
+          context,
+          onInBlock
+        );
+      });
+
+      it('should report the failure of a transaction before its block is final', async () => {
+        blocks[2] = { hash: '2a', outcome: 'failure' };
+        await sendBestHead(2);
+
+        expect(onInBlock).toHaveBeenCalledTimes(1);
+        expect(onInBlock).toHaveBeenCalledWith({
+          blockHash: '2a',
+          blockNumber: new BigNumber(2),
+          txIndex: 0,
+          error: expect.objectContaining({
+            code: ErrorCode.TransactionReverted,
+            message: 'Bad origin',
+          }),
+        });
+
+        await sendFinalizedHead(2);
+        await watching;
+      });
+
+      it('should not report an error if the transaction succeeded', async () => {
+        blocks[2] = { hash: '2a', outcome: 'success' };
+        await sendBestHead(2);
+
+        expect(onInBlock.mock.calls).toEqual([
+          [{ blockHash: '2a', blockNumber: new BigNumber(2), txIndex: 0 }],
+        ]);
+        expect(onInBlock.mock.calls[0][0]).not.toHaveProperty('error');
+      });
+
+      it('should report again when the transaction moves to a different block', async () => {
+        blocks[2] = { hash: '2a', outcome: 'failure' };
+        await sendBestHead(2);
+
+        // replaced by a longer fork that has the transaction one block later, where it succeeds
+        blocks[2] = { hash: '2b' };
+        blocks[3] = { hash: '3b', outcome: 'success' };
+        await sendBestHead(3);
+
+        expect(onInBlock).toHaveBeenCalledTimes(2);
+        expect(onInBlock).toHaveBeenLastCalledWith({
+          blockHash: '3b',
+          blockNumber: new BigNumber(3),
+          txIndex: 0,
+        });
+      });
+
+      it('should report again when the block is replaced by one at the same height', async () => {
+        blocks[2] = { hash: '2a', outcome: 'success' };
+        await sendBestHead(2);
+
+        blocks[2] = { hash: '2b', outcome: 'success' };
+        await sendBestHead(2);
+
+        expect(onInBlock.mock.calls.map(([{ blockHash }]) => blockHash)).toEqual(['2a', '2b']);
+      });
+
+      it('should report once while the block stays on the chain, or returns to it', async () => {
+        blocks[2] = { hash: '2a', outcome: 'success' };
+        await sendBestHead(2);
+
+        blocks[3] = { hash: '3a' };
+        await sendBestHead(3);
+
+        blocks[2] = { hash: '2b' };
+        await sendBestHead(2);
+
+        blocks[2] = { hash: '2a', outcome: 'success' };
+        await sendBestHead(3);
+
+        expect(onInBlock).toHaveBeenCalledTimes(1);
+      });
+
+      it('should find a transaction in a replacement for a block already checked', async () => {
+        blocks[2] = { hash: '2a' };
+        await sendBestHead(2);
+
+        blocks[2] = { hash: '2b', outcome: 'success' };
+        blocks[3] = { hash: '3b' };
+        await sendBestHead(3);
+
+        expect(onInBlock).toHaveBeenCalledTimes(1);
+        expect(onInBlock).toHaveBeenCalledWith(expect.objectContaining({ blockHash: '2b' }));
+      });
+
+      it('should not read a block again while it is still on the chain', async () => {
+        const getBlockMock = dsMockUtils.getApiInstance().rpc.chain
+          .getBlock as unknown as jest.Mock;
+
+        blocks[2] = { hash: '2a' };
+        await sendBestHead(2);
+
+        blocks[3] = { hash: '3a' };
+        await sendBestHead(3);
+
+        expect(getBlockMock.mock.calls.map(([hash]) => String(hash))).toEqual(['2a', '3a']);
+      });
+
+      it('should hold the report back until the outcome can be read', async () => {
+        const atMock = dsMockUtils.getApiInstance().at as unknown as jest.Mock;
+        atMock.mockRejectedValueOnce(new Error('state not available'));
+
+        blocks[2] = { hash: '2a', outcome: 'failure' };
+        await sendBestHead(2);
+
+        // reporting inclusion alone would read as a success
+        expect(onInBlock).not.toHaveBeenCalled();
+
+        blocks[3] = { hash: '3a' };
+        await sendBestHead(3);
+
+        expect(onInBlock).toHaveBeenCalledTimes(1);
+        expect(onInBlock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            blockHash: '2a',
+            error: expect.objectContaining({ code: ErrorCode.TransactionReverted }),
+          })
+        );
+      });
+    });
+
+    describe('when polling', () => {
+      /**
+       * Poll the chain, applying one step before each pass
+       */
+      const poll = (
+        steps: { best: number; finalized: number; changes?: [height: number, block: FakeBlock][] }[]
+      ): Promise<unknown> => {
+        const pending = [...steps];
+        let best = 0;
+
+        context.getLatestBlock.mockImplementation(() => {
+          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+          const step = pending.shift()!;
+          step.changes?.forEach(([height, block]) => {
+            blocks[height] = block;
+          });
+          best = step.best;
+
+          return Promise.resolve(new BigNumber(step.finalized));
+        });
+
+        dsMockUtils
+          .createRpcMock('chain', 'getHeader')
+          .mockImplementation(() => Promise.resolve(toHeader(best)));
+
+        return pollForTransactionFinalization(
+          extrinsicHashMatcher(txHash),
+          startingBlock,
+          context,
+          { delayMs: 0, maxAttempts: steps.length },
+          onInBlock
+        );
+      };
+
+      it('should report the outcome in each block the transaction is found in', async () => {
+        await poll([
+          { best: 2, finalized: 1, changes: [[2, { hash: '2a', outcome: 'failure' }]] },
+          { best: 2, finalized: 1 },
+          {
+            best: 3,
+            finalized: 1,
+            changes: [
+              [2, { hash: '2b' }],
+              [3, { hash: '3b', outcome: 'success' }],
+            ],
+          },
+          { best: 3, finalized: 3 },
+        ]);
+
+        expect(onInBlock.mock.calls).toEqual([
+          [
+            {
+              blockHash: '2a',
+              blockNumber: new BigNumber(2),
+              txIndex: 0,
+              error: expect.objectContaining({ code: ErrorCode.TransactionReverted }),
+            },
+          ],
+          [{ blockHash: '3b', blockNumber: new BigNumber(3), txIndex: 0 }],
+        ]);
+      });
+
+      it('should find a transaction in a replacement for a block already checked', async () => {
+        const result = await poll([
+          {
+            best: 3,
+            finalized: 1,
+            changes: [
+              [2, { hash: '2a' }],
+              [3, { hash: '3a' }],
+            ],
+          },
+          {
+            best: 3,
+            finalized: 3,
+            changes: [
+              [2, { hash: '2b', outcome: 'success' }],
+              [3, { hash: '3b' }],
+            ],
+          },
+        ]);
+
+        expect(result).toEqual(expect.objectContaining({ txIndex: 0, txHash }));
+      });
     });
   });
 

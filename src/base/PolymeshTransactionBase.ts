@@ -105,8 +105,22 @@ export abstract class PolymeshTransactionBase<
 
   /**
    * stores errors thrown while running the transaction (status: `Failed`, `Aborted`)
+   *
+   * Also set while the status is `InBlock` if the chain refused the transaction in that block, with
+   *   the `TransactionReverted` error the transaction will fail with once the block is final. If it
+   *   is not set when `InBlock` is reported, the transaction succeeded in that block. Neither is
+   *   certain until then, since a block that isn't final can still be replaced
    */
   public error?: PolymeshError | undefined;
+
+  /**
+   * whether the chain executed the transaction successfully in the block it is in (status:
+   *   `InBlock`, `Succeeded`, `Failed`). Not set before the transaction is found in a block
+   *
+   * While the status is `InBlock` this is what happened in a block that isn't final yet, so it can
+   *   still change: `InBlock` is reported again if the transaction ends up in a different block
+   */
+  public succeededInBlock?: boolean | undefined;
 
   /**
    * stores the transaction receipt (if successful)
@@ -333,6 +347,11 @@ export abstract class PolymeshTransactionBase<
    *   Certain transactions create Entities on the blockchain, and those Entities are returned
    *   for convenience. For example, when running a transaction that creates an Asset, the Asset itself
    *   is returned
+   *
+   * @note over a connection that supports subscriptions, this rejects as soon as the transaction
+   *   fails in a block, without waiting for that block to be final. In the rare case that the block
+   *   is then replaced, the transaction can end differently in the block that replaces it. Use
+   *   {@link broadcast}, whose `watch` settles on the finalized block alone, where that matters
    */
   public async run(): Promise<TransformedReturnValue> {
     if (this.hasRun) {
@@ -863,6 +882,9 @@ export abstract class PolymeshTransactionBase<
           // isCompleted implies status is one of: isFinalized, isInBlock or isError
           if (receipt.isInBlock) {
             const inBlockHash = status.asInBlock;
+            // if the extrinsic failed due to an on-chain error, we should handle it in a special way
+            const inBlockError = this.getReceiptFailure(receipt);
+            failureError = inBlockError;
             /*
              * this must be done to ensure that the block hash and number are set before the success event
              *   is emitted, and at the same time. We do not resolve or reject the containing promise until this
@@ -876,12 +898,12 @@ export abstract class PolymeshTransactionBase<
                 // we know that the index has to be set by the time the transaction is included in a block
                 // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
                 this.txIndex = new BigNumber(receipt.txIndex!);
+                this.error = inBlockError;
+                this.succeededInBlock = !inBlockError;
                 this.updateStatus(TransactionStatus.InBlock);
               })
             );
 
-            // if the extrinsic failed due to an on-chain error, we should handle it in a special way
-            failureError = this.getReceiptFailure(receipt);
             // extrinsic failed so we can unsubscribe
             isLastCallback = !!failureError;
           } else {
@@ -1019,15 +1041,32 @@ export abstract class PolymeshTransactionBase<
     const watchTimeout = timeout ?? submissionOpts.watchTimeout;
 
     /*
-     * report inclusion as soon as the transaction lands in a block, rather than leaving the caller
-     *   with no feedback for the whole finalization window. This matters most for an Ethereum
-     *   transaction the wallet broadcast, where block scanning is the only signal
-     *   available
+     * report inclusion, and whether the transaction failed, as soon as it lands in a block, rather
+     *   than leaving the caller with no feedback for the whole finalization window. This matters
+     *   most for an Ethereum transaction the wallet broadcast, where block scanning is the only
+     *   signal available
+     *
+     * the scan outlives a timeout, so what it finds afterwards is ignored. Otherwise a retried
+     *   `watch` would have two scans reporting the same block
      */
-    const onInBlock = ({ blockHash, blockNumber, txIndex }: TransactionInclusionInfo): void => {
+    let isWatching = true;
+
+    const onInBlock = ({
+      blockHash,
+      blockNumber,
+      txIndex,
+      error,
+    }: TransactionInclusionInfo): void => {
+      if (!isWatching) {
+        return;
+      }
+
       this.blockHash = blockHash;
       this.blockNumber = blockNumber;
       this.txIndex = new BigNumber(txIndex);
+      // cleared if the transaction moved from a block where it failed to one where it did not
+      this.error = error;
+      this.succeededInBlock = !error;
       this.updateStatus(TransactionStatus.InBlock);
     };
 
@@ -1056,7 +1095,9 @@ export abstract class PolymeshTransactionBase<
             watchTimeout,
           },
         })
-    );
+    ).finally(() => {
+      isWatching = false;
+    });
 
     this.blockHash = hashToString(finalizedReceipt.status.asFinalized);
     this.blockNumber = u32ToBigNumber(finalizedReceipt.blockNumber!);
@@ -1064,10 +1105,14 @@ export abstract class PolymeshTransactionBase<
 
     // if the extrinsic failed due to an on-chain error, we should handle it in a special way
     const failureError = this.getReceiptFailure(finalizedReceipt);
+    this.succeededInBlock = !failureError;
 
     if (failureError) {
       throw failureError;
     }
+
+    // a failure seen in a block that was later replaced does not apply to the finalized one
+    this.error = undefined;
 
     return finalizedReceipt;
   }

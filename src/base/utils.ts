@@ -318,13 +318,17 @@ export const extrinsicHashMatcher = (txHash: Hash): ExtrinsicMatcher => {
 /**
  * @hidden
  *
- * Where a transaction was found, reported as soon as it is included in a block — before that
- *   block is finalized
+ * Where a transaction was found and whether it failed there, reported as soon as it is included in
+ *   a block — before that block is finalized
  */
 export interface TransactionInclusionInfo {
   blockHash: string;
   blockNumber: BigNumber;
   txIndex: number;
+  /**
+   * why the chain refused the extrinsic in this block. Not set if it succeeded
+   */
+  error?: PolymeshError;
 }
 
 /**
@@ -353,9 +357,12 @@ async function getLocationInfoForTx(
 ): Promise<{
   locationInfo: LocatedTransaction | undefined;
   latestBlockNumber: BigNumber;
+  /* not set if no block was checked */
+  latestBlockHash: string | undefined;
 }> {
   let locationInfo: LocatedTransaction | undefined;
   let highestCheckedBlock = lastCheckedBlock;
+  let highestCheckedHash: string | undefined;
 
   if (!headBlockNumber.eq(lastCheckedBlock)) {
     const blocksToCheck: u32[] = [];
@@ -412,37 +419,26 @@ async function getLocationInfoForTx(
 
     if (lastCandidate) {
       highestCheckedBlock = lastCandidate.blockNumber;
+      highestCheckedHash = lastCandidate.hash.toString();
     }
   }
 
-  return { locationInfo, latestBlockNumber: highestCheckedBlock };
+  return {
+    locationInfo,
+    latestBlockNumber: highestCheckedBlock,
+    latestBlockHash: highestCheckedHash,
+  };
 }
 
 /**
  * @hidden
  *
- * given a way of recognizing a transaction, this will poll the chain until it is included in a
- *   finalized block
- *
- * @note this method should only be used when there is no subscription support for efficiency
- *
- * @throws if transaction is not found after a certain amount of time
- *
- * @param matcher Predicate that recognizes the submitted extrinsic in a block's body. Use
- *   {@link base/utils!extrinsicHashMatcher | extrinsicHashMatcher} for the native path
- * @param startingBlock The block number from before the transaction was submitted
- * @param context
- * @param pollOptions Controls max time to poll, defaults should be OK (finalization takes ~15 seconds)
- * @returns
+ * Assemble the `SubmittableResult` for a transaction that has been located in a block, reading back
+ *   the events belonging to it
  */
-/**
- * @hidden
- *
- * Assemble the `SubmittableResult` for a transaction that has been located in a finalized block,
- *   reading back the events belonging to it
- */
-const buildFinalizedResult = async (
+const buildLocatedResult = async (
   locationInfo: { block: SignedBlock; txIndex: number },
+  status: 'InBlock' | 'Finalized',
   context: Context
 ): Promise<SubmittableResult> => {
   const queryAt = await context.polymeshApi.at(locationInfo.block.block.header.hash);
@@ -457,7 +453,7 @@ const buildFinalizedResult = async (
   });
 
   const blockHash = locationInfo.block.block.header.hash;
-  const rawStatus = createRawExtrinsicStatus('Finalized', blockHash, context);
+  const rawStatus = createRawExtrinsicStatus(status, blockHash, context);
 
   /*
    * the hash is read back from the located extrinsic rather than taken from the caller, since
@@ -479,12 +475,116 @@ const buildFinalizedResult = async (
 /**
  * @hidden
  *
+ * Build a function that reports where a transaction was included, along with its outcome there.
+ *   It reports once per block, so finding the transaction in a different block after a re-org is
+ *   reported again
+ *
+ * The outcome is part of what is reported, so when it can't be read nothing is reported and the
+ *   function resolves to `false`: passing the location on by itself would read as a success. The
+ *   block isn't final, so this is no reason to stop looking for the transaction
+ */
+const createInclusionReporter = (
+  context: Context,
+  onInBlock: (info: TransactionInclusionInfo) => void
+): ((locationInfo: LocatedTransaction) => Promise<boolean>) => {
+  let reportedHash: string | undefined;
+
+  return async (locationInfo): Promise<boolean> => {
+    const { blockHash, blockNumber, txIndex } = locationInfo;
+
+    if (blockHash === reportedHash) {
+      return true;
+    }
+
+    let error: PolymeshError | undefined;
+
+    try {
+      error = getExtrinsicFailure(await buildLocatedResult(locationInfo, 'InBlock', context));
+    } catch {
+      return false;
+    }
+
+    reportedHash = blockHash;
+    onInBlock({ blockHash, blockNumber, txIndex, ...(error && { error }) });
+
+    return true;
+  };
+};
+
+/**
+ * @hidden
+ *
+ * Build a function that scans up to a new best head, reporting the transaction's inclusion
+ *
+ * Best blocks can be re-organised away, so the hash of the last one checked is kept. While it is
+ *   still on the chain so is everything below it, and only newer blocks need checking. Once it is
+ *   not, the scan starts again from `finalizedBlock`, which can't have changed
+ */
+const createBestHeadScanner = (
+  matcher: ExtrinsicMatcher,
+  context: Context,
+  onInBlock: (info: TransactionInclusionInfo) => void
+): ((headNumber: BigNumber, finalizedBlock: BigNumber) => Promise<void>) => {
+  const reportInclusion = createInclusionReporter(context, onInBlock);
+  let lastChecked: { blockNumber: BigNumber; blockHash: string; hasTx: boolean } | undefined;
+
+  return async (headNumber, finalizedBlock): Promise<void> => {
+    if (lastChecked) {
+      const currentHash = await context.polymeshApi.rpc.chain.getBlockHash(
+        bigNumberToU32(lastChecked.blockNumber, context)
+      );
+
+      if (currentHash.toString() !== lastChecked.blockHash) {
+        lastChecked = undefined;
+      } else if (lastChecked.hasTx) {
+        return;
+      }
+    }
+
+    const { locationInfo, latestBlockNumber, latestBlockHash } = await getLocationInfoForTx(
+      matcher,
+      context,
+      lastChecked?.blockNumber ?? finalizedBlock,
+      headNumber
+    );
+
+    if (locationInfo) {
+      const { blockNumber, blockHash } = locationInfo;
+
+      // if the outcome could not be read, the next head tries again
+      if (await reportInclusion(locationInfo)) {
+        lastChecked = { blockNumber, blockHash, hasTx: true };
+      }
+    } else if (latestBlockHash) {
+      lastChecked = { blockNumber: latestBlockNumber, blockHash: latestBlockHash, hasTx: false };
+    }
+  };
+};
+
+/**
+ * @hidden
+ *
  * Finalization is expected to take ~15 seconds, so the defaults allow for twice that
  */
 const DEFAULT_POLL_OPTIONS = { delayMs: 3000, maxAttempts: 10 };
 
 /**
  * @hidden
+ *
+ * given a way of recognizing a transaction, this will poll the chain until it is included in a
+ *   finalized block
+ *
+ * @note this method should only be used when there is no subscription support for efficiency
+ *
+ * @throws if transaction is not found after a certain amount of time
+ *
+ * @param matcher Predicate that recognizes the submitted extrinsic in a block's body. Use
+ *   {@link base/utils!extrinsicHashMatcher | extrinsicHashMatcher} for the native path
+ * @param startingBlock The block number from before the transaction was submitted
+ * @param context
+ * @param pollOptions Controls max time to poll, defaults should be OK (finalization takes ~15 seconds)
+ * @param onInBlock Called with the transaction's location and outcome when it is found in a block
+ *   that isn't final yet, and again if it is later found in a different one
  */
 export const pollForTransactionFinalization = async (
   matcher: ExtrinsicMatcher,
@@ -495,7 +595,7 @@ export const pollForTransactionFinalization = async (
 ): Promise<SubmittableResult> => {
   let lastCheckedBlock = startingBlock;
   let locationInfo: { block: SignedBlock; txIndex: number } | undefined;
-  let notifiedInclusion = false;
+  const reportInclusion = onInBlock && createInclusionReporter(context, onInBlock);
 
   const { delayMs, maxAttempts } = pollOptions;
 
@@ -524,30 +624,24 @@ export const pollForTransactionFinalization = async (
     );
 
     if (result.locationInfo) {
-      const includedIn = result.locationInfo.blockNumber;
-
-      if (finalizedBlockNumber.gte(includedIn)) {
+      if (finalizedBlockNumber.gte(result.locationInfo.blockNumber)) {
         // the containing block is already finalized, so this location is authoritative
         locationInfo = result.locationInfo;
-      } else if (onInBlock && !notifiedInclusion) {
-        notifiedInclusion = true;
-
-        onInBlock({
-          blockHash: result.locationInfo.blockHash,
-          blockNumber: includedIn,
-          txIndex: result.locationInfo.txIndex,
-        });
+      } else {
+        // each pass depends on the one before, so they run one after another
+        await reportInclusion?.(result.locationInfo); // NOSONAR
       }
-
-      /*
-       * Found but not yet finalized — do not advance `lastCheckedBlock` past it, so the next pass
-       *   re-reads the canonical block at that height. If the chain re-organised, the matcher
-       *   simply will not match there again and the search continues
-       */
-      lastCheckedBlock = includedIn.minus(1);
-    } else {
-      lastCheckedBlock = result.latestBlockNumber;
     }
+
+    /*
+     * Blocks above the finalized head can still be re-organised away, so they are read again on the
+     *   next pass, whether or not the transaction was in them. Skipping them would lose a
+     *   transaction that moved to, or first appeared in, a different block at a height already seen
+     */
+    lastCheckedBlock = BigNumber.max(
+      lastCheckedBlock,
+      BigNumber.min(result.latestBlockNumber, finalizedBlockNumber)
+    );
 
     if (!locationInfo) {
       await delay(delayMs);
@@ -561,7 +655,7 @@ export const pollForTransactionFinalization = async (
     });
   }
 
-  return buildFinalizedResult(locationInfo, context);
+  return buildLocatedResult(locationInfo, 'Finalized', context);
 };
 
 /**
@@ -581,9 +675,9 @@ const DEFAULT_SUBSCRIPTION_OPTIONS = { maxFinalizedBlocks: 10 };
  *
  * Two independent scans run off two subscriptions:
  *
- * - **new heads** are advisory. They exist only to report inclusion early, via `onInBlock`. A
- *   block seen here may still be re-organised away, which is harmless because nothing but a
- *   progress callback depends on it
+ * - **new heads** are advisory. They exist only to report inclusion and its outcome early, via
+ *   `onInBlock`. A block seen here may still be re-organised away, in which case `onInBlock` is
+ *   called again if the transaction turns up in a different one
  * - **finalized heads** are authoritative. The resolved result always comes from a finalized
  *   block, so a re-org cannot produce a wrong result — the transaction simply will not be found
  *   at that height on the canonical chain, and the scan continues
@@ -598,11 +692,10 @@ export const subscribeForTransactionFinalization = (
   { maxFinalizedBlocks } = DEFAULT_SUBSCRIPTION_OPTIONS
 ): Promise<SubmittableResult> => {
   const { chain } = context.polymeshApi.rpc;
+  const scanBestHead = onInBlock && createBestHeadScanner(matcher, context, onInBlock);
 
   return new Promise<SubmittableResult>((resolve, reject) => {
-    let lastBestBlock = startingBlock;
     let lastFinalizedBlock = startingBlock;
-    let notifiedInclusion = false;
     let settled = false;
     let finalizedBlocksSeen = 0;
     const unsubscribers: Promise<UnsubCallback>[] = [];
@@ -642,29 +735,11 @@ export const subscribeForTransactionFinalization = (
      * Advisory scan of the best head — reports inclusion early and nothing more
      */
     const scanBest = async (header: Header): Promise<void> => {
-      if (settled || !onInBlock || notifiedInclusion) {
+      if (settled || !scanBestHead) {
         return;
       }
 
-      const headNumber = u32ToBigNumber(header.number.unwrap());
-      const { locationInfo, latestBlockNumber } = await getLocationInfoForTx(
-        matcher,
-        context,
-        lastBestBlock,
-        headNumber
-      );
-
-      if (locationInfo) {
-        notifiedInclusion = true;
-
-        onInBlock({
-          blockHash: locationInfo.blockHash,
-          blockNumber: locationInfo.blockNumber,
-          txIndex: locationInfo.txIndex,
-        });
-      }
-
-      lastBestBlock = locationInfo ? locationInfo.blockNumber : latestBlockNumber;
+      await scanBestHead(u32ToBigNumber(header.number.unwrap()), lastFinalizedBlock);
     };
 
     /**
@@ -686,7 +761,7 @@ export const subscribeForTransactionFinalization = (
       );
 
       if (locationInfo) {
-        const result = await buildFinalizedResult(locationInfo, context);
+        const result = await buildLocatedResult(locationInfo, 'Finalized', context);
 
         settle(() => resolve(result));
 

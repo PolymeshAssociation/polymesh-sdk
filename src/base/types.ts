@@ -53,6 +53,10 @@ export interface TransactionBroadcastHandle<ReturnValue> {
    * Safe to retry if it times out — nothing is resubmitted, the search simply resumes. Calling it
    *   while a previous call is still in flight throws
    *
+   * The transaction moves to `InBlock` as soon as it is in a block, before that block is final, with
+   *   its `succeededInBlock` saying whether it worked and its `error` set if not. This still waits
+   *   for the finalized block before returning or throwing, since the earlier block can be replaced
+   *
    * @param opts.timeout - milliseconds to wait before giving up. Overrides `submission.watchTimeout`
    *   from the Procedure options. Defaults to waiting indefinitely
    *
@@ -76,7 +80,11 @@ export enum TransactionStatus {
    */
   Running = 'Running',
   /**
-   * the transaction is in a block
+   * the transaction is in a block, which isn't final yet. The transaction's `succeededInBlock`
+   *   says whether the chain executed it successfully there, and its `error` is set if not.
+   *   Reported again if the block is replaced and the transaction is found in a different one.
+   *   It is not withdrawn in between: until then the status, `succeededInBlock` and `error`
+   *   describe the last block the transaction was seen in, even if that block is gone
    */
   InBlock = 'InBlock',
   /**

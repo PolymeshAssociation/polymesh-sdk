@@ -1096,7 +1096,13 @@ describe('Network Class', () => {
       });
 
       expect(hashMatcherSpy).toHaveBeenCalled();
-      expect(pollSpy).toHaveBeenCalledWith(matcher, new BigNumber(100), context);
+      expect(pollSpy).toHaveBeenCalledWith(
+        matcher,
+        new BigNumber(100),
+        context,
+        undefined,
+        undefined
+      );
       expect(result).toEqual({
         blockHash: 'blockHash',
         transactionHash: '0xtxhash',
@@ -1128,7 +1134,13 @@ describe('Network Class', () => {
 
       expect(keccakMatcherSpy).toHaveBeenCalledWith('0xethtxhash');
       expect(hashMatcherSpy).not.toHaveBeenCalled();
-      expect(pollSpy).toHaveBeenCalledWith(matcher, new BigNumber(100), context);
+      expect(pollSpy).toHaveBeenCalledWith(
+        matcher,
+        new BigNumber(100),
+        context,
+        undefined,
+        undefined
+      );
     });
 
     it('should subscribe rather than poll when the connection supports it', async () => {
@@ -1144,6 +1156,62 @@ describe('Network Class', () => {
       });
 
       expect(subscribeSpy).toHaveBeenCalled();
+    });
+
+    it('should report each inclusion and its outcome to onInBlock', async () => {
+      const error = new PolymeshError({ code: ErrorCode.TransactionReverted, message: 'failed' });
+      const blockNumber = new BigNumber(100);
+
+      jest
+        .spyOn(baseUtils, 'pollForTransactionFinalization')
+        .mockImplementation((_matcher, _startingBlock, _context, _pollOptions, report) => {
+          report?.({ blockHash: 'firstHash', blockNumber, txIndex: 1, error });
+          report?.({ blockHash: 'secondHash', blockNumber, txIndex: 2 });
+
+          return Promise.resolve(fakeReceipt);
+        });
+
+      const onInBlock = jest.fn();
+
+      await network.watchTransaction({
+        startingBlock: new BigNumber(100),
+        txHash: '0xtxhash',
+        onInBlock,
+      });
+
+      expect(onInBlock.mock.calls).toEqual([
+        [{ blockHash: 'firstHash', blockNumber, transactionIndex: new BigNumber(1), error }],
+        [{ blockHash: 'secondHash', blockNumber, transactionIndex: new BigNumber(2) }],
+      ]);
+    });
+
+    it('should not call onInBlock after it has timed out', async () => {
+      let report: ((info: baseUtils.TransactionInclusionInfo) => void) | undefined;
+
+      jest
+        .spyOn(baseUtils, 'subscribeForTransactionFinalization')
+        .mockImplementation((_matcher, _startingBlock, _context, reportInclusion) => {
+          report = reportInclusion;
+
+          return new Promise(noop);
+        });
+      context.supportsSubscription.mockReturnValue(true);
+
+      const onInBlock = jest.fn();
+
+      await expect(
+        network.watchTransaction({
+          startingBlock: new BigNumber(100),
+          txHash: '0xtxhash',
+          timeout: 5,
+          onInBlock,
+        })
+      ).rejects.toThrow(expect.objectContaining({ code: ErrorCode.TransactionTimeout }));
+
+      expect(report).toBeDefined();
+      report?.({ blockHash: 'someHash', blockNumber: new BigNumber(100), txIndex: 1 });
+
+      expect(onInBlock).not.toHaveBeenCalled();
     });
 
     it('should throw a TransactionTimeout if the transaction is not found in time', async () => {

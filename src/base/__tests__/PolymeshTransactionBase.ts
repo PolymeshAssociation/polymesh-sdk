@@ -342,6 +342,35 @@ describe('Polymesh Transaction Base class', () => {
       expect(tx.status).toBe(TransactionStatus.Aborted);
     });
 
+    it('should report the failure in the block before rejecting with it', async () => {
+      const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker', {
+        autoResolve: false,
+      });
+      const tx = new PolymeshTransaction(
+        { ...txSpec, transaction, args: tuple('FAILS_IN_BLOCK'), resolver: undefined },
+        context
+      );
+      const seen: unknown[] = [];
+      tx.onStatusChange(({ status, succeededInBlock, error }) =>
+        seen.push([status, succeededInBlock, error?.message])
+      );
+
+      const runPromise = tx.run();
+      await fakePromise(3);
+
+      dsMockUtils.updateTxStatus(
+        transaction,
+        dsMockUtils.MockTxStatus.Failed,
+        dsMockUtils.TxFailReason.BadOrigin
+      );
+
+      await expect(runPromise).rejects.toThrow('Bad origin');
+      expect(seen.slice(-2)).toEqual([
+        [TransactionStatus.InBlock, false, 'Bad origin'],
+        [TransactionStatus.Failed, false, 'Bad origin'],
+      ]);
+    });
+
     it('should throw an error when the transaction fails', async () => {
       let transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker', {
         autoResolve: false,
@@ -3046,6 +3075,130 @@ describe('Polymesh Transaction Base class', () => {
         expect(tx.blockHash).toBe('inBlockHash');
         expect(tx.blockNumber).toEqual(new BigNumber(100));
         expect(tx.txIndex).toEqual(new BigNumber(3));
+      });
+
+      describe('outcome while in a block', () => {
+        const revertError = new PolymeshError({
+          code: ErrorCode.TransactionReverted,
+          message: 'Bad origin',
+        });
+        const failedInclusion = {
+          blockHash: 'firstHash',
+          blockNumber: new BigNumber(100),
+          txIndex: 3,
+          error: revertError,
+        };
+
+        /**
+         * Start watching a broadcast transaction, with control over what the block scan reports
+         */
+        const startWatching = async (
+          timeout?: number
+        ): Promise<{
+          tx: PolymeshTransaction<string, string, [string]>;
+          watching: Promise<string>;
+          reportInBlock: (info: baseUtils.TransactionInclusionInfo) => void;
+          finalize: (receipt: SubmittableResult) => void;
+          seen: unknown[];
+        }> => {
+          const { tx } = buildWalletBroadcastTx('resolved value');
+          let reportInBlock: (info: baseUtils.TransactionInclusionInfo) => void = noop;
+          let finalize: (receipt: SubmittableResult) => void = noop;
+
+          jest
+            .spyOn(baseUtils, 'pollForTransactionFinalization')
+            .mockImplementation((_matcher, _startingBlock, _context, _pollOptions, onInBlock) => {
+              reportInBlock = onInBlock ?? noop;
+
+              return new Promise(resolve => {
+                finalize = resolve;
+              });
+            });
+
+          const seen: unknown[] = [];
+          const { watch } = await tx.broadcast();
+          tx.onStatusChange(({ status, blockHash, error, succeededInBlock }) =>
+            seen.push({ status, blockHash, error, succeededInBlock })
+          );
+
+          const watching = watch(timeout ? { timeout } : {});
+          watching.catch(noop);
+
+          return { tx, watching, reportInBlock, finalize, seen };
+        };
+
+        it('should set the error if the transaction failed, without rejecting', async () => {
+          const { tx, watching, reportInBlock, seen } = await startWatching();
+          const settled = jest.fn();
+          watching.then(settled, settled);
+
+          reportInBlock(failedInclusion);
+          await fakePromise();
+
+          expect(tx.status).toBe(TransactionStatus.InBlock);
+          expect(seen).toEqual([
+            {
+              status: TransactionStatus.InBlock,
+              blockHash: 'firstHash',
+              error: revertError,
+              succeededInBlock: false,
+            },
+          ]);
+          expect(settled).not.toHaveBeenCalled();
+        });
+
+        it('should report again, without the error, if a later block has it succeed', async () => {
+          const { reportInBlock, seen } = await startWatching();
+
+          reportInBlock(failedInclusion);
+          reportInBlock({
+            blockHash: 'secondHash',
+            blockNumber: new BigNumber(101),
+            txIndex: 1,
+          });
+
+          expect(seen).toEqual([
+            {
+              status: TransactionStatus.InBlock,
+              blockHash: 'firstHash',
+              error: revertError,
+              succeededInBlock: false,
+            },
+            {
+              status: TransactionStatus.InBlock,
+              blockHash: 'secondHash',
+              error: undefined,
+              succeededInBlock: true,
+            },
+          ]);
+        });
+
+        it('should clear the error if the transaction succeeded in the final block', async () => {
+          const { tx, watching, reportInBlock, finalize } = await startWatching();
+
+          reportInBlock(failedInclusion);
+          finalize(fakeReceipt());
+
+          await expect(watching).resolves.toBe('resolved value');
+          expect(tx.status).toBe(TransactionStatus.Succeeded);
+          expect(tx.error).toBeUndefined();
+          expect(tx.succeededInBlock).toBe(true);
+        });
+
+        it('should ignore what the scan finds after the watch has timed out', async () => {
+          const { tx, watching, reportInBlock, seen } = await startWatching(5000);
+
+          await fakePromise();
+          jest.advanceTimersByTime(5000);
+          await expect(watching).rejects.toThrow(
+            expect.objectContaining({ code: ErrorCode.TransactionTimeout })
+          );
+
+          reportInBlock(failedInclusion);
+
+          expect(seen).toEqual([]);
+          expect(tx.status).toBe(TransactionStatus.Running);
+        });
       });
 
       it('should subscribe for the block scan where the connection supports it', async () => {

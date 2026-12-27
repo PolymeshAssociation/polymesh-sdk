@@ -10,6 +10,7 @@ import {
   Identity,
   InstructionStatusEnum,
   MiddlewarePaginationOptions,
+  PolymeshError,
   TxTag,
 } from '~/types';
 
@@ -67,6 +68,19 @@ export interface SubmissionDetails {
    * The raw result of the transaction. Contains event data for the transaction
    */
   result: ISubmittableResult;
+}
+
+/**
+ * Where a transaction was included and whether it failed there, known before the block is final
+ */
+export interface TransactionInclusion {
+  blockHash: string;
+  blockNumber: BigNumber;
+  transactionIndex: BigNumber;
+  /**
+   * why the chain refused the transaction in this block. Not set if the transaction succeeded
+   */
+  error?: PolymeshError;
 }
 
 /**
