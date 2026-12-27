@@ -76,9 +76,11 @@ export async function prepareMultiSigProposalEvaluation(
     });
   }
 
-  const totalVotes = approvalAmount.plus(rejectionAmount).toNumber();
+  // creating a proposal approves it, and the chain lets its creator reject it until anyone else votes
+  const onlyCreatorVoted = approvalAmount.eq(1) && rejectionAmount.isZero();
+  const canVoterReject = action === MultiSigProposalAction.Reject && onlyCreatorVoted;
 
-  if (boolToBoolean(hasVoted) && totalVotes > 1) {
+  if (boolToBoolean(hasVoted) && !canVoterReject) {
     throw new PolymeshError({
       code: ErrorCode.UnmetPrerequisite,
       message: 'The signing Account has already voted for this MultiSig Proposal',

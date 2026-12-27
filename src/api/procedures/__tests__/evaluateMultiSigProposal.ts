@@ -354,6 +354,45 @@ describe('evaluateMultiSigProposal', () => {
     });
   });
 
+  describe("a signer's own proposal", () => {
+    beforeEach(() => {
+      votesQuery.mockResolvedValue(dsMockUtils.createMockBool(true));
+    });
+
+    it('should be rejected while nobody else has voted', async () => {
+      const proc = procedureMockUtils.getInstance<MultiSigProposalVoteParams, void>(mockContext);
+
+      const transaction = dsMockUtils.createTxMock('multiSig', 'reject');
+
+      const result = await prepareMultiSigProposalEvaluation.call(proc, {
+        proposal,
+        action: MultiSigProposalAction.Reject,
+      });
+
+      expect(result).toEqual(
+        expect.objectContaining({ transaction, args: [rawMultiSigAccount, rawProposalId] })
+      );
+    });
+
+    it.each([
+      ['approved again', MultiSigProposalAction.Approve, 1, 0],
+      ['rejected once another signer has approved', MultiSigProposalAction.Reject, 2, 0],
+      ['rejected once another signer has rejected', MultiSigProposalAction.Reject, 1, 1],
+    ])('should not be %s', async (_, action, approvals, rejections) => {
+      const proc = procedureMockUtils.getInstance<MultiSigProposalVoteParams, void>(mockContext);
+
+      jest.spyOn(proposal, 'details').mockResolvedValue({
+        ...proposalDetails,
+        approvalAmount: new BigNumber(approvals),
+        rejectionAmount: new BigNumber(rejections),
+      });
+
+      await expect(
+        prepareMultiSigProposalEvaluation.call(proc, { proposal, action })
+      ).rejects.toThrow('The signing Account has already voted for this MultiSig Proposal');
+    });
+  });
+
   describe('evaluateMultiSigProposal', () => {
     it('should return new Procedure called with prepareMultiSigProposalEvaluation', () => {
       const result = evaluateMultiSigProposal();

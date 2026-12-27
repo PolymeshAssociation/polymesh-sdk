@@ -95,6 +95,10 @@ export class MultiSigProposal extends Entity<UniqueIdentifiers, HumanReadable> {
 
   /**
    * Reject this MultiSig proposal
+   *
+   * @note the signer that created the proposal can reject it until another signer votes, which closes
+   *   it at once. Chains from v8.0.0 that lack the fix for this refuse that transaction before it
+   *   runs, with `Custom error: 5`
    */
   public reject: NoArgsProcedureMethod<void>;
 
