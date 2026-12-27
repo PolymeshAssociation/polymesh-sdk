@@ -1345,7 +1345,7 @@ describe('Polymesh Transaction Base class', () => {
         autoResolve: MockTxStatus.Succeeded,
       });
 
-      const expiry = new Date('10/14/1987');
+      const expiry = new Date(Date.now() + 60000);
 
       const dateToMomentSpy = jest.spyOn(utilsConversionModule, 'dateToMoment');
 
@@ -1364,6 +1364,62 @@ describe('Polymesh Transaction Base class', () => {
       await tx.runAsProposal();
 
       expect(dateToMomentSpy).toHaveBeenCalledWith(expiry, context);
+    });
+
+    it('should use the expiry it is given over the one the transaction was prepared with', async () => {
+      const createProposal = dsMockUtils.createTxMock('multiSig', 'createProposal', {
+        autoResolve: MockTxStatus.Succeeded,
+      });
+
+      const preparedExpiry = new Date(Date.now() + 60000);
+      const expiry = new Date(Date.now() + 120000);
+      const rawExpiry = dsMockUtils.createMockMoment(new BigNumber(expiry.getTime()));
+
+      when(jest.spyOn(utilsConversionModule, 'dateToMoment'))
+        .calledWith(expiry, context)
+        .mockReturnValue(rawExpiry);
+
+      const tx = new PolymeshTransaction(
+        {
+          ...txSpec,
+          transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+          args: tuple('A_TICKER'),
+          resolver: 3,
+          multiSig,
+          multiSigOpts: { expiry: preparedExpiry },
+        },
+        context
+      );
+
+      await tx.runAsProposal({ expiry });
+
+      expect(createProposal).toHaveBeenLastCalledWith(undefined, expect.anything(), rawExpiry);
+    });
+
+    it('should refuse an expiry that has passed, and let the transaction be proposed with another', async () => {
+      dsMockUtils.createTxMock('multiSig', 'createProposal', {
+        autoResolve: MockTxStatus.Succeeded,
+      });
+
+      const tx = new PolymeshTransaction(
+        {
+          ...txSpec,
+          transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+          args: tuple('A_TICKER'),
+          resolver: 3,
+          multiSig,
+        },
+        context
+      );
+
+      await expect(tx.runAsProposal({ expiry: new Date('10/14/1987') })).rejects.toThrow(
+        'The expiry of a MultiSig proposal must be in the future'
+      );
+      expect(tx.status).toBe(TransactionStatus.Idle);
+
+      await expect(
+        tx.runAsProposal({ expiry: new Date(Date.now() + 60000) })
+      ).resolves.toBeInstanceOf(MultiSigProposal);
     });
 
     it('should throw an error if trying to run a transaction that already ran', async () => {
@@ -1576,6 +1632,15 @@ describe('Polymesh Transaction Base class', () => {
         // watching again returns the same proposal without scanning again
         await expect(handle.watch()).resolves.toBe(proposal);
         expect(pollSpy).toHaveBeenCalledTimes(1);
+      });
+
+      it('should propose with the expiry it is given', async () => {
+        const dateToMomentSpy = jest.spyOn(utilsConversionModule, 'dateToMoment');
+        const expiry = new Date(Date.now() + 60000);
+
+        await buildProposalTx().broadcastAsProposal({ expiry });
+
+        expect(dateToMomentSpy).toHaveBeenCalledWith(expiry, context);
       });
 
       it('should run preRunValidation as a proposal', async () => {

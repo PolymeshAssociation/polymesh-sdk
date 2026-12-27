@@ -344,8 +344,13 @@ export abstract class PolymeshTransactionBase<
 
   /**
    * Run the transaction as a multiSig proposal
+   *
+   * @param opts.expiry - when the proposal lapses if it has not been executed or rejected. Replaces
+   *   any `multiSigOpts.expiry` the transaction was prepared with, which applies if this is left out
+   *
+   * @throws if the expiry is not in the future
    */
-  public async runAsProposal(): Promise<MultiSigProposal> {
+  public async runAsProposal(opts?: MultiSigProcedureOpt): Promise<MultiSigProposal> {
     if (this.hasRun) {
       throw new PolymeshError({
         code: ErrorCode.General,
@@ -364,6 +369,8 @@ export abstract class PolymeshTransactionBase<
       });
     }
 
+    this.setProposalOpts(opts);
+
     let receipt: ISubmittableResult;
 
     try {
@@ -381,6 +388,30 @@ export abstract class PolymeshTransactionBase<
     }
 
     return this.resolveProposal(receipt, multiSig);
+  }
+
+  /**
+   * @hidden
+   *
+   * Apply the options given when proposing over those the transaction was prepared with, and refuse
+   *   an expiry the chain would not accept
+   */
+  private setProposalOpts(opts: MultiSigProcedureOpt | undefined): void {
+    const expiry = opts?.expiry ?? this.multiSigOpts.expiry;
+
+    if (!expiry) {
+      return;
+    }
+
+    if (expiry <= new Date()) {
+      throw new PolymeshError({
+        code: ErrorCode.ValidationError,
+        message: 'The expiry of a MultiSig proposal must be in the future',
+        data: { expiry },
+      });
+    }
+
+    this.multiSigOpts = { ...this.multiSigOpts, expiry };
   }
 
   /**
@@ -496,11 +527,17 @@ export abstract class PolymeshTransactionBase<
    *   This is {@link runAsProposal} split the way {@link broadcast} splits {@link run}: the returned
    *   handle's `watch` resolves to the proposal `runAsProposal` would have returned
    *
+   * @param opts.expiry - when the proposal lapses if it has not been executed or rejected. Replaces
+   *   any `multiSigOpts.expiry` the transaction was prepared with, which applies if this is left out
+   *
+   * @throws if the expiry is not in the future
    * @throws if the transaction has already been run or broadcast
    * @throws if the signing Account is not a MultiSig signer, or the transaction is to approve or
    *   reject a proposal. Use {@link broadcast} instead
    */
-  public async broadcastAsProposal(): Promise<TransactionBroadcastHandle<MultiSigProposal>> {
+  public async broadcastAsProposal(
+    opts?: MultiSigProcedureOpt
+  ): Promise<TransactionBroadcastHandle<MultiSigProposal>> {
     const { multiSig } = this;
 
     if (!multiSig) {
@@ -511,6 +548,8 @@ export abstract class PolymeshTransactionBase<
         data: { signingAddress: this.signingAddress },
       });
     }
+
+    this.setProposalOpts(opts);
 
     return await this.broadcastAndTrack(true, receipt =>
       Promise.resolve(this.resolveProposal(receipt, multiSig))
