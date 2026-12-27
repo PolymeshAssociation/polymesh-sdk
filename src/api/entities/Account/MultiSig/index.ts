@@ -458,8 +458,11 @@ export class MultiSig extends Account {
   >;
 
   /**
-   * Set an admin for the MultiSig. When setting an admin it must be signed by one of the MultiSig signers and ran
-   * as a proposal. When removing an admin it must be called by account belonging to the admin's identity
+   * Set an admin for the MultiSig, or remove it by passing `null`
+   *
+   * @note setting an admin must be signed by one of the MultiSig's signers, and sent as a proposal
+   *   (`runAsProposal`). Removing one can be done the same way, or directly by the primary Account of
+   *   the admin's Identity
    */
   public setAdmin: ProcedureMethod<SetMultiSigAdminParams, void>;
 

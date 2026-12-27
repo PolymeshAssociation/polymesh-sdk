@@ -17,6 +17,7 @@ export async function prepareSetMultiSigAdmin(
   args: Params
 ): Promise<
   | TransactionSpec<void, ExtrinsicParams<'multiSig', 'addAdmin'>>
+  | TransactionSpec<void, ExtrinsicParams<'multiSig', 'removeAdmin'>>
   | TransactionSpec<void, ExtrinsicParams<'multiSig', 'removeAdminViaAdmin'>>
 > {
   const {
@@ -27,12 +28,15 @@ export async function prepareSetMultiSigAdmin(
   } = this;
 
   const { admin, multiSig } = args;
+
+  const signingAccount = context.getSigningAccount();
+
+  const [currentAdmin, { signers }] = await Promise.all([multiSig.getAdmin(), multiSig.details()]);
+
+  const isMultiSigSigner = signers.some(signer => signer.isEqual(signingAccount));
+
   if (admin) {
     const identity = asIdentity(admin, context);
-    const [currentAdmin, { signers }] = await Promise.all([
-      multiSig.getAdmin(),
-      multiSig.details(),
-    ]);
 
     if (currentAdmin && identity.isEqual(currentAdmin)) {
       throw new PolymeshError({
@@ -42,9 +46,7 @@ export async function prepareSetMultiSigAdmin(
       });
     }
 
-    const signingAccount = context.getSigningAccount();
-
-    if (!signers.some(signer => signer.isEqual(signingAccount))) {
+    if (!isMultiSigSigner) {
       throw new PolymeshError({
         code: ErrorCode.ValidationError,
         message: 'The signing account is not part of the MultiSig',
@@ -60,11 +62,6 @@ export async function prepareSetMultiSigAdmin(
       resolver: undefined,
     };
   } else {
-    const [currentAdmin, signingIdentity] = await Promise.all([
-      multiSig.getAdmin(),
-      context.getSigningIdentity(),
-    ]);
-
     if (!currentAdmin) {
       throw new PolymeshError({
         code: ErrorCode.NoDataChange,
@@ -73,14 +70,30 @@ export async function prepareSetMultiSigAdmin(
       });
     }
 
-    if (!signingIdentity.isEqual(currentAdmin)) {
+    // the MultiSig itself has to make this call, so it is sent as a proposal
+    if (isMultiSigSigner) {
+      return {
+        transaction: tx.multiSig.removeAdmin,
+        args: undefined,
+        resolver: undefined,
+      };
+    }
+
+    // the chain takes this from the primary key of the admin only, which can be another MultiSig
+    const [{ account: primaryAccount }, actingAccount] = await Promise.all([
+      currentAdmin.getPrimaryAccount(),
+      context.getActingAccount(),
+    ]);
+
+    if (primaryAccount.address !== actingAccount.address) {
       throw new PolymeshError({
         code: ErrorCode.General,
-        message: "Only the current admin's identity can remove themselves",
+        message:
+          "Only the primary Account of the current admin's Identity, or a signer of the MultiSig, can remove the admin",
         data: {
           multiSig: multiSig.address,
           currentAdmin: currentAdmin.did,
-          signingIdentity: signingIdentity.did,
+          signingAccount: signingAccount.address,
         },
       });
     }
@@ -100,10 +113,10 @@ export async function prepareSetMultiSigAdmin(
 export const setMultiSigAdmin = (): Procedure<Params> =>
   new Procedure(prepareSetMultiSigAdmin, {
     permissions: {
-      // `multiSig.add_admin` is gated by `ensure_signed` and `multiSig.remove_admin_via_admin` by
-      // `ensure_ms_admin` -> `ensure_primary_key`; neither consults `ExtrinsicPermissions`, so no
-      // permission grant can satisfy these tags and declaring them would only make pre-flight
-      // stricter than the chain.
+      // `multiSig.add_admin` and `multiSig.remove_admin` are gated by `ensure_signed`, and
+      // `multiSig.remove_admin_via_admin` by `ensure_ms_admin` -> `ensure_primary_key`. None
+      // consults `ExtrinsicPermissions`, so no permission grant can satisfy these tags and declaring
+      // them would only make pre-flight stricter than the chain.
       transactions: [],
     },
   });

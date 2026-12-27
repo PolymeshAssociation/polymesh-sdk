@@ -31,6 +31,7 @@ describe('setMultiSigAdmin procedure', () => {
 
   let addAdminTransaction: PolymeshTx<[PolymeshPrimitivesIdentityId]>;
   let removeAdminTransaction: PolymeshTx<[AccountId]>;
+  let removeAdminAsMultiSigTransaction: PolymeshTx<[]>;
 
   beforeEach(() => {
     mockContext = dsMockUtils.getContextInstance();
@@ -49,6 +50,7 @@ describe('setMultiSigAdmin procedure', () => {
 
     addAdminTransaction = dsMockUtils.createTxMock('multiSig', 'addAdmin');
     removeAdminTransaction = dsMockUtils.createTxMock('multiSig', 'removeAdminViaAdmin');
+    removeAdminAsMultiSigTransaction = dsMockUtils.createTxMock('multiSig', 'removeAdmin');
   });
 
   afterEach(() => {
@@ -132,20 +134,22 @@ describe('setMultiSigAdmin procedure', () => {
     ).rejects.toThrow(expectedError);
   });
 
-  it('should throw an error if an identity that is not the admin is calling for remove', () => {
+  it("should throw an error if removing the admin from an Account that is neither a signer nor the admin's primary Account", () => {
     const proc = procedureMockUtils.getInstance<Params, void>(mockContext);
 
-    mockContext = dsMockUtils.getContextInstance({
-      signingIdentityIsEqual: false,
-    });
-
     multiSig = entityMockUtils.getMultiSigInstance({
-      getAdmin: entityMockUtils.getIdentityInstance({ did: 'someOtherDid' }),
+      getAdmin: entityMockUtils.getIdentityInstance({
+        did: adminDid,
+        getPrimaryAccount: {
+          account: entityMockUtils.getAccountInstance({ address: 'otherAddress' }),
+        },
+      }),
     });
 
     const expectedError = new PolymeshError({
-      code: ErrorCode.NoDataChange,
-      message: "Only the current admin's identity can remove themselves",
+      code: ErrorCode.General,
+      message:
+        "Only the primary Account of the current admin's Identity, or a signer of the MultiSig, can remove the admin",
     });
 
     return expect(
@@ -156,8 +160,31 @@ describe('setMultiSigAdmin procedure', () => {
     ).rejects.toThrow(expectedError);
   });
 
-  it('should return an remove admin transaction when given null for an admin', async () => {
+  it("should return a remove admin transaction for the MultiSig when one of its signers removes the admin, even if the MultiSig's own Identity is the admin", async () => {
+    multiSig = entityMockUtils.getMultiSigInstance({
+      details: { requiredSignatures: new BigNumber(1), signers: [mockContext.getSigningAccount()] },
+    });
     const proc = procedureMockUtils.getInstance<Params, void>(mockContext);
+
+    const result = await prepareSetMultiSigAdmin.call(proc, { multiSig, admin: null });
+
+    expect(result).toEqual({
+      transaction: removeAdminAsMultiSigTransaction,
+      args: undefined,
+      resolver: undefined,
+    });
+  });
+
+  it("should return a remove admin transaction via the admin when the admin's primary Account removes it", async () => {
+    const proc = procedureMockUtils.getInstance<Params, void>(mockContext);
+
+    multiSig = entityMockUtils.getMultiSigInstance({
+      address: multiSigAddress,
+      getAdmin: entityMockUtils.getIdentityInstance({
+        did: adminDid,
+        getPrimaryAccount: { account: mockContext.getSigningAccount() },
+      }),
+    });
 
     const result = await prepareSetMultiSigAdmin.call(proc, {
       multiSig,
