@@ -1434,6 +1434,107 @@ describe('Polymesh Transaction Base class', () => {
       expect(result).toBeInstanceOf(MultiSigProposal);
       expect(tx.status).toBe(TransactionStatus.Succeeded);
     });
+
+    describe('method: broadcastAsProposal', () => {
+      const finalizedReceipt = (): SubmittableResult =>
+        new SubmittableResult({
+          blockNumber: dsMockUtils.createMockU32(new BigNumber(101)),
+          status: dsMockUtils.createMockExtrinsicStatus({
+            Finalized: dsMockUtils.createMockHash('blockHash'),
+          }),
+          txHash: dsMockUtils.createMockHash('txHash'),
+          txIndex: 1,
+        });
+
+      const buildProposalTx = (): PolymeshTransaction<number, number, [string]> => {
+        dsMockUtils.createTxMock('multiSig', 'createProposal');
+
+        return new PolymeshTransaction(
+          {
+            ...txSpec,
+            transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+            args: tuple('A_TICKER'),
+            resolver: 3,
+            multiSig,
+          },
+          context
+        );
+      };
+
+      beforeEach(() => {
+        context.supportsSubscription.mockReturnValue(false);
+      });
+
+      it('should return a handle whose watch resolves to the proposal', async () => {
+        const tx = buildProposalTx();
+        const pollSpy = jest
+          .spyOn(baseUtils, 'pollForTransactionFinalization')
+          .mockResolvedValue(finalizedReceipt());
+
+        const handle = await tx.broadcastAsProposal();
+
+        expect(handle.txHash).toBeDefined();
+        expect(handle.startingBlock).toEqual(new BigNumber(100));
+        expect(tx.status).toBe(TransactionStatus.Running);
+        expect(pollSpy).not.toHaveBeenCalled();
+
+        const proposal = await handle.watch();
+
+        expect(proposal).toBeInstanceOf(MultiSigProposal);
+        expect(proposal.id).toEqual(new BigNumber(2));
+        expect(proposal.multiSig.address).toBe(DUMMY_ACCOUNT_ID);
+        expect(tx.status).toBe(TransactionStatus.Succeeded);
+        expect(tx.blockHash).toBe('blockHash');
+
+        // watching again returns the same proposal without scanning again
+        await expect(handle.watch()).resolves.toBe(proposal);
+        expect(pollSpy).toHaveBeenCalledTimes(1);
+      });
+
+      it('should run preRunValidation as a proposal', async () => {
+        const preRunValidation = jest.fn().mockResolvedValue(undefined);
+        dsMockUtils.createTxMock('multiSig', 'createProposal');
+        const tx = new PolymeshTransaction(
+          {
+            ...txSpec,
+            transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+            args: tuple('A_TICKER'),
+            resolver: 3,
+            multiSig,
+            preRunValidation,
+          },
+          context
+        );
+
+        await tx.broadcastAsProposal();
+
+        expect(preRunValidation).toHaveBeenCalledWith({ asProposal: true });
+      });
+
+      it('should throw if the signing Account is not a MultiSig signer', async () => {
+        const tx = new PolymeshTransaction(
+          {
+            ...txSpec,
+            transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+            args: tuple('A_TICKER'),
+            resolver: 3,
+          },
+          context
+        );
+
+        await expect(tx.broadcastAsProposal()).rejects.toThrow(
+          expect.objectContaining({ code: ErrorCode.ValidationError })
+        );
+      });
+
+      it('should throw if the transaction has already been broadcast', async () => {
+        const tx = buildProposalTx();
+
+        await tx.broadcastAsProposal();
+
+        await expect(tx.broadcastAsProposal()).rejects.toThrow('Cannot re-run a Transaction');
+      });
+    });
   });
 
   describe('method: onStatusChange', () => {
@@ -3497,7 +3598,10 @@ describe('Polymesh Transaction Base class', () => {
         );
 
         await expect(tx.broadcast()).rejects.toThrow(
-          expect.objectContaining({ code: ErrorCode.NotSupported })
+          expect.objectContaining({
+            code: ErrorCode.NotSupported,
+            message: expect.stringContaining('`.broadcastAsProposal` should be called instead'),
+          })
         );
       });
     });

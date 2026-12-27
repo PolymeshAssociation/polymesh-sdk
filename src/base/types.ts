@@ -48,7 +48,7 @@ export interface TransactionBroadcastHandle<ReturnValue> {
 
   /**
    * Wait for the transaction to be included in a finalized block and return the same value
-   *   `run` would have returned
+   *   `run` would have returned, or `runAsProposal` for a MultiSig proposal
    *
    * Safe to retry if it times out — nothing is resubmitted, the search simply resumes. Calling it
    *   while a previous call is still in flight throws
@@ -81,7 +81,8 @@ export enum TransactionStatus {
   Running = 'Running',
   /**
    * the transaction is in a block, which isn't final yet. The transaction's `succeededInBlock`
-   *   says whether the chain executed it successfully there, and its `error` is set if not.
+   *   says whether the chain executed it successfully there, and its `error` is set if not. For a
+   *   MultiSig proposal that covers creating the proposal, not executing it.
    *   Reported again if the block is replaced and the transaction is found in a different one.
    *   It is not withdrawn in between: until then the status, `succeededInBlock` and `error`
    *   describe the last block the transaction was seen in, even if that block is gone

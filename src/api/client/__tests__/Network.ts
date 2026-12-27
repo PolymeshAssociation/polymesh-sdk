@@ -22,6 +22,7 @@ import {
   TransactionPayload,
   TxTags,
 } from '~/types';
+import { DUMMY_ACCOUNT_ID } from '~/utils/constants';
 import * as utilsConversionModule from '~/utils/conversion';
 
 jest.mock(
@@ -1156,6 +1157,34 @@ describe('Network Class', () => {
       });
 
       expect(subscribeSpy).toHaveBeenCalled();
+    });
+
+    it('should return the MultiSig proposal the transaction created', async () => {
+      const receipt = Object.assign(Object.create(fakeReceipt), {
+        filterRecords: (mod: string, eventName: string) =>
+          mod === 'multiSig' && eventName === 'ProposalAdded'
+            ? [
+                {
+                  event: {
+                    data: [
+                      undefined,
+                      dsMockUtils.createMockAccountId(DUMMY_ACCOUNT_ID),
+                      dsMockUtils.createMockU64(new BigNumber(7)),
+                    ],
+                  },
+                },
+              ]
+            : [],
+      });
+      jest.spyOn(baseUtils, 'pollForTransactionFinalization').mockResolvedValue(receipt);
+
+      const { proposal } = await network.watchTransaction({
+        startingBlock: new BigNumber(100),
+        txHash: '0xtxhash',
+      });
+
+      expect(proposal?.id).toEqual(new BigNumber(7));
+      expect(proposal?.multiSig.address).toBe(DUMMY_ACCOUNT_ID);
     });
 
     it('should report each inclusion and its outcome to onInBlock', async () => {

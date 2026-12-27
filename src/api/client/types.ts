@@ -10,6 +10,7 @@ import {
   Identity,
   InstructionStatusEnum,
   MiddlewarePaginationOptions,
+  MultiSigProposal,
   PolymeshError,
   TxTag,
 } from '~/types';
@@ -68,6 +69,10 @@ export interface SubmissionDetails {
    * The raw result of the transaction. Contains event data for the transaction
    */
   result: ISubmittableResult;
+  /**
+   * The MultiSig proposal the transaction created. Not set if it did not create one
+   */
+  proposal?: MultiSigProposal;
 }
 
 /**

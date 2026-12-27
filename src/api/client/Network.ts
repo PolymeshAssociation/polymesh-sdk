@@ -13,7 +13,7 @@ import {
   subscribeForTransactionFinalization,
   TransactionInclusionInfo,
 } from '~/base/utils';
-import { Account, Context, PolymeshError, transferPolyx } from '~/internal';
+import { Account, Context, MultiSigProposal, PolymeshError, transferPolyx } from '~/internal';
 import { eventsByArgs } from '~/middleware/queries/events';
 import { extrinsicByHash, feesByExtrinsic } from '~/middleware/queries/extrinsics';
 import { EventIdEnum, EventsOrderBy, ModuleIdEnum, Query } from '~/middleware/types';
@@ -40,6 +40,7 @@ import { Ensured } from '~/types/utils';
 import { isFullOfflinePayload, isRawPayload } from '~/utils';
 import { TREASURY_MODULE_ADDRESS } from '~/utils/constants';
 import {
+  accountIdToString,
   balanceToBigNumber,
   extrinsicIdentifierToTxTag,
   hashToString,
@@ -49,8 +50,14 @@ import {
   textToString,
   transactionHexToTxTag,
   u32ToBigNumber,
+  u64ToBigNumber,
 } from '~/utils/conversion';
-import { createProcedureMethod, optionize, withTimeout } from '~/utils/internal';
+import {
+  createProcedureMethod,
+  filterEventRecords,
+  optionize,
+  withTimeout,
+} from '~/utils/internal';
 
 /**
  * @hidden
@@ -99,15 +106,42 @@ const buildWatchTimeoutError = (data: Record<string, unknown>): PolymeshError =>
 /**
  * @hidden
  *
+ * Read the MultiSig proposal a transaction created, if it created one
+ */
+const receiptToProposal = (
+  receipt: ISubmittableResult,
+  context: Context
+): { proposal?: MultiSigProposal } => {
+  const [proposalAdded] = filterEventRecords(receipt, 'multiSig', 'ProposalAdded', true);
+
+  if (!proposalAdded) {
+    return {};
+  }
+
+  const [, multiSig, id] = proposalAdded.data;
+
+  return {
+    proposal: new MultiSigProposal(
+      { multiSigAddress: accountIdToString(multiSig), id: u64ToBigNumber(id) },
+      context
+    ),
+  };
+};
+
+/**
+ * @hidden
+ *
  * Settle a subscription submission from one of the node's status updates
  */
 const handleReceipt = ({
+  context,
   receipt,
   submissionDetails,
   gettingUnsub,
   resolve,
   reject,
 }: {
+  context: Context;
   receipt: ISubmittableResult;
   submissionDetails: SubmissionDetails;
   gettingUnsub: Promise<() => void>;
@@ -163,6 +197,7 @@ const handleReceipt = ({
       });
     } else if (receipt.isFinalized) {
       submissionDetails.result = receipt;
+      Object.assign(submissionDetails, receiptToProposal(receipt, context));
       finishing = Promise.all([unsubscribing]).then(() => {
         resolve(submissionDetails);
       });
@@ -516,6 +551,9 @@ export class Network {
    *   certain once this method returns or throws. May not be called at all if the block is already
    *   final when the search reaches it
    *
+   * @returns the transaction's location and raw result and, if it created a MultiSig proposal,
+   *   that `proposal`
+   *
    * @throws `TransactionTimeout` if the transaction is not found in time. It may still be included
    *   afterwards — this reports only that the search stopped
    */
@@ -574,6 +612,7 @@ export class Network {
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
       transactionIndex: new BigNumber(result.txIndex!),
       result,
+      ...receiptToProposal(result, context),
     };
   }
 
@@ -652,7 +691,7 @@ export class Network {
     const watching = new Promise<SubmissionDetails>((resolve, reject) => {
       const gettingUnsub = transaction.send(receipt => {
         isSubmitted = true;
-        handleReceipt({ receipt, submissionDetails, gettingUnsub, resolve, reject });
+        handleReceipt({ context, receipt, submissionDetails, gettingUnsub, resolve, reject });
       });
 
       /*
@@ -767,6 +806,7 @@ export class Network {
       transactionHash: hashToString(transaction.hash),
       transactionIndex: new BigNumber(result.txIndex!),
       result,
+      ...receiptToProposal(result, context),
     };
   }
 

@@ -117,7 +117,13 @@ export abstract class PolymeshTransactionBase<
 
   /**
    * whether the chain executed the transaction successfully in the block it is in (status:
-   *   `InBlock`, `Succeeded`, `Failed`). Not set before the transaction is found in a block
+   *   `InBlock`, `Succeeded`, `Failed`). Not set before the transaction is found in a block, or if
+   *   the node did not return its outcome there
+   *
+   * For a MultiSig proposal this is about creating the proposal. If that was enough to execute it,
+   *   which it is when a single signature is required, the proposed transaction can have failed all
+   *   the same. {@link api/entities/MultiSigProposal!MultiSigProposal.details | The proposal's details}
+   *   say whether it did
    *
    * While the status is `InBlock` this is what happened in a block that isn't final yet, so it can
    *   still change: `InBlock` is reported again if the transaction ends up in a different block
@@ -264,7 +270,13 @@ export abstract class PolymeshTransactionBase<
    * in-flight `watch` call started by {@link broadcast}, used to reject overlapping calls. Cleared
    *   once it settles, so a `watch` that timed out can simply be retried
    */
-  private watching: Promise<TransformedReturnValue> | undefined;
+  private watching: Promise<unknown> | undefined;
+
+  /**
+   * @hidden
+   * the value a `watch` call resolved with, kept so that watching again does not scan again
+   */
+  private watched: { value: unknown } | undefined;
 
   /**
    * @hidden
@@ -335,7 +347,9 @@ export abstract class PolymeshTransactionBase<
       });
     }
 
-    if (!this.multiSig) {
+    const { multiSig } = this;
+
+    if (!multiSig) {
       throw new PolymeshError({
         code: ErrorCode.ValidationError,
         message:
@@ -344,6 +358,8 @@ export abstract class PolymeshTransactionBase<
       });
     }
 
+    let receipt: ISubmittableResult;
+
     try {
       if (this.preRunValidation) {
         await this.preRunValidation({ asProposal: true });
@@ -351,21 +367,33 @@ export abstract class PolymeshTransactionBase<
 
       await this.assertFeesCovered();
 
-      const receipt = await this.internalRun();
-      this.receipt = receipt;
+      receipt = await this.internalRun();
     } catch (err) {
       this.handleRunError(err);
     } finally {
       this.markAsRan();
     }
 
-    const [proposalAddedEvent] = filterEventRecords(this.receipt, 'multiSig', 'ProposalAdded');
+    return this.resolveProposal(receipt, multiSig);
+  }
+
+  /**
+   * @hidden
+   *
+   * Read the proposal a finalized transaction created, recording the receipt and moving the
+   *   transaction to `Succeeded`. Shared by `runAsProposal` and by the `watch` returned from
+   *   {@link broadcastAsProposal}
+   */
+  private resolveProposal(receipt: ISubmittableResult, multiSig: MultiSig): MultiSigProposal {
+    this.receipt = receipt;
+
+    const [proposalAddedEvent] = filterEventRecords(receipt, 'multiSig', 'ProposalAdded');
 
     const id = u64ToBigNumber(proposalAddedEvent!.data[2]);
 
     this.updateStatus(TransactionStatus.Succeeded);
 
-    return new MultiSigProposal({ multiSigAddress: this.multiSig.address, id }, this.context);
+    return new MultiSigProposal({ multiSigAddress: multiSig.address, id }, this.context);
   }
 
   /**
@@ -441,10 +469,59 @@ export abstract class PolymeshTransactionBase<
    *   or the watch times out
    *
    * @throws if the transaction has already been run or broadcast
-   * @throws `NotSupported` if the signing Account is a MultiSig signer. Use `runAsProposal`, which
-   *   needs the finalized receipt to report the resulting proposal
+   * @throws `NotSupported` if the signing Account is a MultiSig signer. Use
+   *   {@link broadcastAsProposal} instead
    */
   public async broadcast(): Promise<TransactionBroadcastHandle<TransformedReturnValue>> {
+    if (this.multiSig) {
+      throw new PolymeshError({
+        code: ErrorCode.NotSupported,
+        message:
+          '`.broadcast` cannot be used with a MultiSig signer. `.broadcastAsProposal` should be called instead',
+        data: { signingAddress: this.signingAddress, multiSigAddress: this.multiSig.address },
+      });
+    }
+
+    return await this.broadcastAndTrack(false, receipt => this.resolveResult(receipt));
+  }
+
+  /**
+   * Broadcast the transaction as a MultiSig proposal and return as soon as it has been accepted.
+   *   This is {@link runAsProposal} split the way {@link broadcast} splits {@link run}: the returned
+   *   handle's `watch` resolves to the proposal `runAsProposal` would have returned
+   *
+   * @throws if the transaction has already been run or broadcast
+   * @throws if the signing Account is not a MultiSig signer, or the transaction is to approve or
+   *   reject a proposal. Use {@link broadcast} instead
+   */
+  public async broadcastAsProposal(): Promise<TransactionBroadcastHandle<MultiSigProposal>> {
+    const { multiSig } = this;
+
+    if (!multiSig) {
+      throw new PolymeshError({
+        code: ErrorCode.ValidationError,
+        message:
+          '`.broadcast` should be used instead. Either the signing account is not a MultiSig signer, or the transaction is to approve or reject a MultiSig proposal',
+        data: { signingAddress: this.signingAddress },
+      });
+    }
+
+    return await this.broadcastAndTrack(true, receipt =>
+      Promise.resolve(this.resolveProposal(receipt, multiSig))
+    );
+  }
+
+  /**
+   * @hidden
+   *
+   * Validate and broadcast the transaction, returning the handle its result is watched through
+   *
+   * @param resolve - turns the finalized receipt into the value `watch` resolves with
+   */
+  private async broadcastAndTrack<Value>(
+    asProposal: boolean,
+    resolve: (receipt: ISubmittableResult) => Promise<Value>
+  ): Promise<TransactionBroadcastHandle<Value>> {
     const { context } = this;
 
     if (this.hasRun) {
@@ -454,18 +531,9 @@ export abstract class PolymeshTransactionBase<
       });
     }
 
-    if (this.multiSig) {
-      throw new PolymeshError({
-        code: ErrorCode.NotSupported,
-        message:
-          '`.broadcast` cannot be used with a MultiSig signer, since the resulting proposal can only be read from the finalized transaction. `.runAsProposal` should be called instead',
-        data: { signingAddress: this.signingAddress, multiSigAddress: this.multiSig.address },
-      });
-    }
-
     try {
       if (this.preRunValidation) {
-        await this.preRunValidation({ asProposal: false });
+        await this.preRunValidation({ asProposal });
       }
 
       await this.assertFeesCovered();
@@ -496,7 +564,7 @@ export abstract class PolymeshTransactionBase<
         txHash: this.txHash!,
         ...(this.ethTxHash !== undefined ? { ethTxHash: this.ethTxHash } : {}),
         startingBlock,
-        watch: opts => this.watchBroadcast(matcher, startingBlock, opts?.timeout),
+        watch: opts => this.watchBroadcast(matcher, startingBlock, resolve, opts?.timeout),
       };
     } catch (err) {
       this.handleRunError(err);
@@ -517,15 +585,15 @@ export abstract class PolymeshTransactionBase<
    *   would have. Retryable after a timeout, since nothing is resubmitted — the block scan simply
    *   starts over from the same point
    */
-  private async watchBroadcast(
+  private async watchBroadcast<Value>(
     matcher: ExtrinsicMatcher,
     startingBlock: BigNumber,
+    resolve: (receipt: ISubmittableResult) => Promise<Value>,
     timeout?: number | undefined
-  ): Promise<TransformedReturnValue> {
-    if (this.isSuccess) {
+  ): Promise<Value> {
+    if (this.watched) {
       // already watched to completion; scanning again would only rediscover the same block
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      return this._result!;
+      return this.watched.value as Value;
     }
 
     const { poolAbortError } = this;
@@ -549,15 +617,16 @@ export abstract class PolymeshTransactionBase<
       });
     }
 
-    const watching = (async (): Promise<TransformedReturnValue> => {
+    const watching = (async (): Promise<Value> => {
       try {
         const receipt = await this.watchForInclusion(matcher, startingBlock, timeout);
 
-        const result = await this.resolveResult(receipt);
+        const value = await resolve(receipt);
 
+        this.watched = { value };
         this.startMiddlewareSync();
 
-        return result;
+        return value;
       } catch (err) {
         this.handleRunError(err);
       }
