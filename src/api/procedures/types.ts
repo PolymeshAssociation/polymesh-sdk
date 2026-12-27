@@ -139,6 +139,13 @@ export interface ProcedureOpts {
   multiSigOpts?: MultiSigProcedureOpt;
 
   /**
+   * Set to `true` for a MultiSig signer to act as its own Account, with its own POLYX, instead of proposing the transaction to the MultiSig. The transaction is then run with `.run` or `.broadcast`. Has no effect if the `signingAccount` is not a MultiSig signer
+   *
+   * @note a MultiSig signer has no Identity of its own, so this is only possible for transactions that need none: POLYX transfers, staking, subsidies, mapping the Account to its Ethereum address, and batches of those. Preparing any other throws an error
+   */
+  actAsSigningKey?: boolean;
+
+  /**
    * This option allows for skipping checks for the Procedure. By default, all checks are performed.
    *
    * This can be useful while batching transactions which could have failed due to insufficient roles or permissions individually, but you don't want to fail the entire batch.

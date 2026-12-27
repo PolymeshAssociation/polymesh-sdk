@@ -93,6 +93,7 @@ describe('Polymesh Transaction Base class', () => {
 
       expect(PolymeshTransactionBase.toTransactionSpec(tx)).toEqual({
         multiSigOpts: {},
+        actsAsSigningKey: false,
         multiSig: null,
         resolver,
         transformer,
@@ -120,6 +121,7 @@ describe('Polymesh Transaction Base class', () => {
 
       expect(PolymeshTransactionBase.toTransactionSpec(tx)).toEqual({
         multiSigOpts: {},
+        actsAsSigningKey: false,
         multiSig: null,
         resolver,
         transformer: undefined,

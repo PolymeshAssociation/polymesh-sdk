@@ -640,6 +640,179 @@ describe('Procedure class', () => {
       );
     });
 
+    describe('option: actAsSigningKey', () => {
+      const multiSig = (): ReturnType<typeof entityMockUtils.getMultiSigInstance> =>
+        entityMockUtils.getMultiSigInstance({ address: 'someMultiSigAddress' });
+
+      const getProcedure = (
+        tx: ReturnType<typeof dsMockUtils.createTxMock>,
+        authorization: ProcedureAuthorization = { permissions: true }
+      ): Procedure<void, void> =>
+        new Procedure<void, void>(
+          () => Promise.resolve({ transaction: tx, args: [], resolver: undefined }),
+          authorization
+        );
+
+      const lastSpec = (): unknown =>
+        polymeshTransactionMockUtils.getTransactionConstructorMock().mock.lastCall[0];
+
+      const lastContext = (): unknown =>
+        polymeshTransactionMockUtils.getTransactionConstructorMock().mock.lastCall[1];
+
+      it('should prepare a MultiSig signer to send the transaction itself', async () => {
+        const signingAccount = entityMockUtils.getAccountInstance({ getMultiSig: multiSig() });
+        const proc = getProcedure(dsMockUtils.createTxMock('staking', 'chill'));
+
+        await proc.prepare({ args: undefined }, context, { signingAccount, actAsSigningKey: true });
+
+        expect(lastContext()).toHaveProperty('actsAsSigningKey', true);
+        expect(lastSpec()).toEqual(
+          expect.objectContaining({ multiSig: null, actsAsSigningKey: true })
+        );
+
+        // the copy of the Context may come from one that was used with the option
+        await proc.prepare({ args: undefined }, context, { signingAccount });
+
+        expect(lastContext()).toHaveProperty('actsAsSigningKey', false);
+        expect(lastSpec()).toEqual(
+          expect.objectContaining({
+            multiSig: expect.objectContaining({ address: 'someMultiSigAddress' }),
+            actsAsSigningKey: false,
+          })
+        );
+      });
+
+      it('should have no effect if the signer is not a MultiSig signer', async () => {
+        const proc = getProcedure(dsMockUtils.createTxMock('asset', 'freeze'));
+
+        await proc.prepare({ args: undefined }, context, {
+          signingAccount: entityMockUtils.getAccountInstance({ getMultiSig: null }),
+          actAsSigningKey: true,
+        });
+
+        expect(lastSpec()).toEqual(
+          expect.objectContaining({ multiSig: null, actsAsSigningKey: false })
+        );
+      });
+
+      it('should allow voting on a proposal, which a signer always does itself', async () => {
+        const signingAccount = entityMockUtils.getAccountInstance({ getMultiSig: multiSig() });
+        const approve = dsMockUtils.createTxMock('multiSig', 'approve');
+
+        await expect(
+          getProcedure(approve).prepare({ args: undefined }, context, {
+            signingAccount,
+            actAsSigningKey: true,
+          })
+        ).resolves.toBeDefined();
+      });
+
+      it('should refuse transactions that require an Identity', async () => {
+        const opts = {
+          signingAccount: entityMockUtils.getAccountInstance({ getMultiSig: multiSig() }),
+          actAsSigningKey: true,
+        };
+        const freeze = dsMockUtils.createTxMock('asset', 'freeze');
+        const chill = dsMockUtils.createTxMock('staking', 'chill');
+
+        const message =
+          'A MultiSig signer cannot act as its own key for a transaction that requires an Identity. Propose it to the MultiSig instead';
+
+        await expect(
+          getProcedure(freeze).prepare({ args: undefined }, context, opts)
+        ).rejects.toMatchObject({ message, data: { transactions: [TxTags.asset.Freeze] } });
+
+        const batch = new Procedure<void, void>(
+          () =>
+            Promise.resolve({
+              transactions: [{ transaction: chill }, { transaction: freeze }],
+              resolver: undefined,
+            }),
+          { permissions: true }
+        );
+
+        await expect(batch.prepare({ args: undefined }, context, opts)).rejects.toMatchObject({
+          message,
+          data: { transactions: [TxTags.asset.Freeze] },
+        });
+      });
+
+      it("should check authorization without the MultiSig's Identity", async () => {
+        const isFrozen = jest.fn().mockResolvedValue(true);
+        const getIdentity = jest.fn();
+        const checkPermissions = jest.fn();
+
+        const signingAccount = entityMockUtils.getAccountInstance({ getMultiSig: multiSig() });
+        context.getSigningAccount.mockReturnValue({
+          ...signingAccount,
+          isFrozen,
+          getIdentity,
+          checkPermissions,
+        } as unknown as ReturnType<typeof context.getSigningAccount>);
+
+        const check = (
+          authorization: ProcedureAuthorization
+        ): ReturnType<Procedure<void, void>['checkAuthorization']> =>
+          getProcedure(
+            dsMockUtils.createTxMock('staking', 'chill'),
+            authorization
+          ).checkAuthorization(undefined, context, { signingAccount, actAsSigningKey: true });
+
+        // what a batch asks for
+        await expect(
+          check({ permissions: { transactions: [TxTags.staking.Chill] } })
+        ).resolves.toEqual({
+          agentPermissions: { result: true },
+          signerPermissions: { result: true },
+          roles: { result: true },
+          accountFrozen: false,
+          noIdentity: false,
+        });
+
+        // these ask for no specific permission, but still require an Identity
+        await expect(check({ permissions: {} })).resolves.toMatchObject({
+          signerPermissions: { result: false, missingPermissions: { transactions: [] } },
+        });
+
+        await expect(check({ permissions: { transactions: [] } })).resolves.toMatchObject({
+          signerPermissions: { result: false, missingPermissions: { transactions: [] } },
+        });
+
+        await expect(check({ permissions: { transactions: null } })).resolves.toMatchObject({
+          signerPermissions: { result: false, missingPermissions: { transactions: null } },
+        });
+
+        const role: Role = { type: RoleType.TickerOwner, ticker };
+
+        await expect(
+          check({
+            roles: [role],
+            permissions: {
+              assets: [entityMockUtils.getFungibleAssetInstance()],
+              transactions: [TxTags.staking.Chill, TxTags.asset.Freeze],
+            },
+          })
+        ).resolves.toEqual({
+          agentPermissions: {
+            result: false,
+            missingPermissions: [TxTags.staking.Chill, TxTags.asset.Freeze],
+          },
+          signerPermissions: {
+            result: false,
+            missingPermissions: { transactions: [TxTags.asset.Freeze] },
+            message: 'A MultiSig signer has no Identity of its own to act for',
+          },
+          roles: { result: false, missingRoles: [role] },
+          accountFrozen: false,
+          noIdentity: true,
+        });
+
+        expect(isFrozen).not.toHaveBeenCalled();
+        expect(getIdentity).not.toHaveBeenCalled();
+        expect(checkPermissions).not.toHaveBeenCalled();
+      });
+    });
+
     it('should throw any errors encountered during preparation', () => {
       const errorMsg = 'failed';
       const func = function (

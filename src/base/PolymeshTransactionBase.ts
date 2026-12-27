@@ -95,14 +95,22 @@ export abstract class PolymeshTransactionBase<
   public static toTransactionSpec<R, T>(
     transaction: PolymeshTransactionBase<R, T>
   ): BaseTransactionSpec<R, T> {
-    const { resolver, transformer, paidForBy, multiSig, preRunValidation, multiSigOpts } =
-      transaction;
+    const {
+      resolver,
+      transformer,
+      paidForBy,
+      multiSig,
+      actsAsSigningKey,
+      preRunValidation,
+      multiSigOpts,
+    } = transaction;
 
     return {
       resolver,
       transformer,
       paidForBy,
       multiSig,
+      actsAsSigningKey,
       preRunValidation,
       multiSigOpts,
     };
@@ -183,6 +191,13 @@ export abstract class PolymeshTransactionBase<
    * meaning `.runAsProposal` should be used instead of `.run`
    */
   public multiSig: null | MultiSig;
+
+  /**
+   * @hidden
+   *
+   * whether the signing Account is a MultiSig signer acting as its own key
+   */
+  protected actsAsSigningKey: boolean;
 
   /**
    * @hidden
@@ -329,12 +344,14 @@ export abstract class PolymeshTransactionBase<
       mortality,
       multiSig,
       multiSigOpts,
+      actsAsSigningKey,
       submission,
       preRunValidation,
     } = transactionSpec;
 
     this.signingAddress = signingAddress;
     this.multiSig = multiSig ?? null;
+    this.actsAsSigningKey = actsAsSigningKey ?? false;
     this.mortality = mortality;
     this.multiSigOpts = multiSigOpts ?? {};
     this.submissionOpts = submission ?? {};

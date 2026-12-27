@@ -207,6 +207,11 @@ export interface BaseTransactionSpec<ReturnValue, TransformedReturnValue = Retur
   multiSig?: MultiSig | null | undefined;
 
   /**
+   * Set if the signing Account is a MultiSig signer acting as its own key, so this is not a proposal
+   */
+  actsAsSigningKey?: boolean | undefined;
+
+  /**
    * Optional validation function that runs before the transaction is executed.
    * This allows procedures to defer validation logic (like balance checks) until the execution method is known.
    */

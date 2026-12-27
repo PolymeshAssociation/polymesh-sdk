@@ -956,6 +956,7 @@ function configureContext(opts: ContextOptions): void {
   const contextInstance = {
     signingAddress,
     nonce,
+    actsAsSigningKey: false,
     getSigningIdentity,
     getSigningAccount,
     getActingAccount,

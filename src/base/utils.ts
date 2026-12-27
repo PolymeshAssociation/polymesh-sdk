@@ -21,6 +21,7 @@ import {
   TransactionArgument,
   TransactionArgumentType,
   TxTag,
+  TxTags,
   UnsubCallback,
 } from '~/types';
 import { Ensured } from '~/types/utils';
@@ -1211,3 +1212,41 @@ const multiSigNoWrapTxs: TxTag[] = [
 export const isMultiSigNoWrapTx = (tag: TxTag): boolean => {
   return multiSigNoWrapTxs.includes(tag);
 };
+
+/**
+ * @hidden
+ *
+ * Transactions the chain accepts from any signed Account, with or without an Identity
+ */
+const noIdentityTxs = new Set<TxTag>([
+  TxTags.balances.TransferWithMemo,
+  TxTags.staking.Bond,
+  TxTags.staking.BondExtra,
+  TxTags.staking.Chill,
+  TxTags.staking.Nominate,
+  TxTags.staking.Rebond,
+  TxTags.staking.SetController,
+  TxTags.staking.SetPayee,
+  TxTags.staking.Unbond,
+  TxTags.staking.WithdrawUnbonded,
+  TxTags.relayer.AcceptSubsidy,
+  TxTags.relayer.ApproveSubsidy,
+  TxTags.relayer.DecreasePolyxLimit,
+  TxTags.relayer.IncreasePolyxLimit,
+  TxTags.relayer.RemoveSubsidy,
+  TxTags.relayer.RevokeSubsidy,
+  TxTags.relayer.UpdatePolyxLimit,
+  TxTags.revive.MapAccount,
+  TxTags.revive.UnmapAccount,
+]);
+
+/**
+ * @hidden
+ *
+ * Filter out the transactions a MultiSig signer can send as its own key, leaving those it can't. It
+ *   always sends its votes on a proposal that way, but can't send any that need an Identity, as it
+ *   has no Identity of its own. The SDK resolves it to the MultiSig's, so a procedure's own checks
+ *   can pass for a transaction the chain would refuse
+ */
+export const getTxsRequiringIdentity = (tags: TxTag[]): TxTag[] =>
+  tags.filter(tag => !noIdentityTxs.has(tag) && !isMultiSigNoWrapTx(tag));

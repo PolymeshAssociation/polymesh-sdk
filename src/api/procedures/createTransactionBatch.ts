@@ -12,6 +12,7 @@ import {
 } from '~/internal';
 import { CreateTransactionBatchParams, ErrorCode, TxTag, TxTags } from '~/types';
 import {
+  BaseTransactionSpec,
   BatchTransactionSpec,
   isResolverFunction,
   PreRunValidation,
@@ -85,6 +86,25 @@ async function assertStepsNameTheirOwnAsset(
 
 /**
  * @hidden
+ *
+ * A transaction is checked against the Account it was prepared to act as (a MultiSig, or its
+ *   signer's own), so it can't be batched to run as the other
+ */
+function assertActsAsSameAccount(
+  { actsAsSigningKey }: Pick<BaseTransactionSpec<unknown>, 'actsAsSigningKey'>,
+  batchActsAsSigningKey: boolean
+): void {
+  if (!!actsAsSigningKey !== batchActsAsSigningKey) {
+    throw new PolymeshError({
+      code: ErrorCode.ValidationError,
+      message:
+        'The `actAsSigningKey` option must be the same for a batch and for every transaction in it',
+    });
+  }
+}
+
+/**
+ * @hidden
  */
 export async function prepareCreateTransactionBatch<ReturnValues extends unknown[]>(
   this: Procedure<CreateTransactionBatchParams<ReturnValues>, ReturnValues, Storage>
@@ -150,6 +170,7 @@ export function prepareStorage<ReturnValues extends unknown[]>(
   args: CreateTransactionBatchParams<ReturnValues>
 ): Storage {
   const { transactions: inputTransactions } = args;
+  const { actsAsSigningKey } = this.context;
 
   const resolvers: ResolverFunction<unknown>[] = [];
   const transactions: TxWithArgs[] = [];
@@ -173,6 +194,8 @@ export function prepareStorage<ReturnValues extends unknown[]>(
 
   if (inputTransactions.length === 1 && isPolymeshTransaction(firstTx)) {
     const spec = PolymeshTransaction.toTransactionSpec(firstTx);
+    assertActsAsSameAccount(spec, actsAsSigningKey);
+
     const { transaction: tx, args: txArgs, fee, feeMultiplier, preRunValidation } = spec;
 
     transactions.push({
@@ -243,6 +266,8 @@ export function prepareStorage<ReturnValues extends unknown[]>(
 
       preRunValidations.push(preRunValidation);
     }
+
+    assertActsAsSameAccount(spec, actsAsSigningKey);
 
     const { transformer = identity, resolver } = spec;
 

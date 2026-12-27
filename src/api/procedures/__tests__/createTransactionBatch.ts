@@ -324,6 +324,60 @@ describe('createTransactionBatch procedure', () => {
     });
   });
 
+  describe('MultiSig signer acting as its own key', () => {
+    const message =
+      'The `actAsSigningKey` option must be the same for a batch and for every transaction in it';
+
+    const storageFor = (
+      actsAsSigningKey: boolean,
+      ...transactions: PolymeshTransaction<number>[]
+    ): Storage => {
+      mockContext.actsAsSigningKey = actsAsSigningKey;
+      const proc = procedureMockUtils.getInstance<
+        CreateTransactionBatchParams<ReturnValues>,
+        ReturnValues,
+        Storage
+      >(mockContext);
+
+      return (
+        prepareStorage as (
+          this: typeof proc,
+          args: CreateTransactionBatchParams<ReturnValues>
+        ) => Storage
+      ).call(proc, { transactions });
+    };
+
+    const getTransaction = (actsAsSigningKey?: boolean): PolymeshTransaction<number> =>
+      new PolymeshTransaction(
+        {
+          transaction: tx3,
+          resolver: 1,
+          signingAddress: 'someAddress',
+          signer: {} as PolkadotSigner,
+          mortality: { immortal: false },
+          actsAsSigningKey,
+        },
+        mockContext
+      ) as unknown as PolymeshTransaction<number>;
+
+    it('should batch transactions prepared in the same way as the batch', () => {
+      const own = getTransaction(true);
+      const { tags } = storageFor(true, own, own);
+
+      expect(tags).toEqual([TxTags.portfolio.CreatePortfolio, TxTags.portfolio.CreatePortfolio]);
+      expect(() => storageFor(true, own)).not.toThrow();
+    });
+
+    it('should refuse transactions prepared in a different way to the batch', () => {
+      const own = getTransaction(true);
+      const other = getTransaction();
+
+      expect(() => storageFor(false, own)).toThrow(message);
+      expect(() => storageFor(true, other)).toThrow(message);
+      expect(() => storageFor(true, own, other)).toThrow(message);
+    });
+  });
+
   it('should handle a single transaction in batch', async () => {
     const transactions = [
       new PolymeshTransaction(
