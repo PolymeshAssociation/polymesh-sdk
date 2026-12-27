@@ -475,6 +475,43 @@ describe('ethTransaction', () => {
       expect(subscription.getTxHash()).toBe(hash.toString());
     });
 
+    it('should subscribe to the status of a polling submission when asked to and able', async () => {
+      const hash = dsMockUtils.createMockHash('0xextrinsichash');
+      const unsub = jest.fn();
+      const send = jest.fn().mockResolvedValue(unsub);
+      dsMockUtils.createTxMock('revive', 'ethTransact').mockReturnValue({ send, hash });
+      context.supportsSubscription.mockReturnValue(true);
+
+      const { polling } = buildSdkBroadcastSubmission(
+        context as unknown as Context,
+        '0xrawsigned' as HexString
+      );
+
+      const onPoolStatus = jest.fn();
+      const result = await polling.send(onPoolStatus);
+
+      expect(send).toHaveBeenCalledWith(onPoolStatus);
+      expect(result.txHash).toBe(hash.toString());
+      expect(result.stopStatusUpdates).toBe(unsub);
+    });
+
+    it('should not subscribe to the status over a connection without subscriptions', async () => {
+      const hash = dsMockUtils.createMockHash('0xextrinsichash');
+      const send = jest.fn().mockResolvedValue(hash);
+      dsMockUtils.createTxMock('revive', 'ethTransact').mockReturnValue({ send, hash });
+      context.supportsSubscription.mockReturnValue(false);
+
+      const { polling } = buildSdkBroadcastSubmission(
+        context as unknown as Context,
+        '0xrawsigned' as HexString
+      );
+
+      const result = await polling.send(jest.fn());
+
+      expect(send).toHaveBeenCalledWith();
+      expect(result.stopStatusUpdates).toBeUndefined();
+    });
+
     it('should expose a polling submission that matches on the extrinsic hash', async () => {
       const hash = dsMockUtils.createMockHash('0xextrinsichash');
       const send = jest.fn().mockResolvedValue(hash);

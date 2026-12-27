@@ -9,7 +9,7 @@ import { EthSigner, EthTransactionRequest } from '~/base/types';
 import { extrinsicHashMatcher, ExtrinsicMatcher } from '~/base/utils';
 import { Context, PolymeshError } from '~/internal';
 import { ErrorCode } from '~/types';
-import { PollingSubmission, SubscriptionSubmission } from '~/types/internal';
+import { PollingSubmission, SubmittedTransaction, SubscriptionSubmission } from '~/types/internal';
 import { u64ToBigNumber } from '~/utils/conversion';
 import { ethAddressFromSs58, parseEthTransactError } from '~/utils/eth';
 
@@ -430,7 +430,17 @@ export function buildSdkBroadcastSubmission(
       getTxHash: () => outer.hash.toString(),
     },
     polling: {
-      send: async (): Promise<{ txHash: string; matcher: ExtrinsicMatcher }> => {
+      send: async (onPoolStatus): Promise<SubmittedTransaction> => {
+        if (onPoolStatus && context.supportsSubscription()) {
+          const stopStatusUpdates = await outer.send(onPoolStatus);
+
+          return {
+            txHash: outer.hash.toString(),
+            matcher: extrinsicHashMatcher(outer.hash),
+            stopStatusUpdates,
+          };
+        }
+
         const txHash = await outer.send();
 
         return { txHash: txHash.toString(), matcher: extrinsicHashMatcher(txHash) };

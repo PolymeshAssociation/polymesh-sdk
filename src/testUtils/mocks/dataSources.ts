@@ -1470,7 +1470,7 @@ export function createTxMock<
     return mockHandleSend(cb);
   });
 
-  const transaction = jest.fn().mockReturnValue({
+  const extrinsic = {
     /*
      * stands in for the `Call` object a real `SubmittableExtrinsic` exposes. `toHex` is the
      *   SCALE encoding of the call, which the Ethereum signing path puts in the transaction's
@@ -1490,7 +1490,13 @@ export function createTxMock<
     // eslint-disable-next-line @typescript-eslint/no-use-before-define
     paymentInfo: jest.fn().mockResolvedValue({ partialFee: gas }),
     toHex: jest.fn().mockReturnValue('0x02'),
-  }) as unknown as Extrinsics[ModuleName][TransactionName];
+    // signing resolves to the extrinsic that is then sent
+    signAsync: jest.fn().mockImplementation(() => Promise.resolve(extrinsic)),
+  };
+
+  const transaction = jest
+    .fn()
+    .mockReturnValue(extrinsic) as unknown as Extrinsics[ModuleName][TransactionName];
 
   (transaction as any).section = mod;
   (transaction as any).method = tx;

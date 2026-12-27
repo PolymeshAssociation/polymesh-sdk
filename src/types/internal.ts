@@ -301,8 +301,23 @@ export interface PollingSubmission {
   /**
    * submit the transaction. Resolves once it has been accepted, yielding the hash to report via
    *   `transaction.txHash` and a predicate that recognizes the extrinsic in a block's body
+   *
+   * @param onPoolStatus - called with each status the node reports for the transaction, where the
+   *   SDK submits it over a connection that supports subscriptions. Ignored otherwise
    */
-  send: () => Promise<{ txHash: string; matcher: ExtrinsicMatcher }>;
+  send: (onPoolStatus?: (receipt: ISubmittableResult) => void) => Promise<SubmittedTransaction>;
+}
+
+/**
+ * A transaction that has been accepted for broadcast
+ */
+export interface SubmittedTransaction {
+  txHash: string;
+  matcher: ExtrinsicMatcher;
+  /**
+   * stops the node's status updates. Only set if they were asked for and are available
+   */
+  stopStatusUpdates?: UnsubCallback;
 }
 
 export interface AuthTarget {

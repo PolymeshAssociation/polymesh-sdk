@@ -104,7 +104,8 @@ export enum TransactionStatus {
    */
   Failed = 'Failed',
   /**
-   * the transaction couldn't be broadcast. It was either dropped, usurped or invalidated
+   * the node reported that the transaction was either dropped, usurped or invalidated. If it had
+   *   already passed the transaction on, another node can still include it: see {@link base/PolymeshTransactionBase!PolymeshTransactionBase.broadcast | broadcast}
    * see https://github.com/paritytech/substrate/blob/master/primitives/transaction-pool/src/pool.rs#L58-L110
    */
   Aborted = 'Aborted',

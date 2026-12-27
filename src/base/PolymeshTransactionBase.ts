@@ -4,6 +4,7 @@ import { EventEmitter } from 'events';
 import { SubmittableExtrinsic } from '@polkadot/api/types';
 import { ISubmittableResult, Signer as PolkadotSigner } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
+import { noop } from 'lodash';
 
 import {
   buildDetachedEthTransactionRequest,
@@ -49,6 +50,7 @@ import {
   isResolverFunction,
   MaybeResolverFunction,
   PollingSubmission,
+  SubmittedTransaction,
   SubscriptionSubmission,
   TransactionConstructionData,
 } from '~/types/internal';
@@ -266,6 +268,30 @@ export abstract class PolymeshTransactionBase<
 
   /**
    * @hidden
+   * set when the node reports that the broadcast transaction is invalid, or was replaced by
+   *   another, while nothing is watching it. The next `watch` call rejects with it and clears it
+   */
+  private poolAbortError: PolymeshError | undefined;
+
+  /**
+   * @hidden
+   * rejects the `watch` call in flight, if there is one
+   */
+  private abortWatch: ((error: PolymeshError) => void) | undefined;
+
+  /**
+   * @hidden
+   * stops the node's status updates for the broadcast transaction, while they are being received
+   */
+  private stopPoolUpdates: UnsubCallback | undefined;
+
+  /**
+   * @hidden
+   */
+  private poolUpdatesEnded = false;
+
+  /**
+   * @hidden
    */
   constructor(
     transactionSpec: BaseTransactionSpec<ReturnValue, TransformedReturnValue> &
@@ -398,10 +424,21 @@ export abstract class PolymeshTransactionBase<
    *   flow that persists the hash and resumes tracking later via
    *   {@link api/client/Network!Network.watchTransaction | network.watchTransaction}
    *
-   * @note this always submits without an extrinsic status subscription, since that channel cannot
-   *   report a hash without also waiting for the result. The trade-off is that `Future` status
-   *   reporting and in-pool `Aborted` detection are unavailable — those come from the node's
-   *   status stream, which only {@link run} attaches to
+   * @note `Aborted` is not final. It says that the node submitted to dropped the transaction from its
+   *   pool, found it invalid or replaced it with another. A node it had already passed the
+   *   transaction to can still include it, so `watch` can be called again to look for it, and the
+   *   status moves on from `Aborted` if it is found. Look for it before submitting it again with a
+   *   new nonce, or both can be included
+   *
+   * @note a signer's optional `update` hook is not called for a transaction broadcast this way
+   *   over a connection that supports subscriptions. {@link run} still calls it
+   *
+   * @note the `Future` status, and `Aborted` for a transaction the node drops from its pool, come
+   *   from the node's status stream. They are reported while the SDK itself submits the transaction
+   *   over a connection that supports subscriptions. They are not reported when an Ethereum wallet
+   *   broadcasts the transaction, over HTTP, or once tracking is resumed by hash with
+   *   `network.watchTransaction`: such a transaction stays `Running` until it is found in a block
+   *   or the watch times out
    *
    * @throws if the transaction has already been run or broadcast
    * @throws `NotSupported` if the signing Account is a MultiSig signer. Use `runAsProposal`, which
@@ -435,7 +472,23 @@ export abstract class PolymeshTransactionBase<
 
       const startingBlock = await context.getLatestBlock();
 
-      const { matcher } = await this.broadcastToChain(await this.buildPollingSubmission());
+      /*
+       * the node can report a status before the broadcast is recorded here. Those are held back so
+       *   that they are applied on top of `Running`, in the order they arrived
+       */
+      const heldBack: ISubmittableResult[] = [];
+      let onPoolStatus = (receipt: ISubmittableResult): void => {
+        heldBack.push(receipt);
+      };
+
+      const { matcher, stopStatusUpdates } = await this.broadcastToChain(
+        await this.buildPollingSubmission(),
+        receipt => onPoolStatus(receipt)
+      );
+
+      this.stopPoolUpdates = stopStatusUpdates;
+      onPoolStatus = (receipt): void => this.handlePoolStatus(receipt);
+      heldBack.forEach(onPoolStatus);
 
       return {
         // set by `broadcastToChain`, which cannot succeed without it
@@ -475,6 +528,19 @@ export abstract class PolymeshTransactionBase<
       return this._result!;
     }
 
+    const { poolAbortError } = this;
+
+    if (poolAbortError) {
+      /*
+       * the status and error were set when the node reported it. This is only that node's view, and
+       *   another can still include the transaction, so it is reported once and the call after this
+       *   one searches for it
+       */
+      this.poolAbortError = undefined;
+
+      throw poolAbortError;
+    }
+
     if (this.watching) {
       throw new PolymeshError({
         code: ErrorCode.General,
@@ -504,6 +570,59 @@ export abstract class PolymeshTransactionBase<
     } finally {
       this.watching = undefined;
     }
+  }
+
+  /**
+   * @hidden
+   *
+   * Apply a status the node reports for the broadcast transaction while it is in the pool. What
+   *   happens to it in a block is left to the block scan, which is the only thing a `watch` call
+   *   needs and the only thing available once tracking is resumed by hash
+   */
+  private handlePoolStatus({ status }: ISubmittableResult): void {
+    if (this.poolUpdatesEnded) {
+      return;
+    }
+
+    if (status.isFuture) {
+      this.updateStatus(TransactionStatus.Future);
+    } else if (status.isReady && this.status === TransactionStatus.Future) {
+      this.updateStatus(TransactionStatus.Running);
+    } else if (status.isDropped || status.isInvalid || status.isUsurped) {
+      this.releasePoolUpdates();
+
+      const error = new PolymeshError({ code: ErrorCode.TransactionAborted });
+
+      /*
+       * none of these is the last word on the transaction. They are how this node sees it, and a
+       *   node it was already passed to can still include it, so a later `watch` is let through to
+       *   look
+       */
+      if (this.abortWatch) {
+        // the `watch` in flight rejects with it, which sets the status
+        this.abortWatch(error);
+      } else {
+        // the next `watch` is the first chance to say that it was refused, not just moved along
+        if (!status.isDropped) {
+          this.poolAbortError = error;
+        }
+
+        this.error = error;
+        this.updateStatus(TransactionStatus.Aborted);
+      }
+    } else if (status.isFinalized || status.isFinalityTimeout) {
+      // the node sends nothing after these
+      this.releasePoolUpdates();
+    }
+  }
+
+  /**
+   * @hidden
+   */
+  private releasePoolUpdates(): void {
+    this.poolUpdatesEnded = true;
+    this.stopPoolUpdates?.();
+    this.stopPoolUpdates = undefined;
   }
 
   /**
@@ -701,10 +820,25 @@ export abstract class PolymeshTransactionBase<
     txWithArgs: SubmittableExtrinsic<'promise', ISubmittableResult>,
     signerOptions: Record<string, unknown>
   ): PollingSubmission {
-    const { signingAddress } = this;
+    const { signingAddress, context } = this;
 
     return {
-      send: async (): Promise<{ txHash: string; matcher: ExtrinsicMatcher }> => {
+      send: async (onPoolStatus): Promise<SubmittedTransaction> => {
+        if (onPoolStatus && context.supportsSubscription()) {
+          /*
+           * signed first, so that the hash is read from the extrinsic that is submitted. A signer
+           *   may return a modified `signedTransaction`, whose hash differs from the composed one
+           */
+          const signedTx = await txWithArgs.signAsync(signingAddress, signerOptions);
+          const stopStatusUpdates = await signedTx.send(onPoolStatus);
+
+          return {
+            txHash: signedTx.hash.toString(),
+            matcher: extrinsicHashMatcher(signedTx.hash),
+            stopStatusUpdates,
+          };
+        }
+
         /*
          * the resolved hash is used instead of `txWithArgs.hash` because a signer may return a modified
          *   `signedTransaction` (e.g. Ledger devices signing via the generic app), in which case the
@@ -847,7 +981,7 @@ export abstract class PolymeshTransactionBase<
 
     return () =>
       Promise.resolve({
-        send: async (): Promise<{ txHash: string; matcher: ExtrinsicMatcher }> => {
+        send: async (): Promise<SubmittedTransaction> => {
           const result = await walletBroadcastSubmission.send();
           // set as soon as the hash is known, even if the transaction later reverts or is not found
           this.ethTxHash = result.txHash;
@@ -982,17 +1116,31 @@ export abstract class PolymeshTransactionBase<
    *   about whether the transaction was broadcast — only that the SDK gave up waiting to hear
    */
   private async broadcastToChain(
-    getSubmission: () => Promise<PollingSubmission>
-  ): Promise<{ txHash: string; matcher: ExtrinsicMatcher }> {
+    getSubmission: () => Promise<PollingSubmission>,
+    onPoolStatus?: (receipt: ISubmittableResult) => void
+  ): Promise<SubmittedTransaction> {
     const {
       submissionOpts: { broadcastTimeout },
     } = this;
 
-    const sending = (async (): Promise<{ txHash: string; matcher: ExtrinsicMatcher }> => {
+    const sending = (async (): Promise<SubmittedTransaction> => {
       const submission = await getSubmission();
 
-      return submission.send();
+      return submission.send(onPoolStatus);
     })();
+
+    /*
+     * if the signer answers after the wait for it has ended, nothing is left to hear what the node
+     *   reports about the transaction, so the subscription that came with it is closed
+     */
+    let hasGivenUp = false;
+    sending
+      .then(({ stopStatusUpdates }) => {
+        if (hasGivenUp) {
+          stopStatusUpdates?.();
+        }
+      })
+      .catch(noop);
 
     const result = await withTimeout(
       sending,
@@ -1010,6 +1158,8 @@ export abstract class PolymeshTransactionBase<
        *   submission failures need translating (e.g. a signer cancellation)
        */
       if (err instanceof PolymeshError && err.code === ErrorCode.TransactionTimeout) {
+        hasGivenUp = true;
+
         throw err;
       }
 
@@ -1070,6 +1220,11 @@ export abstract class PolymeshTransactionBase<
       this.updateStatus(TransactionStatus.InBlock);
     };
 
+    // rejects if the node reports that it dropped the transaction from its pool
+    const aborting = new Promise<never>((_resolve, reject) => {
+      this.abortWatch = reject;
+    });
+
     /*
      * subscribing is strictly better where the connection allows it: blocks arrive as they are
      *   produced instead of on a poll tick, and it removes a repeating `getHeader`/`getBlock`
@@ -1081,7 +1236,7 @@ export abstract class PolymeshTransactionBase<
       : pollForTransactionFinalization(matcher, startingBlock, context, undefined, onInBlock);
 
     const finalizedReceipt = await withTimeout(
-      scanning,
+      Promise.race([scanning, aborting]),
       watchTimeout,
       () =>
         new PolymeshError({
@@ -1097,7 +1252,10 @@ export abstract class PolymeshTransactionBase<
         })
     ).finally(() => {
       isWatching = false;
+      this.abortWatch = undefined;
     });
+
+    this.releasePoolUpdates();
 
     this.blockHash = hashToString(finalizedReceipt.status.asFinalized);
     this.blockNumber = u32ToBigNumber(finalizedReceipt.blockNumber!);

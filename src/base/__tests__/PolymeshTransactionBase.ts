@@ -2843,6 +2843,51 @@ describe('Polymesh Transaction Base class', () => {
         );
       });
 
+      it('should close the status subscription of a broadcast that completes after the timeout', async () => {
+        context.supportsSubscription.mockReturnValue(true);
+
+        const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker', {
+          autoResolve: false,
+        });
+        const unsub = jest.fn();
+        let acknowledge: (unsub: () => void) => void = noop;
+        (transaction().send as unknown as jest.Mock).mockReturnValue(
+          new Promise(resolve => {
+            acknowledge = resolve;
+          })
+        );
+        const tx = new PolymeshTransaction(
+          {
+            ...txSpec,
+            submission: { broadcastTimeout: 5000 },
+            transaction,
+            args: tuple('FOO'),
+            resolver: undefined,
+          },
+          context
+        );
+
+        const broadcasting = tx.broadcast();
+        broadcasting.catch(noop);
+
+        // let the broadcast reach the node, which is slow to acknowledge it
+        await fakePromise(40);
+        expect(transaction().send).toHaveBeenCalledTimes(1);
+
+        jest.advanceTimersByTime(5000);
+        await expect(broadcasting).rejects.toThrow(
+          expect.objectContaining({ code: ErrorCode.TransactionTimeout })
+        );
+        expect(unsub).not.toHaveBeenCalled();
+
+        acknowledge(unsub);
+        await fakePromise();
+        await fakePromise();
+
+        // nothing is listening any more
+        expect(unsub).toHaveBeenCalledTimes(1);
+      });
+
       it('should wait indefinitely for the broadcast when no timeout is set', async () => {
         const tx = buildStalledBroadcast();
         let settled = false;
@@ -3231,6 +3276,211 @@ describe('Polymesh Transaction Base class', () => {
         await expect(handle.watch()).resolves.toBe('resolved value');
 
         expect(pollSpy).toHaveBeenCalledTimes(1);
+      });
+
+      describe('status from the node', () => {
+        type Report = (receipt: { status: Record<string, boolean> }) => void;
+
+        /**
+         * Broadcast a native transaction over a connection that supports subscriptions
+         */
+        const startBroadcast = async (): Promise<{
+          tx: PolymeshTransaction<string, string, [string]>;
+          watch: () => Promise<string>;
+          report: Report;
+          unsub: jest.Mock;
+          finalize: (receipt: SubmittableResult) => void;
+          statuses: TransactionStatus[];
+          transaction: jest.Mock;
+        }> => {
+          context.supportsSubscription.mockReturnValue(true);
+
+          const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker', {
+            autoResolve: false,
+          });
+          const tx = new PolymeshTransaction(
+            { ...txSpec, transaction, args: tuple('FOO'), resolver: 'resolved value' },
+            context
+          );
+
+          let finalize: (receipt: SubmittableResult) => void = noop;
+          jest.spyOn(baseUtils, 'subscribeForTransactionFinalization').mockReturnValue(
+            new Promise(resolve => {
+              finalize = resolve;
+            })
+          );
+
+          const statuses: TransactionStatus[] = [];
+          tx.onStatusChange(({ status }) => statuses.push(status));
+
+          const { watch } = await tx.broadcast();
+
+          const sendMock = transaction().send as unknown as jest.Mock;
+          const [[report]] = sendMock.mock.calls;
+          const unsub = await sendMock.mock.results[0]?.value;
+
+          return { tx, watch, report, unsub, finalize, statuses, transaction };
+        };
+
+        it('should sign first and submit with a status subscription', async () => {
+          const { tx, transaction } = await startBroadcast();
+          const extrinsic = transaction();
+
+          expect(extrinsic.signAsync).toHaveBeenCalledTimes(1);
+          expect(extrinsic.signAndSend).not.toHaveBeenCalled();
+          expect(tx.txHash).toBe(extrinsic.hash.toString());
+          expect(tx.status).toBe(TransactionStatus.Running);
+        });
+
+        it('should report Future, and Running once the node has the transaction ready', async () => {
+          const { tx, report, statuses } = await startBroadcast();
+
+          report({ status: { isFuture: true } });
+          expect(tx.status).toBe(TransactionStatus.Future);
+
+          report({ status: { isReady: true } });
+
+          expect(statuses.slice(-3)).toEqual([
+            TransactionStatus.Running,
+            TransactionStatus.Future,
+            TransactionStatus.Running,
+          ]);
+        });
+
+        it('should apply a status the node reported before the broadcast returned', async () => {
+          context.supportsSubscription.mockReturnValue(true);
+
+          const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker', {
+            autoResolve: false,
+          });
+          (transaction().send as unknown as jest.Mock).mockImplementation((report: Report) => {
+            report({ status: { isFuture: true } });
+
+            return Promise.resolve(jest.fn());
+          });
+          const tx = new PolymeshTransaction(
+            { ...txSpec, transaction, args: tuple('FOO'), resolver: undefined },
+            context
+          );
+          const statuses: TransactionStatus[] = [];
+          tx.onStatusChange(({ status }) => statuses.push(status));
+
+          await tx.broadcast();
+
+          expect(statuses.slice(-2)).toEqual([TransactionStatus.Running, TransactionStatus.Future]);
+        });
+
+        it.each(['isInvalid', 'isUsurped'])(
+          'should reject the watch in flight as aborted when the status %s, and look for it again on a later watch',
+          async flag => {
+            const { tx, watch, report, unsub, finalize } = await startBroadcast();
+
+            const watching = watch();
+            watching.catch(noop);
+            await fakePromise();
+
+            report({ status: { [flag]: true } });
+
+            await expect(watching).rejects.toThrow(
+              expect.objectContaining({ code: ErrorCode.TransactionAborted })
+            );
+            expect(tx.status).toBe(TransactionStatus.Aborted);
+            expect(unsub).toHaveBeenCalledTimes(1);
+
+            // that was one node's view, and another can still include it
+            const watchingAgain = watch();
+            await fakePromise();
+            finalize(fakeReceipt());
+
+            await expect(watchingAgain).resolves.toBe('resolved value');
+            expect(tx.status).toBe(TransactionStatus.Succeeded);
+          }
+        );
+
+        it('should reject the watch in flight when the node drops the transaction, and look for it again on a later watch', async () => {
+          const { tx, watch, report, unsub, finalize, statuses } = await startBroadcast();
+
+          const watching = watch();
+          watching.catch(noop);
+          await fakePromise();
+
+          report({ status: { isDropped: true } });
+
+          await expect(watching).rejects.toThrow(
+            expect.objectContaining({ code: ErrorCode.TransactionAborted })
+          );
+          expect(tx.status).toBe(TransactionStatus.Aborted);
+          expect(tx.error?.code).toBe(ErrorCode.TransactionAborted);
+          expect(unsub).toHaveBeenCalledTimes(1);
+
+          // another node can still include it, so it is searched for rather than refused
+          const watchingAgain = watch();
+          await fakePromise();
+          finalize(fakeReceipt());
+
+          await expect(watchingAgain).resolves.toBe('resolved value');
+          expect(tx.status).toBe(TransactionStatus.Succeeded);
+          expect(tx.error).toBeUndefined();
+          expect(statuses.slice(-2)).toEqual([
+            TransactionStatus.Aborted,
+            TransactionStatus.Succeeded,
+          ]);
+        });
+
+        it('should move to Aborted when nothing is watching, and reject only the next watch', async () => {
+          const { tx, watch, report, statuses, finalize } = await startBroadcast();
+
+          report({ status: { isInvalid: true } });
+
+          expect(tx.status).toBe(TransactionStatus.Aborted);
+          expect(tx.error?.code).toBe(ErrorCode.TransactionAborted);
+
+          await expect(watch()).rejects.toThrow(
+            expect.objectContaining({ code: ErrorCode.TransactionAborted })
+          );
+          // reported once
+          expect(statuses.filter(status => status === TransactionStatus.Aborted)).toHaveLength(1);
+
+          const watchingAgain = watch();
+          await fakePromise();
+          finalize(fakeReceipt());
+
+          await expect(watchingAgain).resolves.toBe('resolved value');
+        });
+
+        it('should leave the outcome in a block to the block scan', async () => {
+          const { tx, report } = await startBroadcast();
+
+          report({ status: { isInBlock: true } });
+          report({ status: { isRetracted: true } });
+
+          expect(tx.status).toBe(TransactionStatus.Running);
+        });
+
+        it('should stop the status updates once the transaction is final', async () => {
+          const { tx, watch, report, unsub, finalize } = await startBroadcast();
+
+          const watching = watch();
+          await fakePromise();
+          finalize(fakeReceipt());
+
+          await expect(watching).resolves.toBe('resolved value');
+          expect(unsub).toHaveBeenCalledTimes(1);
+
+          report({ status: { isDropped: true } });
+
+          expect(tx.status).toBe(TransactionStatus.Succeeded);
+        });
+
+        it('should stop the status updates when the node reports the transaction final', async () => {
+          const { tx, report, unsub } = await startBroadcast();
+
+          report({ status: { isFinalized: true } });
+          report({ status: { isFuture: true } });
+
+          expect(unsub).toHaveBeenCalledTimes(1);
+          expect(tx.status).toBe(TransactionStatus.Running);
+        });
       });
 
       it('should throw a NotSupported error for a MultiSig signer', async () => {
