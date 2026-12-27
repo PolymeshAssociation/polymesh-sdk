@@ -416,6 +416,14 @@ describe('withTimeout', () => {
     await expect(result).resolves.toBe('resolved');
   });
 
+  it('should wait indefinitely when the timeout is longer than a timer can wait', () => {
+    const promise = new Promise<string>(noop);
+
+    // a timer given either of these would fire at once
+    expect(withTimeout(promise, Infinity, buildError)).toBe(promise);
+    expect(withTimeout(promise, 2 ** 31, buildError)).toBe(promise);
+  });
+
   it('should resolve with the value if it settles before the timeout', async () => {
     const result = withTimeout(Promise.resolve('resolved'), 5000, buildError);
 

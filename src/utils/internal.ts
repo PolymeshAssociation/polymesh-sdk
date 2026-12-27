@@ -173,6 +173,13 @@ export function delay(amount: number): Promise<void> {
 
 /**
  * @hidden
+ *
+ * The longest delay a timer can be given. Given more, it fires at once
+ */
+export const MAX_TIMER_DELAY = 2 ** 31 - 1;
+
+/**
+ * @hidden
  * Reject with `buildError()` if `promise` has not settled within `timeout` milliseconds. Passing
  *   `undefined` as the timeout returns the promise untouched, so callers can hand a caller-supplied
  *   optional value straight through without branching
@@ -184,7 +191,8 @@ export function delay(amount: number): Promise<void> {
  *   surface as an unhandled rejection
  *
  * @param promise - the work to bound
- * @param timeout - milliseconds to wait, or `undefined` to wait indefinitely
+ * @param timeout - milliseconds to wait. `undefined`, `Infinity` or anything longer than a timer
+ *   can wait (about 24.8 days) waits indefinitely
  * @param buildError - builds the error to reject with. A function rather than a value so the
  *   message can describe state that is only known once the timeout has actually fired
  */
@@ -193,7 +201,8 @@ export function withTimeout<T>(
   timeout: number | undefined,
   buildError: () => PolymeshError
 ): Promise<T> {
-  if (timeout === undefined) {
+  // a timer cannot wait longer than this: given more, it fires at once
+  if (timeout === undefined || timeout > MAX_TIMER_DELAY) {
     return promise;
   }
 

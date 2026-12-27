@@ -19,11 +19,15 @@ import {
 } from '~/base/ethTransaction';
 import { EthSigner, EthTransactionPayload, EthTransactionRequest } from '~/base/types';
 import {
+  buildScanTimeoutError,
+  buildUnreadableOutcomeError,
+  describeScanTimeout,
   extrinsicHashMatcher,
   ExtrinsicMatcher,
   getExtrinsicFailure,
   handleTransactionSubmissionError,
   pollForTransactionFinalization,
+  ScanProgress,
   subscribeForTransactionFinalization,
   TransactionInclusionInfo,
 } from '~/base/utils';
@@ -106,7 +110,9 @@ export abstract class PolymeshTransactionBase<
   public status: TransactionStatus = TransactionStatus.Idle;
 
   /**
-   * stores errors thrown while running the transaction (status: `Failed`, `Aborted`)
+   * stores errors thrown while running the transaction (status: `Failed`, `Aborted`, `Rejected`).
+   *   A `TransactionTimeout` is not stored: it is thrown to the caller, and the status and this
+   *   error stay as they were
    *
    * Also set while the status is `InBlock` if the chain refused the transaction in that block, with
    *   the `TransactionReverted` error the transaction will fail with once the block is final. If it
@@ -753,7 +759,14 @@ export abstract class PolymeshTransactionBase<
   private handleRunError(err: PolymeshError): never {
     const error: PolymeshError = err;
 
-    this.error = err;
+    /*
+     * a timeout says nothing about the transaction, so it leaves `error` alone along with the
+     *   status. For a transaction that is `InBlock`, `error` goes on saying whether the chain
+     *   refused it in that block
+     */
+    if (error.code !== ErrorCode.TransactionTimeout) {
+      this.error = err;
+    }
 
     switch (error.code) {
       case ErrorCode.TransactionAborted: {
@@ -1102,7 +1115,8 @@ export abstract class PolymeshTransactionBase<
                 // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
                 this.txIndex = new BigNumber(receipt.txIndex!);
                 this.error = inBlockError;
-                this.succeededInBlock = !inBlockError;
+                // with no events to go by, the lack of an error does not mean that it succeeded
+                this.succeededInBlock = receipt.internalError ? undefined : !inBlockError;
                 this.updateStatus(TransactionStatus.InBlock);
               })
             );
@@ -1112,6 +1126,7 @@ export abstract class PolymeshTransactionBase<
           } else {
             // isFinalized || isError so we know we can unsubscribe
             isLastCallback = true;
+            failureError = receipt.isFinalized ? this.getFinalizedFailure(receipt) : undefined;
           }
 
           if (isLastCallback) {
@@ -1130,10 +1145,16 @@ export abstract class PolymeshTransactionBase<
             const error = failureError;
 
             finishing = Promise.all([settingBlockData, unsubscribing]).then(() => {
+              // not a failure if the outcome could not be read
+              if (error.code !== ErrorCode.TransactionTimeout) {
+                this.succeededInBlock = false;
+              }
+
               reject(error);
             });
           } else if (receipt.isFinalized) {
             finishing = Promise.all([settingBlockData, unsubscribing]).then(() => {
+              this.succeededInBlock = true;
               this.handleExtrinsicSuccess(resolve, reject, receipt);
             });
           } else if (receipt.isError) {
@@ -1154,6 +1175,24 @@ export abstract class PolymeshTransactionBase<
           reject(new PolymeshError(error));
         });
     });
+  }
+
+  /**
+   * @hidden
+   *
+   * What went wrong with a transaction in its finalized block. This was already reported when the
+   *   transaction was first in a block, unless the node did not return the block's events then
+   */
+  private getFinalizedFailure(receipt: ISubmittableResult): PolymeshError | undefined {
+    if (receipt.internalError) {
+      return buildUnreadableOutcomeError({
+        error: receipt.internalError,
+        txHash: this.txHash,
+        blockHash: hashToString(receipt.status.asFinalized),
+      });
+    }
+
+    return this.getReceiptFailure(receipt);
   }
 
   /**
@@ -1265,8 +1304,8 @@ export abstract class PolymeshTransactionBase<
      *   most for an Ethereum transaction the wallet broadcast, where block scanning is the only
      *   signal available
      *
-     * the scan outlives a timeout, so what it finds afterwards is ignored. Otherwise a retried
-     *   `watch` would have two scans reporting the same block
+     * the scan is stopped when the wait ends, but a read already under way then still completes.
+     *   What it finds is ignored, or a retried `watch` would have two scans reporting the same block
      */
     let isWatching = true;
 
@@ -1300,28 +1339,52 @@ export abstract class PolymeshTransactionBase<
      *   cycle per in-flight transaction. Polling remains the fallback for HTTP connections, which
      *   is what it was always intended for
      */
-    const scanning = context.supportsSubscription()
-      ? subscribeForTransactionFinalization(matcher, startingBlock, context, onInBlock)
-      : pollForTransactionFinalization(matcher, startingBlock, context, undefined, onInBlock);
+    /*
+     * a timeout the caller chose is the only bound on the scan, which is stopped when the wait
+     *   ends. With none, the scan gives up by itself after its default wait
+     */
+    const stopScanning = new AbortController();
+    const { signal } = stopScanning;
+    const isBounded = watchTimeout !== undefined;
+    const progress: ScanProgress = {};
+
+    const scan = context.supportsSubscription()
+      ? subscribeForTransactionFinalization(matcher, startingBlock, context, onInBlock, {
+          signal,
+          progress,
+          ...(isBounded && { maxFinalizedBlocks: Infinity }),
+        })
+      : pollForTransactionFinalization(
+          matcher,
+          startingBlock,
+          context,
+          { signal, progress, ...(isBounded && { maxAttempts: Infinity }) },
+          onInBlock
+        );
+
+    // however the wait ends, the error says where tracking can be resumed from
+    const buildTimeoutError = (): PolymeshError =>
+      buildScanTimeoutError(
+        'The transaction was broadcast but was not found in a finalized block within the allotted time. It has not been cancelled and may still be included — it can be tracked by hash with `network.watchTransaction`',
+        progress,
+        {
+          txHash: this.txHash,
+          ethTxHash: this.ethTxHash,
+          startingBlock,
+          watchTimeout,
+        }
+      );
+
+    const scanning = describeScanTimeout(scan, buildTimeoutError);
 
     const finalizedReceipt = await withTimeout(
       Promise.race([scanning, aborting]),
       watchTimeout,
-      () =>
-        new PolymeshError({
-          code: ErrorCode.TransactionTimeout,
-          message:
-            'The transaction was broadcast but was not found in a finalized block within the allotted time. It has not been cancelled and may still be included — it can be tracked by hash with `network.watchTransaction`',
-          data: {
-            txHash: this.txHash,
-            ethTxHash: this.ethTxHash,
-            startingBlock,
-            watchTimeout,
-          },
-        })
+      buildTimeoutError
     ).finally(() => {
       isWatching = false;
       this.abortWatch = undefined;
+      stopScanning.abort();
     });
 
     this.releasePoolUpdates();

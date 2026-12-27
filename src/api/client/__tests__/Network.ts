@@ -814,6 +814,31 @@ describe('Network Class', () => {
         network.submitEthTransaction('0xrawsigned', { watchTimeout: 5 })
       ).rejects.toThrow(expect.objectContaining({ code: ErrorCode.TransactionTimeout }));
     });
+
+    it('should say where to resume from when the search gives up after its default wait', async () => {
+      dsMockUtils.createTxMock('revive', 'ethTransact', { autoResolve: false });
+
+      jest
+        .spyOn(baseUtils, 'pollForTransactionFinalization')
+        .mockRejectedValue(
+          new PolymeshError({ code: ErrorCode.TransactionTimeout, message: 'not found' })
+        );
+
+      const error = await network
+        .submitEthTransaction('0xrawsigned')
+        .catch((err: PolymeshError) => err);
+
+      expect(error).toEqual(
+        expect.objectContaining({
+          code: ErrorCode.TransactionTimeout,
+          message: expect.stringContaining('network.watchTransaction'),
+          data: expect.objectContaining({
+            transactionHash: expect.any(String),
+            startingBlock: expect.any(BigNumber),
+          }),
+        })
+      );
+    });
   });
 
   describe('node rejection of a broadcast', () => {
@@ -1012,6 +1037,20 @@ describe('Network Class', () => {
       expect(error.data).toEqual(expect.objectContaining({ broadcastTimeout: 5 }));
     });
 
+    it.each([Infinity, 2 ** 31])(
+      'should wait for the node without a bound for a broadcastTimeout of %p, which no timer can wait',
+      async broadcastTimeout => {
+        extrinsic.send = jest.fn().mockReturnValue(new Promise(noop));
+
+        const submitting = network
+          .submitEthTransaction('0xrawsigned', { broadcastTimeout })
+          .catch(err => err);
+        const stillWaiting = new Promise(resolve => setTimeout(() => resolve('waiting'), 30));
+
+        await expect(Promise.race([submitting, stillWaiting])).resolves.toBe('waiting');
+      }
+    );
+
     it('should stop applying broadcastTimeout once the node has acknowledged the transaction', async () => {
       extrinsic.send = jest.fn().mockResolvedValue(jest.fn());
 
@@ -1101,7 +1140,7 @@ describe('Network Class', () => {
         matcher,
         new BigNumber(100),
         context,
-        undefined,
+        { signal: expect.any(AbortSignal), progress: {} },
         undefined
       );
       expect(result).toEqual({
@@ -1139,7 +1178,7 @@ describe('Network Class', () => {
         matcher,
         new BigNumber(100),
         context,
-        undefined,
+        { signal: expect.any(AbortSignal), progress: {} },
         undefined
       );
     });
@@ -1214,6 +1253,25 @@ describe('Network Class', () => {
       ]);
     });
 
+    it('should bound the search by the timeout alone, and stop it when the timeout expires', async () => {
+      const pollSpy = jest
+        .spyOn(baseUtils, 'pollForTransactionFinalization')
+        .mockReturnValue(new Promise(noop) as never);
+
+      await expect(
+        network.watchTransaction({
+          startingBlock: new BigNumber(100),
+          txHash: '0xtxhash',
+          timeout: 5,
+        })
+      ).rejects.toThrow(expect.objectContaining({ code: ErrorCode.TransactionTimeout }));
+
+      const [, , , pollOptions] = pollSpy.mock.calls[pollSpy.mock.calls.length - 1] ?? [];
+
+      expect(pollOptions?.maxAttempts).toBe(Infinity);
+      expect(pollOptions?.signal?.aborted).toBe(true);
+    });
+
     it('should not call onInBlock after it has timed out', async () => {
       let report: ((info: baseUtils.TransactionInclusionInfo) => void) | undefined;
 
@@ -1255,6 +1313,47 @@ describe('Network Class', () => {
           timeout: 5,
         })
       ).rejects.toThrow(expect.objectContaining({ code: ErrorCode.TransactionTimeout }));
+    });
+
+    it('should say where to resume from when the search gives up after its default wait', async () => {
+      jest
+        .spyOn(baseUtils, 'pollForTransactionFinalization')
+        .mockImplementation((_matcher, _startingBlock, _context, opts) => {
+          opts!.progress!.lastError = 'bad gateway';
+
+          return Promise.reject(
+            new PolymeshError({ code: ErrorCode.TransactionTimeout, message: 'not found' })
+          );
+        });
+
+      const startingBlock = new BigNumber(100);
+
+      const error = await network
+        .watchTransaction({ startingBlock, txHash: '0xtxhash' })
+        .catch((err: PolymeshError) => err);
+
+      expect(error).toEqual(
+        expect.objectContaining({
+          code: ErrorCode.TransactionTimeout,
+          data: { error: 'bad gateway', txHash: '0xtxhash', startingBlock, timeout: undefined },
+        })
+      );
+    });
+
+    it('should search without a bound when the timeout is Infinity', async () => {
+      const pollSpy = jest
+        .spyOn(baseUtils, 'pollForTransactionFinalization')
+        .mockResolvedValue(fakeReceipt);
+
+      // a timer given `Infinity` fires at once, which would reject this
+      await expect(
+        network.watchTransaction({
+          startingBlock: new BigNumber(100),
+          txHash: '0xtxhash',
+          timeout: Infinity,
+        })
+      ).resolves.toEqual(expect.objectContaining({ transactionHash: '0xtxhash' }));
+      expect(pollSpy.mock.lastCall?.[3]?.maxAttempts).toBe(Infinity);
     });
 
     it('should throw if the located transaction failed on chain', async () => {

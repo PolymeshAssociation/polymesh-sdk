@@ -148,15 +148,19 @@ export interface ProcedureOpts {
   skipChecks?: SkipChecksOpt;
 
   /**
-   * Bounds on how long the SDK will wait when submitting and tracking the transaction. By default
-   *   it waits indefinitely
+   * Bounds on how long the SDK will wait when submitting and tracking the transaction. See
+   *   {@link SubmissionOpts} for what applies with none
    */
   submission?: SubmissionOpts;
 }
 
 /**
  * Bounds on how long the SDK waits while submitting a transaction and tracking it to a finalized
- *   block. Both default to waiting indefinitely
+ *   block. With no `broadcastTimeout` the wait for the signer is indefinite. With no
+ *   `watchTimeout` the wait is indefinite where the node reports on the transaction, while a scan
+ *   of blocks for it gives up after about 10 finalized blocks, or 30 seconds over HTTP, with a
+ *   `TransactionTimeout`. A `watchTimeout` of `Infinity` has that scan go on until the transaction
+ *   is found
  *
  * @note a timeout only stops the SDK *waiting*. It never cancels the transaction — a transaction
  *   that was already handed to a signer or broadcast may still be included in a block afterwards.

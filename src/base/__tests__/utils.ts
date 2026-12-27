@@ -4,6 +4,7 @@ import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
 import {
+  describeScanTimeout,
   dispatchErrorToMessage,
   extrinsicHashMatcher,
   getExtrinsicFailure,
@@ -209,6 +210,39 @@ describe('getExtrinsicFailure', () => {
   });
 });
 
+describe('describeScanTimeout', () => {
+  const described = new PolymeshError({
+    code: ErrorCode.TransactionTimeout,
+    message: 'described',
+    data: { txHash: '0x01' },
+  });
+  const buildError = (): PolymeshError => described;
+
+  it('should pass on what the scan resolves to', async () => {
+    await expect(describeScanTimeout(Promise.resolve('found'), buildError)).resolves.toBe('found');
+  });
+
+  it("should replace the scan's own timeout", async () => {
+    const scanTimeout = new PolymeshError({
+      code: ErrorCode.TransactionTimeout,
+      message: 'not found',
+    });
+
+    await expect(describeScanTimeout(Promise.reject(scanTimeout), buildError)).rejects.toBe(
+      described
+    );
+  });
+
+  it('should pass on any other rejection', async () => {
+    const other = new PolymeshError({ code: ErrorCode.TransactionReverted, message: 'reverted' });
+
+    await expect(describeScanTimeout(Promise.reject(other), buildError)).rejects.toBe(other);
+    await expect(
+      describeScanTimeout(Promise.reject(new Error('unrelated')), buildError)
+    ).rejects.toThrow('unrelated');
+  });
+});
+
 describe('pollForTransactionFinalization', () => {
   const txHash = dsMockUtils.createMockHash('txHash');
   when(txHash.eq).calledWith(txHash).mockReturnValue(true);
@@ -408,7 +442,9 @@ describe('pollForTransactionFinalization', () => {
         delayMs: 0,
         maxAttempts: 2,
       })
-    ).rejects.toThrow('The block containing the transaction was not found');
+    ).rejects.toThrow(
+      'The transaction was not found in a finalized block within the allotted time'
+    );
 
     expect(getBlockMock).not.toHaveBeenCalled();
   });
@@ -591,26 +627,211 @@ describe('pollForTransactionFinalization', () => {
           onInBlock,
           { maxFinalizedBlocks: 1 }
         )
-      ).rejects.toThrowError('The block containing the transaction was not found');
+      ).rejects.toThrow(
+        'The transaction was not found in a finalized block within the allotted time'
+      );
 
       // the best head moved on without the transaction, so nothing was reported as included
       expect(onInBlock).not.toHaveBeenCalled();
       expect(unsubNew).toHaveBeenCalled();
     });
 
-    it('should reject and unsubscribe if a scan fails', async () => {
+    it('should report inclusion from a later head after a read of the chain fails', async () => {
+      mockBlockWithTx();
+      (
+        dsMockUtils.getApiInstance().rpc.chain.getBlockHash as unknown as jest.Mock
+      ).mockRejectedValueOnce(new Error('bad gateway'));
+
+      // the read for the first best head fails. The second head reads the same blocks again
+      mockHeadSubscription('subscribeNewHeads', [new BigNumber(2), new BigNumber(3)]);
+      mockHeadSubscription('subscribeFinalizedHeads', [new BigNumber(3)]);
+
+      const onInBlock = jest.fn();
+
+      const result = await subscribeForTransactionFinalization(
+        extrinsicHashMatcher(txHash),
+        startingBlock,
+        context,
+        onInBlock
+      );
+
+      expect(result).toEqual(expect.objectContaining({ txIndex: 0, txHash }));
+      expect(onInBlock).toHaveBeenCalledTimes(1);
+    });
+
+    it('should resolve from a later finalized head after a read of the chain fails', async () => {
+      mockBlockWithTx();
+      (
+        dsMockUtils.getApiInstance().rpc.chain.getBlockHash as unknown as jest.Mock
+      ).mockRejectedValueOnce(new Error('bad gateway'));
+
+      mockHeadSubscription('subscribeNewHeads', []);
+      mockHeadSubscription('subscribeFinalizedHeads', [new BigNumber(2), new BigNumber(3)]);
+
+      const result = await subscribeForTransactionFinalization(
+        extrinsicHashMatcher(txHash),
+        startingBlock,
+        context
+      );
+
+      expect(result).toEqual(expect.objectContaining({ txIndex: 0, txHash }));
+    });
+
+    it('should give up as a timeout that carries the error if reads keep failing', async () => {
       const scanError = new Error('the node went away');
 
       dsMockUtils.createRpcMock('chain', 'getBlockHash').mockRejectedValue(scanError);
 
       mockHeadSubscription('subscribeNewHeads', []);
-      const unsubFinalized = mockHeadSubscription('subscribeFinalizedHeads', [new BigNumber(2)]);
+      const unsubFinalized = mockHeadSubscription('subscribeFinalizedHeads', [
+        new BigNumber(2),
+        new BigNumber(3),
+      ]);
 
       await expect(
-        subscribeForTransactionFinalization(extrinsicHashMatcher(txHash), startingBlock, context)
-      ).rejects.toThrowError(scanError);
+        subscribeForTransactionFinalization(
+          extrinsicHashMatcher(txHash),
+          startingBlock,
+          context,
+          undefined,
+          { maxFinalizedBlocks: 2 }
+        )
+      ).rejects.toThrow(
+        expect.objectContaining({ code: ErrorCode.TransactionTimeout, data: { error: scanError } })
+      );
 
       expect(unsubFinalized).toHaveBeenCalled();
+    });
+
+    it('should read the outcome again, but not the blocks, if only that read fails', async () => {
+      mockBlockWithTx();
+      dsMockUtils
+        .createQueryMock('system', 'events')
+        .mockRejectedValueOnce(new Error('bad gateway'))
+        .mockResolvedValue([]);
+      mockHeadSubscription('subscribeNewHeads', []);
+      mockHeadSubscription('subscribeFinalizedHeads', [new BigNumber(2), new BigNumber(3)]);
+
+      const result = await subscribeForTransactionFinalization(
+        extrinsicHashMatcher(txHash),
+        startingBlock,
+        context
+      );
+
+      expect(result).toEqual(expect.objectContaining({ txIndex: 0, txHash }));
+      expect(dsMockUtils.getApiInstance().rpc.chain.getBlock).toHaveBeenCalledTimes(1);
+    });
+
+    it('should stop when the outcome in a finalized block stays unreadable, saying where it is', async () => {
+      const readError = new Error('State already discarded');
+      mockBlockWithTx();
+      const eventsMock = dsMockUtils
+        .createQueryMock('system', 'events')
+        .mockRejectedValue(readError);
+      mockHeadSubscription(
+        'subscribeNewHeads',
+        [3, 4].map(n => new BigNumber(n))
+      );
+      mockHeadSubscription(
+        'subscribeFinalizedHeads',
+        [2, 3, 4, 5, 6, 7, 8].map(n => new BigNumber(n))
+      );
+
+      await expect(
+        subscribeForTransactionFinalization(
+          extrinsicHashMatcher(txHash),
+          startingBlock,
+          context,
+          undefined,
+          { maxFinalizedBlocks: Infinity }
+        )
+      ).rejects.toThrow(
+        expect.objectContaining({
+          code: ErrorCode.TransactionTimeout,
+          message: expect.stringContaining('is in a finalized block'),
+          data: {
+            error: readError,
+            blockHash: 'someBlockHash',
+            blockNumber: new BigNumber(2),
+            transactionIndex: new BigNumber(0),
+          },
+        })
+      );
+      expect(eventsMock).toHaveBeenCalledTimes(5);
+      expect(dsMockUtils.getApiInstance().rpc.chain.getBlock).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when heads can not be subscribed to', () => {
+      const subscribeError = new Error('WebSocket is not connected');
+
+      it('should subscribe again, and find the transaction once it can', async () => {
+        mockBlockWithTx();
+        mockHeadSubscription('subscribeNewHeads', [new BigNumber(2)]);
+        mockHeadSubscription('subscribeFinalizedHeads', [new BigNumber(2)]);
+        const { chain } = dsMockUtils.getApiInstance().rpc;
+        const subscribeMocks = [chain.subscribeNewHeads, chain.subscribeFinalizedHeads].map(
+          mock => mock as unknown as jest.Mock
+        );
+        subscribeMocks.forEach(mock =>
+          mock.mockRejectedValueOnce(subscribeError).mockRejectedValueOnce(subscribeError)
+        );
+
+        const result = await subscribeForTransactionFinalization(
+          extrinsicHashMatcher(txHash),
+          startingBlock,
+          context,
+          jest.fn(),
+          { maxFinalizedBlocks: Infinity, retryDelayMs: 0 }
+        );
+
+        expect(result).toEqual(expect.objectContaining({ txIndex: 0, txHash }));
+        subscribeMocks.forEach(mock => expect(mock).toHaveBeenCalledTimes(3));
+      });
+
+      it('should give up after as many attempts as finalized blocks it would wait for', async () => {
+        dsMockUtils.createRpcMock('chain', 'subscribeNewHeads').mockResolvedValue(jest.fn());
+        const subscribeMock = dsMockUtils
+          .createRpcMock('chain', 'subscribeFinalizedHeads')
+          .mockRejectedValue(subscribeError);
+
+        await expect(
+          subscribeForTransactionFinalization(
+            extrinsicHashMatcher(txHash),
+            startingBlock,
+            context,
+            undefined,
+            { maxFinalizedBlocks: 3, retryDelayMs: 0 }
+          )
+        ).rejects.toThrow(
+          expect.objectContaining({
+            code: ErrorCode.TransactionTimeout,
+            data: { error: subscribeError },
+          })
+        );
+        expect(subscribeMock).toHaveBeenCalledTimes(3);
+      });
+
+      it('should stop trying when the signal is aborted', async () => {
+        const mocks = (['subscribeNewHeads', 'subscribeFinalizedHeads'] as const).map(name =>
+          dsMockUtils.createRpcMock('chain', name).mockRejectedValue(subscribeError)
+        );
+        const stopScanning = new AbortController();
+
+        const scanning = subscribeForTransactionFinalization(
+          extrinsicHashMatcher(txHash),
+          startingBlock,
+          context,
+          undefined,
+          { maxFinalizedBlocks: Infinity, retryDelayMs: 10, signal: stopScanning.signal }
+        );
+        stopScanning.abort();
+
+        await expect(scanning).rejects.toThrow(
+          expect.objectContaining({ code: ErrorCode.TransactionTimeout })
+        );
+        await new Promise(resolve => setTimeout(resolve, 40));
+        mocks.forEach(mock => expect(mock).toHaveBeenCalledTimes(1));
+      });
     });
 
     it('should throw and unsubscribe if the transaction is never found', async () => {
@@ -638,8 +859,9 @@ describe('pollForTransactionFinalization', () => {
       );
 
       const expectedError = new PolymeshError({
-        code: ErrorCode.UnexpectedError,
-        message: 'The block containing the transaction was not found',
+        code: ErrorCode.TransactionTimeout,
+        message:
+          'The transaction was not found in a finalized block within the allotted time. It has not been cancelled and may still be included',
       });
 
       await expect(
@@ -766,6 +988,20 @@ describe('pollForTransactionFinalization', () => {
 
         await sendFinalizedHead(2);
         await watching;
+      });
+
+      it('should go on to the finalized block if the callback throws', async () => {
+        onInBlock.mockImplementation(() => {
+          throw new Error('the callback is broken');
+        });
+        blocks[2] = { hash: '2a', outcome: 'success' };
+        await sendBestHead(2);
+
+        expect(onInBlock).toHaveBeenCalledTimes(1);
+
+        await sendFinalizedHead(2);
+
+        await expect(watching).resolves.toEqual(expect.objectContaining({ txIndex: 0 }));
       });
 
       it('should not report an error if the transaction succeeded', async () => {
@@ -903,6 +1139,20 @@ describe('pollForTransactionFinalization', () => {
         );
       };
 
+      it('should go on to the finalized block if the callback throws', async () => {
+        onInBlock.mockImplementation(() => {
+          throw new Error('the callback is broken');
+        });
+
+        await expect(
+          poll([
+            { best: 2, finalized: 1, changes: [[2, { hash: '2a', outcome: 'success' }]] },
+            { best: 2, finalized: 2 },
+          ])
+        ).resolves.toEqual(expect.objectContaining({ txIndex: 0 }));
+        expect(onInBlock).toHaveBeenCalledTimes(1);
+      });
+
       it('should report the outcome in each block the transaction is found in', async () => {
         await poll([
           { best: 2, finalized: 1, changes: [[2, { hash: '2a', outcome: 'failure' }]] },
@@ -956,10 +1206,178 @@ describe('pollForTransactionFinalization', () => {
     });
   });
 
+  it('should report running out of time as a timeout, since the transaction may still be included', async () => {
+    await expect(
+      pollForTransactionFinalization(extrinsicHashMatcher(txHash), startingBlock, context, {
+        delayMs: 0,
+        maxAttempts: 0,
+      })
+    ).rejects.toThrow(expect.objectContaining({ code: ErrorCode.TransactionTimeout }));
+  });
+
+  it('should keep polling after a read of the chain fails', async () => {
+    const readError = new Error('bad gateway');
+    context.getLatestBlock.mockRejectedValueOnce(readError).mockResolvedValue(new BigNumber(2));
+    dsMockUtils.createRpcMock('chain', 'getBlockHash', {
+      returnValue: dsMockUtils.createMockBlockHash('someBlockHash'),
+    });
+    dsMockUtils.createRpcMock('chain', 'getBlock', {
+      returnValue: dsMockUtils.createMockSignedBlock({
+        block: dsMockUtils.createMockBlock({
+          header: dsMockUtils.createMockHeader(),
+          extrinsics: dsMockUtils.createMockExtrinsics([
+            { toHex: (): string => '0x', hash: txHash },
+          ]),
+        }),
+      }),
+    });
+    dsMockUtils.createQueryMock('system', 'events', { returnValue: [] });
+
+    const result = await pollForTransactionFinalization(
+      extrinsicHashMatcher(txHash),
+      startingBlock,
+      context,
+      { delayMs: 0, maxAttempts: 2 }
+    );
+
+    expect(result).toEqual(expect.objectContaining({ txIndex: 0, txHash }));
+  });
+
+  describe('when polling can not read the outcome in a finalized block', () => {
+    const readError = new Error('bad gateway');
+    let getBlockMock: jest.Mock;
+
+    beforeEach(() => {
+      context.getLatestBlock.mockResolvedValue(new BigNumber(2));
+      dsMockUtils.createRpcMock('chain', 'getBlockHash', {
+        returnValue: dsMockUtils.createMockBlockHash('someBlockHash'),
+      });
+      getBlockMock = dsMockUtils.createRpcMock('chain', 'getBlock', {
+        returnValue: dsMockUtils.createMockSignedBlock({
+          block: dsMockUtils.createMockBlock({
+            header: dsMockUtils.createMockHeader(),
+            extrinsics: dsMockUtils.createMockExtrinsics([
+              { toHex: (): string => '0x', hash: txHash },
+            ]),
+          }),
+        }),
+      });
+    });
+
+    it('should read the outcome again, but not the blocks', async () => {
+      dsMockUtils
+        .createQueryMock('system', 'events')
+        .mockRejectedValueOnce(readError)
+        .mockResolvedValue([]);
+
+      const result = await pollForTransactionFinalization(
+        extrinsicHashMatcher(txHash),
+        startingBlock,
+        context,
+        { delayMs: 0 }
+      );
+
+      expect(result).toEqual(expect.objectContaining({ txIndex: 0, txHash }));
+      expect(getBlockMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('should stop after a few reads, saying where the transaction is', async () => {
+      const eventsMock = dsMockUtils
+        .createQueryMock('system', 'events')
+        .mockRejectedValue(readError);
+
+      await expect(
+        pollForTransactionFinalization(extrinsicHashMatcher(txHash), startingBlock, context, {
+          delayMs: 0,
+          maxAttempts: Infinity,
+        })
+      ).rejects.toThrow(
+        expect.objectContaining({
+          code: ErrorCode.TransactionTimeout,
+          message: expect.stringContaining('is in a finalized block'),
+          data: expect.objectContaining({ error: readError, blockHash: 'someBlockHash' }),
+        })
+      );
+      expect(eventsMock).toHaveBeenCalledTimes(5);
+      expect(getBlockMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('should give up polling as a timeout that carries the error if reads keep failing', async () => {
+    const readError = new Error('the node went away');
+    context.getLatestBlock.mockRejectedValue(readError);
+
+    await expect(
+      pollForTransactionFinalization(extrinsicHashMatcher(txHash), startingBlock, context, {
+        delayMs: 0,
+        maxAttempts: 2,
+      })
+    ).rejects.toThrow(
+      expect.objectContaining({ code: ErrorCode.TransactionTimeout, data: { error: readError } })
+    );
+  });
+
+  it('should stop polling when the signal is aborted', async () => {
+    context.getLatestBlock.mockResolvedValue(new BigNumber(1));
+    const stopPolling = new AbortController();
+    const getHeaderMock = dsMockUtils.createRpcMock('chain', 'getHeader', {
+      returnValue: dsMockUtils.createMockHeader(),
+    });
+    getHeaderMock.mockImplementation(() => {
+      // stopped during the third pass
+      if (getHeaderMock.mock.calls.length === 3) {
+        stopPolling.abort();
+      }
+
+      return Promise.resolve(
+        dsMockUtils.createMockHeader({
+          parentHash: dsMockUtils.createMockHash(),
+          number: dsMockUtils.createMockCompact(dsMockUtils.createMockU32(new BigNumber(1))),
+          stateRoot: dsMockUtils.createMockHash(),
+          extrinsicsRoot: dsMockUtils.createMockHash(),
+        })
+      );
+    });
+
+    await expect(
+      pollForTransactionFinalization(extrinsicHashMatcher(txHash), startingBlock, context, {
+        delayMs: 0,
+        maxAttempts: Infinity,
+        signal: stopPolling.signal,
+      })
+    ).rejects.toThrow(expect.objectContaining({ code: ErrorCode.TransactionTimeout }));
+
+    expect(getHeaderMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('should stop a subscription scan and unsubscribe when the signal is aborted', async () => {
+    const unsub = jest.fn();
+    dsMockUtils.createRpcMock('chain', 'subscribeNewHeads').mockResolvedValue(unsub);
+    dsMockUtils.createRpcMock('chain', 'subscribeFinalizedHeads').mockResolvedValue(unsub);
+    const stopScanning = new AbortController();
+
+    const scanning = subscribeForTransactionFinalization(
+      extrinsicHashMatcher(txHash),
+      startingBlock,
+      context,
+      undefined,
+      { maxFinalizedBlocks: Infinity, signal: stopScanning.signal }
+    );
+
+    stopScanning.abort();
+
+    await expect(scanning).rejects.toThrow(
+      expect.objectContaining({ code: ErrorCode.TransactionTimeout })
+    );
+    await fakePromise();
+    expect(unsub).toHaveBeenCalledTimes(2);
+  });
+
   it('should throw an error if transaction location is not found within polling window', () => {
     const expectedError = new PolymeshError({
-      code: ErrorCode.UnexpectedError,
-      message: 'The block containing the transaction was not found',
+      code: ErrorCode.TransactionTimeout,
+      message:
+        'The transaction was not found in a finalized block within the allotted time. It has not been cancelled and may still be included',
     });
 
     return expect(

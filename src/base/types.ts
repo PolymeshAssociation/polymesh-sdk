@@ -58,10 +58,15 @@ export interface TransactionBroadcastHandle<ReturnValue> {
    *   for the finalized block before returning or throwing, since the earlier block can be replaced
    *
    * @param opts.timeout - milliseconds to wait before giving up. Overrides `submission.watchTimeout`
-   *   from the Procedure options. Defaults to waiting indefinitely
+   *   from the Procedure options. With neither, the search gives up after about 10 finalized
+   *   blocks, or 30 seconds over HTTP. Pass `Infinity` to search until the transaction is found
    *
    * @throws `TransactionTimeout` if the transaction is not found in time. The transaction was still
-   *   broadcast and may yet be included — this reports only that the SDK stopped looking
+   *   broadcast and may yet be included — this reports only that the SDK stopped looking. Also if it
+   *   is found in a finalized block but the node can't return its outcome there, in which case the
+   *   error's `data` has the `blockHash`
+   * @throws `TransactionAborted` if the node reports that it dropped, refused or replaced the
+   *   transaction. Another node can still include it, and calling this again looks for it
    */
   watch: (opts?: { timeout?: number }) => Promise<ReturnValue>;
 }

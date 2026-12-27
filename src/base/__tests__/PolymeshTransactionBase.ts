@@ -371,6 +371,93 @@ describe('Polymesh Transaction Base class', () => {
       ]);
     });
 
+    describe('when the node does not return the events of the block', () => {
+      const internalError = new Error('bad gateway');
+
+      /**
+       * Run a transaction, reporting it in a block with no events and then as final
+       */
+      const runUnreadable = async (
+        finalizedReceipt: Record<string, unknown>
+      ): Promise<{
+        tx: PolymeshTransaction<undefined, undefined, [string]>;
+        seen: unknown[];
+        running: Promise<unknown>;
+      }> => {
+        const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker', {
+          autoResolve: false,
+        });
+        const tx = new PolymeshTransaction(
+          { ...txSpec, transaction, args: tuple('UNREADABLE'), resolver: undefined },
+          context
+        );
+        const seen: unknown[] = [];
+        tx.onStatusChange(({ status, succeededInBlock }) => seen.push([status, succeededInBlock]));
+
+        const running = tx.run();
+        running.catch(noop);
+        await fakePromise(3);
+
+        const [[, , report]] = (transaction().signAndSend as unknown as jest.Mock).mock.calls;
+        const receipt = {
+          isCompleted: true,
+          txIndex: 1,
+          filterRecords: (): unknown[] => [],
+          findRecord: (): undefined => undefined,
+        };
+
+        report({
+          ...receipt,
+          isInBlock: true,
+          status: { isInBlock: true, asInBlock: 'blockHash' },
+          internalError,
+        });
+        await fakePromise();
+        report({
+          ...receipt,
+          isFinalized: true,
+          status: { isFinalized: true, asFinalized: 'blockHash' },
+          ...finalizedReceipt,
+        });
+
+        return { tx, seen, running };
+      };
+
+      it('should not say that it succeeded until the events of the finalized block do', async () => {
+        const { tx, seen, running } = await runUnreadable({});
+
+        await expect(running).resolves.toBeUndefined();
+        expect(seen).toContainEqual([TransactionStatus.InBlock, undefined]);
+        expect(tx.status).toBe(TransactionStatus.Succeeded);
+        expect(tx.succeededInBlock).toBe(true);
+      });
+
+      it('should reject with a failure first seen in the finalized block', async () => {
+        const { tx, running } = await runUnreadable({
+          filterRecords: (): unknown[] => [{ event: { data: [{ isBadOrigin: true }] } }],
+        });
+
+        await expect(running).rejects.toThrow('Bad origin');
+        expect(tx.status).toBe(TransactionStatus.Failed);
+        expect(tx.succeededInBlock).toBe(false);
+      });
+
+      it('should neither succeed nor fail if the finalized block can not be read either', async () => {
+        const { tx, running } = await runUnreadable({ internalError });
+
+        await expect(running).rejects.toThrow(
+          expect.objectContaining({
+            code: ErrorCode.TransactionTimeout,
+            message: expect.stringContaining('is in a finalized block'),
+            data: expect.objectContaining({ error: internalError, blockHash: 'blockHash' }),
+          })
+        );
+        expect(tx.status).toBe(TransactionStatus.InBlock);
+        expect(tx.succeededInBlock).toBeUndefined();
+        expect(tx.error).toBeUndefined();
+      });
+    });
+
     it('should throw an error when the transaction fails', async () => {
       let transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker', {
         autoResolve: false,
@@ -3132,11 +3219,96 @@ describe('Polymesh Transaction Base class', () => {
           expect.objectContaining({ code: ErrorCode.TransactionTimeout })
         );
 
+        // the timeout was the only bound on the scan, which was stopped when it expired
+        const [, , , pollOptions] = pollSpy.mock.calls[0] ?? [];
+        expect(pollOptions?.maxAttempts).toBe(Infinity);
+        expect(pollOptions?.signal?.aborted).toBe(true);
+
         // nothing is resubmitted on a retry — the scan simply starts again
         pollSpy.mockResolvedValue(fakeReceipt() as never);
 
         await expect(handle.watch()).resolves.toBe('resolved value');
         expect(tx.status).toBe(TransactionStatus.Succeeded);
+        // with no timeout the scan keeps its default wait
+        expect(pollSpy.mock.calls[1]?.[3]?.maxAttempts).toBeUndefined();
+      });
+
+      it('should say what the last failed read threw when the timeout asked for expires', async () => {
+        const { tx } = buildWalletBroadcastTx('resolved value');
+
+        jest
+          .spyOn(baseUtils, 'pollForTransactionFinalization')
+          .mockImplementation((_matcher, _startingBlock, _context, opts) => {
+            opts!.progress!.lastError = 'bad gateway';
+
+            return new Promise(noop);
+          });
+
+        const { watch } = await tx.broadcast();
+
+        const timingOut = watch({ timeout: 5000 });
+        timingOut.catch(noop);
+        await fakePromise();
+        jest.advanceTimersByTime(5000);
+
+        await expect(timingOut).rejects.toThrow(
+          expect.objectContaining({
+            code: ErrorCode.TransactionTimeout,
+            data: expect.objectContaining({ error: 'bad gateway', watchTimeout: 5000 }),
+          })
+        );
+      });
+
+      it('should leave the status alone when the scan gives up after its default wait', async () => {
+        const { tx } = buildWalletBroadcastTx('resolved value');
+
+        const pollSpy = jest
+          .spyOn(baseUtils, 'pollForTransactionFinalization')
+          .mockImplementation((_matcher, _startingBlock, _context, opts) => {
+            opts!.progress!.lastError = 'bad gateway';
+
+            return Promise.reject(
+              new PolymeshError({ code: ErrorCode.TransactionTimeout, message: 'not found' })
+            );
+          });
+
+        const handle = await tx.broadcast();
+
+        const error = await handle.watch().catch((err: PolymeshError) => err);
+
+        // the error says where to resume from, as it does when a timeout that was asked for expires
+        expect(error).toEqual(
+          expect.objectContaining({
+            code: ErrorCode.TransactionTimeout,
+            message: expect.stringContaining('network.watchTransaction'),
+            data: expect.objectContaining({
+              txHash: handle.txHash,
+              startingBlock: handle.startingBlock,
+              error: 'bad gateway',
+            }),
+          })
+        );
+        // it may still be included, so it has not failed
+        expect(tx.status).toBe(TransactionStatus.Running);
+        expect(tx.error).toBeUndefined();
+
+        pollSpy.mockResolvedValue(fakeReceipt() as never);
+
+        await expect(handle.watch()).resolves.toBe('resolved value');
+      });
+
+      it('should watch without a bound when the timeout is Infinity', async () => {
+        const { tx } = buildWalletBroadcastTx('resolved value');
+
+        const pollSpy = jest
+          .spyOn(baseUtils, 'pollForTransactionFinalization')
+          .mockResolvedValue(fakeReceipt() as never);
+
+        const handle = await tx.broadcast();
+
+        // a timer given `Infinity` fires at once, which would reject this
+        await expect(handle.watch({ timeout: Infinity })).resolves.toBe('resolved value');
+        expect(pollSpy.mock.calls[0]?.[3]?.maxAttempts).toBe(Infinity);
       });
 
       it('should throw if watch is called while a previous call is still in flight', async () => {
@@ -3344,6 +3516,39 @@ describe('Polymesh Transaction Base class', () => {
 
           expect(seen).toEqual([]);
           expect(tx.status).toBe(TransactionStatus.Running);
+        });
+
+        it('should keep the outcome in the block when the watch then times out', async () => {
+          const { tx, watching, reportInBlock } = await startWatching(5000);
+
+          reportInBlock({ blockHash: 'firstHash', blockNumber: new BigNumber(100), txIndex: 3 });
+
+          await fakePromise();
+          jest.advanceTimersByTime(5000);
+          await expect(watching).rejects.toThrow(
+            expect.objectContaining({ code: ErrorCode.TransactionTimeout })
+          );
+
+          // the timeout is thrown, not stored: the transaction did not fail in that block
+          expect(tx.status).toBe(TransactionStatus.InBlock);
+          expect(tx.succeededInBlock).toBe(true);
+          expect(tx.error).toBeUndefined();
+        });
+
+        it('should keep the error from the block when the watch then times out', async () => {
+          const { tx, watching, reportInBlock } = await startWatching(5000);
+
+          reportInBlock(failedInclusion);
+
+          await fakePromise();
+          jest.advanceTimersByTime(5000);
+          await expect(watching).rejects.toThrow(
+            expect.objectContaining({ code: ErrorCode.TransactionTimeout })
+          );
+
+          expect(tx.status).toBe(TransactionStatus.InBlock);
+          expect(tx.succeededInBlock).toBe(false);
+          expect(tx.error).toBe(revertError);
         });
       });
 

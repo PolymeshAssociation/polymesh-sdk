@@ -6,10 +6,13 @@ import BigNumber from 'bignumber.js';
 
 import { ethTransactKeccakMatcher } from '~/base/ethTransaction';
 import {
+  buildScanTimeoutError,
+  describeScanTimeout,
   extrinsicHashMatcher,
   ExtrinsicMatcher,
   getExtrinsicFailure,
   pollForTransactionFinalization,
+  ScanProgress,
   subscribeForTransactionFinalization,
   TransactionInclusionInfo,
 } from '~/base/utils';
@@ -55,6 +58,7 @@ import {
 import {
   createProcedureMethod,
   filterEventRecords,
+  MAX_TIMER_DELAY,
   optionize,
   withTimeout,
 } from '~/utils/internal';
@@ -95,13 +99,15 @@ const buildBroadcastTimeoutError = (data: Record<string, unknown>): PolymeshErro
 /**
  * @hidden
  */
-const buildWatchTimeoutError = (data: Record<string, unknown>): PolymeshError =>
-  new PolymeshError({
-    code: ErrorCode.TransactionTimeout,
-    message:
-      'The transaction was broadcast but was not found in a finalized block within the allotted time. It has not been cancelled and may still be included — it can be tracked by hash with `network.watchTransaction`',
-    data,
-  });
+const buildWatchTimeoutError = (
+  data: Record<string, unknown>,
+  progress: ScanProgress = {}
+): PolymeshError =>
+  buildScanTimeoutError(
+    'The transaction was broadcast but was not found in a finalized block within the allotted time. It has not been cancelled and may still be included — it can be tracked by hash with `network.watchTransaction`',
+    progress,
+    data
+  );
 
 /**
  * @hidden
@@ -429,7 +435,7 @@ export class Network {
    * Submits a transaction payload with its signature to the chain. `signature` should be hex encoded
    *
    * @param opts - bounds on how long to wait while broadcasting and tracking the transaction.
-   *   Defaults to waiting indefinitely
+   *   See {@link api/procedures/types!SubmissionOpts | SubmissionOpts} for what applies with none
    *
    * @throws if the signature is not hex encoded
    * @throws `TransactionTimeout` if a bound in `opts` is exceeded. The transaction is not cancelled
@@ -503,7 +509,7 @@ export class Network {
    *
    * @param rawSignedTx - the raw signed Ethereum transaction, as returned by an `EthSigner`'s `signTransaction`
    * @param opts - bounds on how long to wait while broadcasting and tracking the transaction.
-   *   Defaults to waiting indefinitely
+   *   See {@link api/procedures/types!SubmissionOpts | SubmissionOpts} for what applies with none
    *
    * @throws `TransactionTimeout` if a bound in `opts` is exceeded. The transaction is not cancelled
    *   by this, and can be tracked afterwards with {@link watchTransaction}. Over a subscription
@@ -544,7 +550,9 @@ export class Network {
    *   transaction was broadcast by an Ethereum wallet. Those are carried on chain as an unsigned
    *   `revive.ethTransact` extrinsic, so they are matched by their payload rather than by the
    *   extrinsic hash
-   * @param args.timeout - milliseconds to wait before giving up. Defaults to waiting indefinitely
+   * @param args.timeout - milliseconds to wait before giving up. With none, the search gives up
+   *   after about 10 finalized blocks, or 30 seconds over HTTP. Pass `Infinity` to search until the
+   *   transaction is found
    * @param args.onInBlock - called when the transaction is found in a block that isn't final yet,
    *   with its location there and, if the chain refused it, the error. Called again if that block is
    *   replaced and the transaction is found in a different one. The transaction's outcome is only
@@ -555,7 +563,8 @@ export class Network {
    *   that `proposal`
    *
    * @throws `TransactionTimeout` if the transaction is not found in time. It may still be included
-   *   afterwards — this reports only that the search stopped
+   *   afterwards — this reports only that the search stopped. Also if it is found in a finalized
+   *   block but the node can't return its outcome there, in which case `data` has the `blockHash`
    */
   public async watchTransaction(args: {
     startingBlock: BigNumber;
@@ -571,7 +580,7 @@ export class Network {
       ? ethTransactKeccakMatcher(txHash)
       : extrinsicHashMatcher(context.createType('Hash', txHash));
 
-    // the scan outlives a timeout, so what it finds after this method has thrown is not reported
+    // a read under way when the wait ends still completes. What it finds is not reported
     let isWatching = true;
 
     const reportInclusion =
@@ -582,22 +591,41 @@ export class Network {
         }
       });
 
+    // a timeout the caller chose is the only bound on the scan, which is stopped when the wait ends
+    const stopScanning = new AbortController();
+    const { signal } = stopScanning;
+    const isBounded = timeout !== undefined;
+    const progress: ScanProgress = {};
+
     const scanning = context.supportsSubscription()
-      ? subscribeForTransactionFinalization(matcher, startingBlock, context, reportInclusion)
-      : pollForTransactionFinalization(matcher, startingBlock, context, undefined, reportInclusion);
+      ? subscribeForTransactionFinalization(matcher, startingBlock, context, reportInclusion, {
+          signal,
+          progress,
+          ...(isBounded && { maxFinalizedBlocks: Infinity }),
+        })
+      : pollForTransactionFinalization(
+          matcher,
+          startingBlock,
+          context,
+          { signal, progress, ...(isBounded && { maxAttempts: Infinity }) },
+          reportInclusion
+        );
+
+    // however the wait ends, the error says where tracking can be resumed from
+    const buildTimeoutError = (): PolymeshError =>
+      buildScanTimeoutError(
+        'The transaction was not found in a finalized block within the allotted time. It has not been cancelled and may still be included, so this can be retried',
+        progress,
+        { txHash, startingBlock, timeout }
+      );
 
     const result = await withTimeout(
-      scanning,
+      describeScanTimeout(scanning, buildTimeoutError),
       timeout,
-      () =>
-        new PolymeshError({
-          code: ErrorCode.TransactionTimeout,
-          message:
-            'The transaction was not found in a finalized block within the allotted time. It has not been cancelled and may still be included, so this can be retried',
-          data: { txHash, startingBlock, timeout },
-        })
+      buildTimeoutError
     ).finally(() => {
       isWatching = false;
+      stopScanning.abort();
     });
 
     const failureError = getExtrinsicFailure(result);
@@ -718,7 +746,8 @@ export class Network {
 
     // bounds the wait for the node to acknowledge the transaction, as it does when polling
     const broadcasting = new Promise<never>((_resolve, reject) => {
-      if (broadcastTimeout === undefined || isSubmitted) {
+      // no timer can wait longer than the maximum, so a longer timeout means no bound
+      if (broadcastTimeout === undefined || broadcastTimeout > MAX_TIMER_DELAY || isSubmitted) {
         return;
       }
 
@@ -785,15 +814,33 @@ export class Network {
       () => buildBroadcastTimeoutError({ transactionHash, broadcastTimeout })
     );
 
+    // a `watchTimeout` is the only bound on the scan, which is stopped when the wait ends
+    const stopScanning = new AbortController();
+
+    // however the wait ends, the error says where tracking can be resumed from
+    const progress: ScanProgress = {};
+    const buildTimeoutError = (): PolymeshError =>
+      buildWatchTimeoutError({ transactionHash, startingBlock, watchTimeout }, progress);
+
     const result = await withTimeout(
-      pollForTransactionFinalization(
-        extrinsicHashMatcher(transaction.hash),
-        startingBlock,
-        context
+      describeScanTimeout(
+        pollForTransactionFinalization(
+          extrinsicHashMatcher(transaction.hash),
+          startingBlock,
+          context,
+          {
+            signal: stopScanning.signal,
+            progress,
+            ...(watchTimeout !== undefined && { maxAttempts: Infinity }),
+          }
+        ),
+        buildTimeoutError
       ),
       watchTimeout,
-      () => buildWatchTimeoutError({ transactionHash, startingBlock, watchTimeout })
-    );
+      buildTimeoutError
+    ).finally(() => {
+      stopScanning.abort();
+    });
 
     const failureError = getExtrinsicFailure(result);
 

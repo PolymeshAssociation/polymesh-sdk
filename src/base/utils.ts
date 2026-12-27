@@ -564,6 +564,107 @@ const createBestHeadScanner = (
 /**
  * @hidden
  *
+ * What a scan has learned so far. The caller passes it in, so that it can say how far the scan got
+ *   when its own timeout ends the wait
+ */
+export interface ScanProgress {
+  /**
+   * where the transaction is, once it is found in a finalized block. That can't change any more, so
+   *   from then on only its outcome is left to read
+   */
+  located?: LocatedTransaction | undefined;
+  /**
+   * what the last failed read of the chain threw. A failed read does not end the scan, so this is
+   *   the only place it is reported
+   */
+  lastError?: unknown;
+}
+
+/**
+ * @hidden
+ *
+ * How many times to try to read the outcome of a transaction found in a finalized block. A read
+ *   that keeps failing usually means the node no longer has the state of that block, and trying
+ *   again won't bring it back
+ */
+const MAX_OUTCOME_READS = 5;
+
+/**
+ * @hidden
+ *
+ * The error for a transaction that is in a finalized block, but whose outcome there could not be
+ *   read. It has the code of a timeout because it means the same to the caller: the transaction was
+ *   broadcast, whether it worked is not known, and it must not simply be submitted again
+ */
+export const buildUnreadableOutcomeError = (data: Record<string, unknown>): PolymeshError =>
+  new PolymeshError({
+    code: ErrorCode.TransactionTimeout,
+    message:
+      'The transaction is in a finalized block, but the node did not return its outcome there, so whether it succeeded is not known. It should not be submitted again. The outcome can be read by watching it again, through a node that keeps the state of that block',
+    data,
+  });
+
+/**
+ * @hidden
+ *
+ * The error for a scan that stopped, or was stopped, before it could return the transaction's
+ *   outcome
+ *
+ * @param message - used if the transaction was not found. This says nothing about the transaction,
+ *   which may still be included
+ */
+export const buildScanTimeoutError = (
+  message: string,
+  { located, lastError }: ScanProgress,
+  data?: Record<string, unknown>
+): PolymeshError => {
+  const errorData = { ...(lastError !== undefined && { error: lastError }), ...data };
+
+  if (located) {
+    const { blockHash, blockNumber, txIndex } = located;
+
+    return buildUnreadableOutcomeError({
+      ...errorData,
+      blockHash,
+      blockNumber,
+      transactionIndex: new BigNumber(txIndex),
+    });
+  }
+
+  return new PolymeshError({
+    code: ErrorCode.TransactionTimeout,
+    message,
+    ...(Object.keys(errorData).length && { data: errorData }),
+  });
+};
+
+/**
+ * @hidden
+ */
+const NOT_FOUND_MESSAGE =
+  'The transaction was not found in a finalized block within the allotted time. It has not been cancelled and may still be included';
+
+/**
+ * @hidden
+ *
+ * Have a scan that gives up by itself reject with the caller's own timeout error, so that it
+ *   carries what is needed to resume tracking. Any other rejection passes through
+ */
+export const describeScanTimeout = <T>(
+  scanning: Promise<T>,
+  buildError: () => PolymeshError
+): Promise<T> =>
+  scanning.catch((err: unknown) => {
+    if (err instanceof PolymeshError && err.code === ErrorCode.TransactionTimeout) {
+      throw buildError();
+    }
+
+    throw err;
+  });
+
+/**
+ * @hidden
+ *
  * Finalization is expected to take ~15 seconds, so the defaults allow for twice that
  */
 const DEFAULT_POLL_OPTIONS = { delayMs: 3000, maxAttempts: 10 };
@@ -582,7 +683,10 @@ const DEFAULT_POLL_OPTIONS = { delayMs: 3000, maxAttempts: 10 };
  *   {@link base/utils!extrinsicHashMatcher | extrinsicHashMatcher} for the native path
  * @param startingBlock The block number from before the transaction was submitted
  * @param context
- * @param pollOptions Controls max time to poll, defaults should be OK (finalization takes ~15 seconds)
+ * @param pollOptions Controls max time to poll, defaults should be OK (finalization takes ~15 seconds).
+ *   `signal` stops the polling when aborted. A caller that bounds the wait itself passes one along
+ *   with `maxAttempts: Infinity`, so that its own timeout is the only limit on finding the
+ *   transaction. `progress` is kept up to date with what the scan has learned
  * @param onInBlock Called with the transaction's location and outcome when it is found in a block
  *   that isn't final yet, and again if it is later found in a different one
  */
@@ -590,19 +694,29 @@ export const pollForTransactionFinalization = async (
   matcher: ExtrinsicMatcher,
   startingBlock: BigNumber,
   context: Context,
-  pollOptions = DEFAULT_POLL_OPTIONS,
+  pollOptions: {
+    delayMs?: number;
+    maxAttempts?: number;
+    signal?: AbortSignal;
+    progress?: ScanProgress;
+  } = {},
   onInBlock?: (info: TransactionInclusionInfo) => void
 ): Promise<SubmittableResult> => {
   let lastCheckedBlock = startingBlock;
-  let locationInfo: { block: SignedBlock; txIndex: number } | undefined;
+  let result: SubmittableResult | undefined;
   const reportInclusion = onInBlock && createInclusionReporter(context, onInBlock);
 
-  const { delayMs, maxAttempts } = pollOptions;
+  const {
+    delayMs = DEFAULT_POLL_OPTIONS.delayMs,
+    maxAttempts = DEFAULT_POLL_OPTIONS.maxAttempts,
+    signal,
+    progress = {},
+  } = pollOptions;
 
-  let attemptCounter = 0;
-  while (!locationInfo && attemptCounter < maxAttempts) {
-    attemptCounter += 1;
-
+  /**
+   * One pass over the blocks that are new, or that can still change
+   */
+  const scanOnce = async (): Promise<LocatedTransaction | undefined> => {
     /*
      * The scan runs against the *best* head rather than the finalized one, so that inclusion can
      *   be reported as soon as the transaction makes it into a block — roughly a block time,
@@ -615,7 +729,7 @@ export const pollForTransactionFinalization = async (
       getBestBlockNumber(context),
     ]);
 
-    const result = await getLocationInfoForTx(
+    const { locationInfo, latestBlockNumber } = await getLocationInfoForTx(
       matcher,
       context,
       lastCheckedBlock,
@@ -623,14 +737,11 @@ export const pollForTransactionFinalization = async (
       BigNumber.max(bestBlockNumber, finalizedBlockNumber)
     );
 
-    if (result.locationInfo) {
-      if (finalizedBlockNumber.gte(result.locationInfo.blockNumber)) {
-        // the containing block is already finalized, so this location is authoritative
-        locationInfo = result.locationInfo;
-      } else {
-        // each pass depends on the one before, so they run one after another
-        await reportInclusion?.(result.locationInfo); // NOSONAR
-      }
+    // if the containing block is already finalized, this location is authoritative
+    const isFinal = !!locationInfo && finalizedBlockNumber.gte(locationInfo.blockNumber);
+
+    if (locationInfo && !isFinal) {
+      await reportInclusion?.(locationInfo);
     }
 
     /*
@@ -640,30 +751,103 @@ export const pollForTransactionFinalization = async (
      */
     lastCheckedBlock = BigNumber.max(
       lastCheckedBlock,
-      BigNumber.min(result.latestBlockNumber, finalizedBlockNumber)
+      BigNumber.min(latestBlockNumber, finalizedBlockNumber)
     );
 
-    if (!locationInfo) {
+    return isFinal ? locationInfo : undefined;
+  };
+
+  let attemptCounter = 0;
+  let failedOutcomeReads = 0;
+
+  /**
+   * Look for the transaction if it hasn't been found yet, and read its outcome once it has
+   */
+  const readOnce = async (): Promise<SubmittableResult | undefined> => {
+    progress.located = progress.located ?? (await scanOnce());
+
+    return progress.located && buildLocatedResult(progress.located, 'Finalized', context);
+  };
+
+  while (
+    !result &&
+    attemptCounter < maxAttempts &&
+    failedOutcomeReads < MAX_OUTCOME_READS &&
+    !signal?.aborted
+  ) {
+    attemptCounter += 1;
+
+    /*
+     * a read of the chain that fails says nothing about the transaction, so it does not end the
+     *   search: the next pass reads the same blocks again. Each pass depends on the one before, so
+     *   they run one after another
+     */
+    try {
+      result = await readOnce(); // NOSONAR
+    } catch (err) {
+      progress.lastError = err;
+      failedOutcomeReads += progress.located ? 1 : 0;
+    }
+
+    if (!result) {
       await delay(delayMs);
     }
   }
 
-  if (!locationInfo) {
-    throw new PolymeshError({
-      code: ErrorCode.UnexpectedError,
-      message: 'The block containing the transaction was not found',
-    });
+  if (!result) {
+    throw buildScanTimeoutError(NOT_FOUND_MESSAGE, progress);
   }
 
-  return buildLocatedResult(locationInfo, 'Finalized', context);
+  return result;
 };
 
 /**
  * @hidden
  *
- * How many finalized blocks the scan is willing to wait for before giving up
+ * How many finalized blocks the scan is willing to wait for before giving up, and how long it waits
+ *   to subscribe again after failing to
  */
-const DEFAULT_SUBSCRIPTION_OPTIONS = { maxFinalizedBlocks: 10 };
+const DEFAULT_SUBSCRIPTION_OPTIONS = { maxFinalizedBlocks: 10, retryDelayMs: 3000 };
+
+/**
+ * @hidden
+ */
+interface SubscriptionScanOptions {
+  maxFinalizedBlocks?: number;
+  retryDelayMs?: number;
+  signal?: AbortSignal;
+  progress?: ScanProgress;
+}
+
+/**
+ * @hidden
+ *
+ * Make a subscription, trying again after a delay for as long as it fails and is still wanted
+ *
+ * @returns a function to unsubscribe with, or `undefined` if it was stopped before it succeeded
+ */
+const subscribeWithRetry = async (
+  subscribe: () => Promise<UnsubCallback>,
+  {
+    retryDelayMs,
+    isStopped,
+    onFailure,
+  }: { retryDelayMs: number; isStopped: () => boolean; onFailure: (err: unknown) => void }
+): Promise<UnsubCallback | undefined> => {
+  let unsub: UnsubCallback | undefined;
+
+  while (!unsub && !isStopped()) {
+    // each attempt is only made if the one before failed, so they run one after another
+    try {
+      unsub = await subscribe(); // NOSONAR
+    } catch (err) {
+      onFailure(err);
+      await delay(retryDelayMs); // NOSONAR
+    }
+  }
+
+  return unsub;
+};
 
 /**
  * @hidden
@@ -682,14 +866,24 @@ const DEFAULT_SUBSCRIPTION_OPTIONS = { maxFinalizedBlocks: 10 };
  *   block, so a re-org cannot produce a wrong result — the transaction simply will not be found
  *   at that height on the canonical chain, and the scan continues
  *
- * @throws if the transaction is not found within `maxFinalizedBlocks` finalized blocks
+ * A subscription that can't be made, as while the connection is being restored, is tried again after
+ *   `retryDelayMs`. For finalized heads each failed attempt counts as a block that was waited for
+ *
+ * @throws `TransactionTimeout` if the transaction is not found within `maxFinalizedBlocks`
+ *   finalized blocks, or `signal` is aborted first. A caller that bounds the wait itself passes
+ *   `maxFinalizedBlocks: Infinity` along with a `signal`, so that its own timeout is the only limit
  */
 export const subscribeForTransactionFinalization = (
   matcher: ExtrinsicMatcher,
   startingBlock: BigNumber,
   context: Context,
   onInBlock?: (info: TransactionInclusionInfo) => void,
-  { maxFinalizedBlocks } = DEFAULT_SUBSCRIPTION_OPTIONS
+  {
+    maxFinalizedBlocks = DEFAULT_SUBSCRIPTION_OPTIONS.maxFinalizedBlocks,
+    retryDelayMs = DEFAULT_SUBSCRIPTION_OPTIONS.retryDelayMs,
+    signal,
+    progress = {},
+  }: SubscriptionScanOptions = {}
 ): Promise<SubmittableResult> => {
   const { chain } = context.polymeshApi.rpc;
   const scanBestHead = onInBlock && createBestHeadScanner(matcher, context, onInBlock);
@@ -698,48 +892,83 @@ export const subscribeForTransactionFinalization = (
     let lastFinalizedBlock = startingBlock;
     let settled = false;
     let finalizedBlocksSeen = 0;
-    const unsubscribers: Promise<UnsubCallback>[] = [];
+    let outcomeReads = 0;
+    const unsubscribers: Promise<UnsubCallback | undefined>[] = [];
 
     /*
      * subscription callbacks can overlap, since each scan is asynchronous. Serializing them keeps
      *   the cursors consistent and stops the same block being scanned twice
      */
     let scanning: Promise<void> = Promise.resolve();
-
-    /**
-     * Tear down both subscriptions
-     */
-    const cleanup = (): void => {
-      unsubscribers.forEach(getting => {
-        getting.then(unsub => unsub()).catch(noop);
-      });
-    };
+    const inTurn =
+      (scan: (header: Header) => Promise<void>) =>
+      (header: Header): void => {
+        scanning = scanning.then(() => scan(header));
+      };
 
     /**
      * Settle the promise, releasing both subscriptions first
      */
     const settle = (action: () => void): void => {
       settled = true;
-      cleanup();
+      unsubscribers.forEach(getting => {
+        getting.then(unsub => unsub?.()).catch(noop);
+      });
       action();
     };
 
     /**
-     * Surface a failure from either scan
+     * Stop before the transaction's outcome could be returned
      */
-    const handleError = (err: Error): void => {
-      settle(() => reject(err));
+    const giveUp = (): void => {
+      if (!settled) {
+        settle(() => reject(buildScanTimeoutError(NOT_FOUND_MESSAGE, progress)));
+      }
     };
 
     /**
-     * Advisory scan of the best head — reports inclusion early and nothing more
+     * Advisory scan of the best head — reports inclusion early and nothing more. A read that fails
+     *   is left for the next head to try again
      */
     const scanBest = async (header: Header): Promise<void> => {
-      if (settled || !scanBestHead) {
+      if (settled || progress.located || !scanBestHead) {
         return;
       }
 
-      await scanBestHead(u32ToBigNumber(header.number.unwrap()), lastFinalizedBlock);
+      await scanBestHead(u32ToBigNumber(header.number.unwrap()), lastFinalizedBlock).catch(noop);
+    };
+
+    /**
+     * Look for the transaction in the finalized blocks not yet checked
+     */
+    const locate = async (header: Header): Promise<void> => {
+      const headNumber = u32ToBigNumber(header.number.unwrap());
+      const { locationInfo, latestBlockNumber } = await getLocationInfoForTx(
+        matcher,
+        context,
+        lastFinalizedBlock,
+        headNumber
+      );
+
+      progress.located = locationInfo;
+      lastFinalizedBlock = latestBlockNumber;
+    };
+
+    /**
+     * Look for the transaction if it hasn't been found yet, and settle with its outcome once it has
+     */
+    const readFinalized = async (header: Header): Promise<void> => {
+      if (!progress.located) {
+        await locate(header);
+      }
+
+      if (progress.located) {
+        outcomeReads += 1;
+
+        const result = await buildLocatedResult(progress.located, 'Finalized', context);
+
+        settle(() => resolve(result));
+      }
     };
 
     /**
@@ -752,42 +981,44 @@ export const subscribeForTransactionFinalization = (
 
       finalizedBlocksSeen += 1;
 
-      const headNumber = u32ToBigNumber(header.number.unwrap());
-      const { locationInfo, latestBlockNumber } = await getLocationInfoForTx(
-        matcher,
-        context,
-        lastFinalizedBlock,
-        headNumber
-      );
+      /*
+       * a read of the chain that fails says nothing about the transaction, so it does not end the
+       *   search. What it did not get to is read again when the next finalized head arrives
+       */
+      await readFinalized(header).catch((err: unknown) => {
+        progress.lastError = err;
+      });
 
-      if (locationInfo) {
-        const result = await buildLocatedResult(locationInfo, 'Finalized', context);
-
-        settle(() => resolve(result));
-
-        return;
-      }
-
-      lastFinalizedBlock = latestBlockNumber;
-
-      if (finalizedBlocksSeen >= maxFinalizedBlocks) {
-        settle(() =>
-          reject(
-            new PolymeshError({
-              code: ErrorCode.UnexpectedError,
-              message: 'The block containing the transaction was not found',
-            })
-          )
-        );
+      if (finalizedBlocksSeen >= maxFinalizedBlocks || outcomeReads >= MAX_OUTCOME_READS) {
+        giveUp();
       }
     };
 
+    /**
+     * Without finalized heads the transaction can't be resolved, so an attempt counts as one
+     */
+    const onFinalizedFailure = (err: unknown): void => {
+      progress.lastError = err;
+      finalizedBlocksSeen += 1;
+
+      if (finalizedBlocksSeen >= maxFinalizedBlocks) {
+        giveUp();
+      }
+    };
+
+    signal?.addEventListener('abort', giveUp);
+
+    const retryOptions = { retryDelayMs, isStopped: (): boolean => settled };
+
     unsubscribers.push(
-      chain.subscribeNewHeads(header => {
-        scanning = scanning.then(() => scanBest(header)).catch(handleError);
+      // the scan of best heads is advisory, so it goes on without them in the meantime
+      subscribeWithRetry(() => chain.subscribeNewHeads(inTurn(scanBest)), {
+        ...retryOptions,
+        onFailure: noop,
       }),
-      chain.subscribeFinalizedHeads(header => {
-        scanning = scanning.then(() => scanFinalized(header)).catch(handleError);
+      subscribeWithRetry(() => chain.subscribeFinalizedHeads(inTurn(scanFinalized)), {
+        ...retryOptions,
+        onFailure: onFinalizedFailure,
       })
     );
   });
