@@ -56,7 +56,7 @@ describe('castBallotVote procedure', () => {
       'corporateActionIdentifierToCaId'
     );
 
-    asset = entityMockUtils.getFungibleAssetInstance({ assetId });
+    asset = entityMockUtils.getFungibleAssetInstance({ assetId, details: { isDivisible: true } });
 
     ballotDetails = {
       startDate: new Date(Date.now() - 500000),
@@ -196,6 +196,27 @@ describe('castBallotVote procedure', () => {
       });
     });
 
+    it('should throw if a vote has decimals and the Asset is indivisible', async () => {
+      dsMockUtils.createTxMock('corporateBallot', 'vote');
+
+      await expect(
+        prepareCastBallotVote.call(proc, {
+          asset: entityMockUtils.getFungibleAssetInstance({
+            assetId,
+            details: { isDivisible: false },
+          }),
+          ballot,
+          votes: [
+            [
+              { power: new BigNumber(1) },
+              { power: new BigNumber(0.5) },
+              { power: new BigNumber(0) },
+            ],
+          ],
+        })
+      ).rejects.toThrow('The value has decimals but the Asset is indivisible');
+    });
+
     it('should add a vote transaction to the batch', async () => {
       const transaction = dsMockUtils.createTxMock('corporateBallot', 'vote');
       const mockRawVotes = ['MOCK VOTE 1', 'MOCK VOTE 2', 'MOCK VOTE 3'];
@@ -213,13 +234,13 @@ describe('castBallotVote procedure', () => {
       ];
 
       when(ballotVoteToMeshBallotVoteSpy)
-        .calledWith(new BigNumber(90), undefined, mockContext)
+        .calledWith(new BigNumber(90), undefined, true, mockContext)
         .mockReturnValue(mockRawVotes[0] as unknown as PalletCorporateActionsBallotBallotVote);
       when(ballotVoteToMeshBallotVoteSpy)
-        .calledWith(new BigNumber(50), new BigNumber(0), mockContext)
+        .calledWith(new BigNumber(50), new BigNumber(0), true, mockContext)
         .mockReturnValue(mockRawVotes[1] as unknown as PalletCorporateActionsBallotBallotVote);
       when(ballotVoteToMeshBallotVoteSpy)
-        .calledWith(new BigNumber(0), undefined, mockContext)
+        .calledWith(new BigNumber(0), undefined, true, mockContext)
         .mockReturnValue(mockRawVotes[2] as unknown as PalletCorporateActionsBallotBallotVote);
 
       const result = await prepareCastBallotVote.call(proc, {

@@ -305,7 +305,8 @@ describe('CorporateBallot class', () => {
     });
 
     it('should return the results of the CorporateBallot', async () => {
-      const mockResults = ['100', '200', '300'];
+      // the chain counts votes in millionths, as it does every balance
+      const mockResults = ['100000000', '200500000', '1'];
       const mockRawMeta = createMockCorporateBallotMeta(mockBallotMeta);
       const meshCorporateBallotMetaToCorporateBallotMetaSpy = jest.spyOn(
         utilsConversionModule,
@@ -336,20 +337,18 @@ describe('CorporateBallot class', () => {
             choices: [
               {
                 choice: mockBallotMeta.motions[0]!.choices[0],
-                votes: new BigNumber(mockResults[0]!),
+                votes: new BigNumber(100),
               },
               {
                 choice: mockBallotMeta.motions[0]!.choices[1],
-                votes: new BigNumber(mockResults[1]!),
+                votes: new BigNumber('200.5'),
               },
               {
                 choice: mockBallotMeta.motions[0]!.choices[2],
-                votes: new BigNumber(mockResults[2]!),
+                votes: new BigNumber('0.000001'),
               },
             ],
-            total: new BigNumber(
-              mockResults.reduce((acc, result) => acc.plus(result), new BigNumber(0))
-            ),
+            total: new BigNumber('300.500001'),
           },
         ],
       });
@@ -383,16 +382,13 @@ describe('CorporateBallot class', () => {
         .mockReturnValue(mockBallotMeta);
 
       const u16ToBigNumberSpy = jest.spyOn(utilsConversionModule, 'u16ToBigNumber');
-      const u128ToBigNumberSpy = jest.spyOn(utilsConversionModule, 'u128ToBigNumber');
 
       const mockFallback = dsMockUtils.createMockU16(new BigNumber(1));
 
-      const mockVotePower = dsMockUtils.createMockU128(new BigNumber(100));
+      const mockVotePower = dsMockUtils.createMockU128(new BigNumber(100000000));
       const mockVotePower2 = dsMockUtils.createMockU128(new BigNumber(0));
 
       when(u16ToBigNumberSpy).calledWith(mockFallback).mockReturnValue(new BigNumber(1));
-      when(u128ToBigNumberSpy).calledWith(mockVotePower).mockReturnValue(new BigNumber(100));
-      when(u128ToBigNumberSpy).calledWith(mockVotePower2).mockReturnValue(new BigNumber(0));
 
       const mockVotes = [
         {

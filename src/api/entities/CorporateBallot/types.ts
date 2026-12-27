@@ -20,7 +20,7 @@ export interface BallotMotion {
 
 export type BallotVote = {
   /**
-   * The power of the vote.
+   * The power of the vote: an amount of the Asset, in the same units as its balances.
    */
   power: BigNumber;
 
@@ -83,7 +83,7 @@ export type ChoiceWithVotes = {
   choice: string;
 
   /**
-   * The number of votes for the choice.
+   * The number of votes for the choice: an amount of the Asset, in the same units as its balances.
    */
   votes: BigNumber;
 };
@@ -114,7 +114,7 @@ export type ChoiceWithParticipation = {
   choice: string;
 
   /**
-   * The power of the vote.
+   * The power of the vote: an amount of the Asset, in the same units as its balances.
    */
   power: BigNumber;
 

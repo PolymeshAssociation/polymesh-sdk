@@ -151,7 +151,7 @@ export async function prepareCastBallotVote(
   } = this;
   const { ballot, votes, asset } = args;
 
-  const ballotDetails = await ballot.details();
+  const [ballotDetails, { isDivisible }] = await Promise.all([ballot.details(), asset.details()]);
   const {
     meta: { motions },
   } = ballotDetails;
@@ -175,6 +175,7 @@ export async function prepareCastBallotVote(
         ballotVoteToMeshBallotVote(
           power,
           BigNumber.isBigNumber(fallback) ? fallback : undefined,
+          isDivisible,
           context
         )
       );

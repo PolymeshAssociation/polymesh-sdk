@@ -12917,7 +12917,9 @@ describe('corporateBallotMetaToMeshCorporateBallotMeta', () => {
 describe('ballotVoteToMeshBallotVote', () => {
   let mockContext: Context;
   const fallback = new BigNumber(0);
-  const power = new BigNumber(1);
+  const power = new BigNumber('1.5');
+  const rawPower = dsMockUtils.createMockBalance(new BigNumber(1500000));
+  const rawFallback = dsMockUtils.createMockU16(fallback);
   const mockMeshVote = 'MOCK_MESH_VOTE';
 
   beforeAll(() => {
@@ -12926,6 +12928,9 @@ describe('ballotVoteToMeshBallotVote', () => {
 
   beforeEach(() => {
     mockContext = dsMockUtils.getContextInstance();
+    // the chain takes the power in millionths, as it does every balance
+    when(mockContext.createType).calledWith('Balance', '1500000').mockReturnValue(rawPower);
+    when(mockContext.createType).calledWith('u16', '0').mockReturnValue(rawFallback);
   });
 
   afterEach(() => {
@@ -12934,16 +12939,13 @@ describe('ballotVoteToMeshBallotVote', () => {
 
   it('should convert a ballot vote with fallback to a mesh ballot vote', () => {
     when(mockContext.createType)
-      .calledWith(
-        'PalletCorporateActionsBallotBallotVote',
-        expect.objectContaining({
-          power: bigNumberToU128(power, mockContext),
-          fallback: bigNumberToU128(fallback, mockContext),
-        })
-      )
+      .calledWith('PalletCorporateActionsBallotBallotVote', {
+        power: rawPower,
+        fallback: rawFallback,
+      })
       .mockReturnValue(mockMeshVote as unknown as PalletCorporateActionsBallotBallotVote);
 
-    const result = ballotVoteToMeshBallotVote(power, fallback, mockContext);
+    const result = ballotVoteToMeshBallotVote(power, fallback, true, mockContext);
 
     expect(result).toBe(mockMeshVote);
   });
@@ -12951,13 +12953,26 @@ describe('ballotVoteToMeshBallotVote', () => {
   it('should convert a ballot vote without fallback to a mesh ballot vote', () => {
     when(mockContext.createType)
       .calledWith('PalletCorporateActionsBallotBallotVote', {
-        power: bigNumberToU128(power, mockContext),
+        power: rawPower,
+        fallback: undefined,
       })
       .mockReturnValue(mockMeshVote as unknown as PalletCorporateActionsBallotBallotVote);
 
-    const result = ballotVoteToMeshBallotVote(power, undefined, mockContext);
+    const result = ballotVoteToMeshBallotVote(power, undefined, true, mockContext);
 
     expect(result).toBe(mockMeshVote);
+  });
+
+  it('should throw if the power has more decimals than a balance can', () => {
+    expect(() =>
+      ballotVoteToMeshBallotVote(new BigNumber('0.0000001'), undefined, true, mockContext)
+    ).toThrow('The value has more decimal places than allowed');
+  });
+
+  it('should throw if the power has decimals and the Asset is indivisible', () => {
+    expect(() =>
+      ballotVoteToMeshBallotVote(new BigNumber('0.5'), undefined, false, mockContext)
+    ).toThrow('The value has decimals but the Asset is indivisible');
   });
 });
 

@@ -34,13 +34,13 @@ import {
   TaxWithholding,
 } from '~/types';
 import {
+  balanceToBigNumber,
   ballotDetailsToBallotStatus,
   corporateActionIdentifierToCaId,
   meshCorporateBallotMetaToCorporateBallotMeta,
   momentToDate,
   stringToIdentityId,
   u16ToBigNumber,
-  u128ToBigNumber,
 } from '~/utils/conversion';
 import {
   asIdentity,
@@ -181,6 +181,8 @@ export class CorporateBallot extends CorporateActionBase {
   /**
    * Retrieve the results of the Ballot
    *
+   * @note votes are amounts of the Asset, in the same units as its balances
+   *
    * @throws if the Ballot does not exist
    */
   public async results(): Promise<CorporateBallotMetaWithResults> {
@@ -222,7 +224,7 @@ export class CorporateBallot extends CorporateActionBase {
         // when no votes have been cast the rawResults[resultIndex] is undefined
         const choiceVoteTally =
           rawResults[resultIndex] !== undefined
-            ? u128ToBigNumber(rawResults[resultIndex] as u128)
+            ? balanceToBigNumber(rawResults[resultIndex] as u128)
             : new BigNumber(0);
         motionWithResults.choices.push({
           choice,
@@ -241,6 +243,8 @@ export class CorporateBallot extends CorporateActionBase {
 
   /**
    * Retrieve the participation of the Ballot
+   *
+   * @note the power of each vote is an amount of the Asset, in the same units as its balances
    *
    * @throws if the Ballot does not exist
    */
@@ -279,10 +283,8 @@ export class CorporateBallot extends CorporateActionBase {
           title,
           infoLink,
           choices: choices.map(choice => {
-            const { power: rawPower, fallback: rawFallback } = rawDidVotes[index] ?? {
-              power: new BigNumber(0),
-              fallback: undefined,
-            };
+            // when the Identity has not voted the rawDidVotes[index] is undefined
+            const { power: rawPower, fallback: rawFallback } = rawDidVotes[index] ?? {};
 
             let fallback: BigNumber | undefined;
 
@@ -290,7 +292,7 @@ export class CorporateBallot extends CorporateActionBase {
               fallback = u16ToBigNumber(rawFallback.unwrap());
             }
 
-            const power = BigNumber.isBigNumber(rawPower) ? rawPower : u128ToBigNumber(rawPower);
+            const power = rawPower ? balanceToBigNumber(rawPower) : new BigNumber(0);
 
             const choiceWithParticipation: ChoiceWithParticipation = {
               choice,
@@ -323,6 +325,9 @@ export class CorporateBallot extends CorporateActionBase {
   /**
    * Cast a vote on the Ballot
    *
+   * @note the power of each vote is an amount of the Asset, in the same units as its balances. An
+   *   Identity can use up to what it held at the Ballot's record date on each motion
+   *
    * @throws if the Ballot does not exist
    * @throws if the Ballot voting is not active
    * @throws if the number of votes does not match the sum of all choices of all motions
@@ -330,6 +335,7 @@ export class CorporateBallot extends CorporateActionBase {
    * @throws if vote does not point to the correct choice in motion
    * @throws if the fallback vote is the same as the choice
    * @throws if the fallback vote is not pointing to a choice in the motion
+   * @throws if the power of a vote has decimals and the Asset is indivisible
    */
   public vote: ProcedureMethod<CastBallotVoteParams, void>;
 

@@ -6271,10 +6271,11 @@ export function ballotDetailsToBallotStatus(
 export function ballotVoteToMeshBallotVote(
   power: BigNumber,
   fallback: BigNumber | undefined,
+  isDivisible: boolean,
   context: Context
 ): PalletCorporateActionsBallotBallotVote {
   return context.createType('PalletCorporateActionsBallotBallotVote', {
-    power: bigNumberToU128(power, context),
+    power: bigNumberToBalance(power, context, isDivisible),
     fallback: fallback ? bigNumberToU16(new BigNumber(fallback), context) : undefined,
   });
 }
