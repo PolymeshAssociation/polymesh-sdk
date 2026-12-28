@@ -433,6 +433,59 @@ async function getLocationInfoForTx(
 /**
  * @hidden
  *
+ * How many blocks a scan requests from the node at once
+ */
+const SCAN_STEP = 10;
+
+/**
+ * @hidden
+ *
+ * Look for a transaction in the blocks after `lastCheckedBlock`, up to the head. A long range is
+ *   read a step at a time, so that the node isn't asked for all of it at once
+ *
+ * @param onChecked - called with the last block of each step that was read, before the next one is.
+ *   If a later step fails, the caller can go on from there instead of reading everything again
+ * @param isStopped - checked before each step
+ */
+const scanForTx = async (
+  matcher: ExtrinsicMatcher,
+  context: Context,
+  { lastCheckedBlock, headBlock }: { lastCheckedBlock: BigNumber; headBlock: BigNumber },
+  {
+    onChecked,
+    isStopped,
+  }: {
+    onChecked: (block: { blockNumber: BigNumber; blockHash: string }, hasTx: boolean) => void;
+    isStopped: () => boolean;
+  }
+): Promise<LocatedTransaction | undefined> => {
+  let cursor = lastCheckedBlock;
+  let located: LocatedTransaction | undefined;
+  let isDone = false;
+
+  while (!isDone && cursor.lt(headBlock) && !isStopped()) {
+    const target = BigNumber.min(cursor.plus(SCAN_STEP), headBlock);
+
+    // one step at a time is the point, so they run one after another
+    const step = await getLocationInfoForTx(matcher, context, cursor, target); // NOSONAR
+    const { locationInfo, latestBlockNumber, latestBlockHash } = step;
+
+    if (latestBlockHash) {
+      onChecked({ blockNumber: latestBlockNumber, blockHash: latestBlockHash }, !!locationInfo);
+    }
+
+    located = locationInfo;
+    cursor = latestBlockNumber;
+    // blocks the node did not have yet are left for the next scan
+    isDone = !!located || cursor.lt(target);
+  }
+
+  return located;
+};
+
+/**
+ * @hidden
+ *
  * Assemble the `SubmittableResult` for a transaction that has been located in a block, reading back
  *   the events belonging to it
  */
@@ -523,7 +576,8 @@ const createInclusionReporter = (
 const createBestHeadScanner = (
   matcher: ExtrinsicMatcher,
   context: Context,
-  onInBlock: (info: TransactionInclusionInfo) => void
+  onInBlock: (info: TransactionInclusionInfo) => void,
+  isStopped: () => boolean
 ): ((headNumber: BigNumber, finalizedBlock: BigNumber) => Promise<void>) => {
   const reportInclusion = createInclusionReporter(context, onInBlock);
   let lastChecked: { blockNumber: BigNumber; blockHash: string; hasTx: boolean } | undefined;
@@ -541,22 +595,24 @@ const createBestHeadScanner = (
       }
     }
 
-    const { locationInfo, latestBlockNumber, latestBlockHash } = await getLocationInfoForTx(
+    const locationInfo = await scanForTx(
       matcher,
       context,
-      lastChecked?.blockNumber ?? finalizedBlock,
-      headNumber
+      { lastCheckedBlock: lastChecked?.blockNumber ?? finalizedBlock, headBlock: headNumber },
+      {
+        isStopped,
+        onChecked: (block, hasTx) => {
+          // the block the transaction is in only counts once its outcome is read, below
+          lastChecked = hasTx ? lastChecked : { ...block, hasTx };
+        },
+      }
     );
 
-    if (locationInfo) {
+    // if the outcome could not be read, the next head tries again
+    if (locationInfo && (await reportInclusion(locationInfo))) {
       const { blockNumber, blockHash } = locationInfo;
 
-      // if the outcome could not be read, the next head tries again
-      if (await reportInclusion(locationInfo)) {
-        lastChecked = { blockNumber, blockHash, hasTx: true };
-      }
-    } else if (latestBlockHash) {
-      lastChecked = { blockNumber: latestBlockNumber, blockHash: latestBlockHash, hasTx: false };
+      lastChecked = { blockNumber, blockHash, hasTx: true };
     }
   };
 };
@@ -729,12 +785,29 @@ export const pollForTransactionFinalization = async (
       getBestBlockNumber(context),
     ]);
 
-    const { locationInfo, latestBlockNumber } = await getLocationInfoForTx(
+    const locationInfo = await scanForTx(
       matcher,
       context,
-      lastCheckedBlock,
-      // never scan behind the finalized head, which is the authoritative floor
-      BigNumber.max(bestBlockNumber, finalizedBlockNumber)
+      {
+        lastCheckedBlock,
+        // never scan behind the finalized head, which is the authoritative floor
+        headBlock: BigNumber.max(bestBlockNumber, finalizedBlockNumber),
+      },
+      {
+        isStopped: () => !!signal?.aborted,
+        /*
+         * Blocks above the finalized head can still be re-organised away, so they are read again on
+         *   the next pass, whether or not the transaction was in them. Skipping them would lose a
+         *   transaction that moved to, or first appeared in, a different block at a height already
+         *   seen
+         */
+        onChecked: ({ blockNumber }) => {
+          lastCheckedBlock = BigNumber.max(
+            lastCheckedBlock,
+            BigNumber.min(blockNumber, finalizedBlockNumber)
+          );
+        },
+      }
     );
 
     // if the containing block is already finalized, this location is authoritative
@@ -743,16 +816,6 @@ export const pollForTransactionFinalization = async (
     if (locationInfo && !isFinal) {
       await reportInclusion?.(locationInfo);
     }
-
-    /*
-     * Blocks above the finalized head can still be re-organised away, so they are read again on the
-     *   next pass, whether or not the transaction was in them. Skipping them would lose a
-     *   transaction that moved to, or first appeared in, a different block at a height already seen
-     */
-    lastCheckedBlock = BigNumber.max(
-      lastCheckedBlock,
-      BigNumber.min(latestBlockNumber, finalizedBlockNumber)
-    );
 
     return isFinal ? locationInfo : undefined;
   };
@@ -886,11 +949,12 @@ export const subscribeForTransactionFinalization = (
   }: SubscriptionScanOptions = {}
 ): Promise<SubmittableResult> => {
   const { chain } = context.polymeshApi.rpc;
-  const scanBestHead = onInBlock && createBestHeadScanner(matcher, context, onInBlock);
 
   return new Promise<SubmittableResult>((resolve, reject) => {
     let lastFinalizedBlock = startingBlock;
     let settled = false;
+    const isStopped = (): boolean => settled;
+    const scanBestHead = onInBlock && createBestHeadScanner(matcher, context, onInBlock, isStopped);
     let finalizedBlocksSeen = 0;
     let outcomeReads = 0;
     const unsubscribers: Promise<UnsubCallback | undefined>[] = [];
@@ -939,27 +1003,24 @@ export const subscribeForTransactionFinalization = (
     };
 
     /**
-     * Look for the transaction in the finalized blocks not yet checked
-     */
-    const locate = async (header: Header): Promise<void> => {
-      const headNumber = u32ToBigNumber(header.number.unwrap());
-      const { locationInfo, latestBlockNumber } = await getLocationInfoForTx(
-        matcher,
-        context,
-        lastFinalizedBlock,
-        headNumber
-      );
-
-      progress.located = locationInfo;
-      lastFinalizedBlock = latestBlockNumber;
-    };
-
-    /**
      * Look for the transaction if it hasn't been found yet, and settle with its outcome once it has
      */
     const readFinalized = async (header: Header): Promise<void> => {
       if (!progress.located) {
-        await locate(header);
+        progress.located = await scanForTx(
+          matcher,
+          context,
+          {
+            lastCheckedBlock: lastFinalizedBlock,
+            headBlock: u32ToBigNumber(header.number.unwrap()),
+          },
+          {
+            isStopped,
+            onChecked: ({ blockNumber }) => {
+              lastFinalizedBlock = blockNumber;
+            },
+          }
+        );
       }
 
       if (progress.located) {
@@ -1008,7 +1069,7 @@ export const subscribeForTransactionFinalization = (
 
     signal?.addEventListener('abort', giveUp);
 
-    const retryOptions = { retryDelayMs, isStopped: (): boolean => settled };
+    const retryOptions = { retryDelayMs, isStopped };
 
     unsubscribers.push(
       // the scan of best heads is advisory, so it goes on without them in the meantime

@@ -878,6 +878,169 @@ describe('pollForTransactionFinalization', () => {
     });
   });
 
+  describe('a long range of blocks', () => {
+    const headNumber = startingBlock.plus(25);
+    let inFlight: number;
+    let mostInFlight: number;
+    let readBlocks: number[];
+    let failAt: number | undefined;
+
+    const track = async <T>(result: T): Promise<T> => {
+      inFlight += 1;
+      mostInFlight = Math.max(mostInFlight, inFlight);
+      await new Promise(resolve => setImmediate(resolve));
+      inFlight -= 1;
+
+      return result;
+    };
+
+    const headerOf = (blockNumber: BigNumber): ReturnType<typeof dsMockUtils.createMockHeader> =>
+      dsMockUtils.createMockHeader({
+        parentHash: dsMockUtils.createMockHash(),
+        number: dsMockUtils.createMockCompact(dsMockUtils.createMockU32(blockNumber)),
+        stateRoot: dsMockUtils.createMockHash(),
+        extrinsicsRoot: dsMockUtils.createMockHash(),
+      });
+
+    beforeEach(() => {
+      inFlight = 0;
+      mostInFlight = 0;
+      readBlocks = [];
+      // the first read of this block is refused
+      failAt = startingBlock.plus(15).toNumber();
+
+      context.createType.mockImplementation((_type, value) => value as Codec);
+
+      dsMockUtils
+        .createRpcMock('chain', 'getBlockHash')
+        .mockImplementation((raw: { toString: () => string }) =>
+          track(dsMockUtils.createMockBlockHash(raw.toString()))
+        );
+      dsMockUtils
+        .createRpcMock('chain', 'getBlock')
+        .mockImplementation((hash: { toString: () => string }) => {
+          const blockNumber = Number(hash.toString());
+          readBlocks.push(blockNumber);
+
+          if (blockNumber === failAt) {
+            failAt = undefined;
+
+            // refused once the reads alongside it are done, so that they don't count towards the next step
+            return track(undefined)
+              .then(() => track(undefined))
+              .then(() => Promise.reject(new Error('Too many requests')));
+          }
+
+          return track(
+            dsMockUtils.createMockSignedBlock({
+              block: dsMockUtils.createMockBlock({
+                header: headerOf(new BigNumber(blockNumber)),
+                extrinsics: dsMockUtils.createMockExtrinsics([
+                  {
+                    toHex: (): string => '0x',
+                    hash: headNumber.eq(blockNumber)
+                      ? txHash
+                      : dsMockUtils.createMockHash('someOtherTx'),
+                  },
+                ]),
+              }),
+            })
+          );
+        });
+      dsMockUtils.createQueryMock('system', 'events', { returnValue: [] });
+    });
+
+    /*
+     * 25 blocks in steps of 10. The second step fails, so only that one is read again
+     */
+    const expectBoundedReads = (): void => {
+      expect(mostInFlight).toBeLessThanOrEqual(10);
+      const timesRead = (offset: number): number =>
+        readBlocks.filter(blockNumber => startingBlock.plus(offset).eq(blockNumber)).length;
+
+      expect(timesRead(1)).toBe(1);
+      expect(timesRead(10)).toBe(1);
+      expect(timesRead(15)).toBe(2);
+      expect(timesRead(25)).toBe(1);
+    };
+
+    it('should be read in steps over a subscription, going on from the last one that worked', async () => {
+      dsMockUtils.createRpcMock('chain', 'subscribeNewHeads').mockResolvedValue(jest.fn());
+      dsMockUtils
+        .createRpcMock('chain', 'subscribeFinalizedHeads')
+        .mockImplementation((callback: (header: unknown) => void) => {
+          [1, 2].forEach(() => setImmediate(() => callback(headerOf(headNumber))));
+
+          return Promise.resolve(jest.fn());
+        });
+
+      await subscribeForTransactionFinalization(
+        extrinsicHashMatcher(txHash),
+        startingBlock,
+        context
+      );
+
+      expectBoundedReads();
+    });
+
+    it('should be read in steps when polling, going on from the last one that worked', async () => {
+      context.getLatestBlock.mockResolvedValue(headNumber);
+      dsMockUtils.createRpcMock('chain', 'getHeader', { returnValue: headerOf(headNumber) });
+
+      await pollForTransactionFinalization(extrinsicHashMatcher(txHash), startingBlock, context, {
+        delayMs: 0,
+      });
+
+      expectBoundedReads();
+    });
+
+    it('should not be polled for further once the signal is aborted', async () => {
+      failAt = undefined;
+      const stopScanning = new AbortController();
+      context.getLatestBlock.mockResolvedValue(headNumber);
+      dsMockUtils.createRpcMock('chain', 'getHeader', { returnValue: headerOf(headNumber) });
+      setImmediate(() => stopScanning.abort());
+
+      await expect(
+        pollForTransactionFinalization(extrinsicHashMatcher(txHash), startingBlock, context, {
+          delayMs: 0,
+          signal: stopScanning.signal,
+        })
+      ).rejects.toThrow(expect.objectContaining({ code: ErrorCode.TransactionTimeout }));
+
+      expect(readBlocks.length).toBeLessThanOrEqual(10);
+    });
+
+    it('should not be read further once the signal is aborted', async () => {
+      failAt = undefined;
+      const stopScanning = new AbortController();
+      dsMockUtils.createRpcMock('chain', 'subscribeNewHeads').mockResolvedValue(jest.fn());
+      dsMockUtils
+        .createRpcMock('chain', 'subscribeFinalizedHeads')
+        .mockImplementation((callback: (header: unknown) => void) => {
+          setImmediate(() => {
+            callback(headerOf(headNumber));
+            setImmediate(() => stopScanning.abort());
+          });
+
+          return Promise.resolve(jest.fn());
+        });
+
+      await expect(
+        subscribeForTransactionFinalization(
+          extrinsicHashMatcher(txHash),
+          startingBlock,
+          context,
+          undefined,
+          { signal: stopScanning.signal }
+        )
+      ).rejects.toThrow(expect.objectContaining({ code: ErrorCode.TransactionTimeout }));
+      await fakePromise(10);
+
+      expect(readBlocks.length).toBeLessThanOrEqual(10);
+    });
+  });
+
   describe('a chain that re-organises', () => {
     interface FakeBlock {
       hash: string;
