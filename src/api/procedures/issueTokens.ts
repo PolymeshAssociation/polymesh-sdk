@@ -1,3 +1,4 @@
+import { assertIssuedToActingAccount } from '~/api/procedures/utils';
 import { FungibleAsset, PolymeshError, Procedure } from '~/internal';
 import { ErrorCode, IssueTokensParams, TxTags } from '~/types';
 import { ExtrinsicParams, ProcedureAuthorization, TransactionSpec } from '~/types/internal';
@@ -37,11 +38,8 @@ export async function prepareIssueTokens(
     });
   }
 
-  if (account && context.getSigningAccount().address !== account) {
-    throw new PolymeshError({
-      code: ErrorCode.UnmetPrerequisite,
-      message: 'Account should be same as the signing account',
-    });
+  if (account) {
+    await assertIssuedToActingAccount(account, context);
   }
 
   const [{ isDivisible, totalSupply }, signingIdentity] = await Promise.all([

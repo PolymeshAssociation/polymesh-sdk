@@ -243,10 +243,43 @@ describe('issueNft procedure', () => {
 
       const expectedError = new PolymeshError({
         code: ErrorCode.UnmetPrerequisite,
-        message: 'Account should be same as the signing account',
+        message:
+          'Assets can only be issued to the Account the transaction runs as, the MultiSig for one of its signers',
       });
 
       return expect(prepareIssueNft.call(proc, args)).rejects.toThrow(expectedError);
+    });
+
+    it('should issue to the MultiSig, and refuse the key of the signer, for a MultiSig signer', async () => {
+      mockContext.getActingAccount.mockResolvedValue(
+        entityMockUtils.getAccountInstance({ address: 'multiSigAddress' })
+      );
+      const multiSigAccount = entityMockUtils.getAccountInstance({ address: 'multiSigAddress' });
+      const holderKind = dsMockUtils.createMockAssetHolderKind('Account');
+      when(asAccountSpy)
+        .calledWith('multiSigAddress', mockContext)
+        .mockReturnValue(multiSigAccount);
+      when(assetHolderToAssetHolderKindSpy)
+        .calledWith(multiSigAccount, mockContext)
+        .mockReturnValue(holderKind);
+      nftInputToMetadataValueSpy.mockReturnValue([]);
+
+      const transaction = dsMockUtils.createTxMock('nft', 'issueNft');
+      const proc = procedureMockUtils.getInstance<Params, Nft[]>(mockContext);
+
+      const result = await prepareIssueNft.call(proc, {
+        metadataList: [[]],
+        collection,
+        account: 'multiSigAddress',
+      });
+
+      expect(result.transactions).toEqual([{ transaction, args: [rawAssetId, [], holderKind] }]);
+
+      await expect(
+        prepareIssueNft.call(proc, { metadataList: [[]], collection, account: signingAddress })
+      ).rejects.toThrow(
+        'Assets can only be issued to the Account the transaction runs as, the MultiSig for one of its signers'
+      );
     });
 
     it('should issue the Nft to the signing Account when account is provided', async () => {

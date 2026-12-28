@@ -884,6 +884,7 @@ export interface IssueTokensParams {
    * (optional) Account to which the Asset tokens will be issued
    *
    * @note only one of `portfolioId` or `account` can be provided. If both are not provided, assets are issued in default portfolio
+   * @note it can only be the Account that sends the transaction. For a signer of a MultiSig that is the MultiSig, not its own Account
    */
   account?: string;
 }
@@ -1387,6 +1388,7 @@ export type IssueNftParams = {
    * (optional) Account to which the NFT will be issued
    *
    * @note only one of `portfolioId` or `account` can be provided. If both are not provided, the NFT is issued in the default portfolio
+   * @note it can only be the Account that sends the transaction. For a signer of a MultiSig that is the MultiSig, not its own Account
    */
   account?: string;
 };
@@ -1405,6 +1407,7 @@ export type BatchIssueNftParams = {
    * (optional) Account to which the NFTs will be issued
    *
    * @note only one of `portfolioId` or `account` can be provided. If both are not provided, the NFTs are issued in the default portfolio
+   * @note it can only be the Account that sends the transaction. For a signer of a MultiSig that is the MultiSig, not its own Account
    */
   account?: string;
 };

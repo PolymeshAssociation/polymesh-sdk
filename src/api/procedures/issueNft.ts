@@ -3,6 +3,7 @@ import { ISubmittableResult } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
 
 import { Nft } from '~/api/entities/Asset/NonFungible/Nft';
+import { assertIssuedToActingAccount } from '~/api/procedures/utils';
 import { Context, NftCollection, PolymeshError, Procedure } from '~/internal';
 import { CollectionKey, ErrorCode, NftMetadataInput, TxTags } from '~/types';
 import { BatchTransactionSpec, ProcedureAuthorization } from '~/types/internal';
@@ -95,11 +96,8 @@ export async function prepareIssueNft(
     });
   }
 
-  if (account && context.getSigningAccount().address !== account) {
-    throw new PolymeshError({
-      code: ErrorCode.UnmetPrerequisite,
-      message: 'Account should be same as the signing account',
-    });
+  if (account) {
+    await assertIssuedToActingAccount(account, context);
   }
 
   const rawMetadataValues = nftParams.map(metadata => nftInputToNftMetadataVec(metadata, context));

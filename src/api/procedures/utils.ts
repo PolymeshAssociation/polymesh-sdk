@@ -327,6 +327,29 @@ export async function assertAssetHolderExists(
 
 /**
  * @hidden
+ *
+ * The chain's `AssetHolderKind::Account` carries no address: it always means the Account the call
+ *   runs as (the MultiSig, for one of its signers). Issuing to any other Account would deliver to
+ *   the caller's instead
+ */
+export async function assertIssuedToActingAccount(
+  account: string,
+  context: Context
+): Promise<void> {
+  const { address: actingAccount } = await context.getActingAccount();
+
+  if (account !== actingAccount) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message:
+        'Assets can only be issued to the Account the transaction runs as, the MultiSig for one of its signers',
+      data: { account, actingAccount },
+    });
+  }
+}
+
+/**
+ * @hidden
  */
 export async function assertVenueExists(venueId: BigNumber, context: Context): Promise<void> {
   const venue = new Venue({ id: venueId }, context);

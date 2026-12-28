@@ -123,7 +123,7 @@ describe('issueTokens procedure', () => {
     const proc = procedureMockUtils.getInstance<Params, FungibleAsset>(mockContext);
 
     return expect(prepareIssueTokens.call(proc, args)).rejects.toThrow(
-      'Account should be same as the signing account'
+      'Assets can only be issued to the Account the transaction runs as, the MultiSig for one of its signers'
     );
   });
 
@@ -153,6 +153,45 @@ describe('issueTokens procedure', () => {
       args: [rawAssetId, rawAmount],
       resolver: expect.objectContaining({ id: assetId }),
     });
+  });
+
+  it('should issue to the MultiSig, and refuse the key of the signer, for a MultiSig signer', async () => {
+    const accountHolderKind = dsMockUtils.createMockAssetHolderKind('Account');
+    assetHolderToAssetHolderKindSpy = jest
+      .spyOn(utilsConversionModule, 'assetHolderToAssetHolderKind')
+      .mockReturnValue(accountHolderKind);
+    mockContext.getSigningIdentity.mockResolvedValue(entityMockUtils.getIdentityInstance());
+    mockContext.getActingAccount.mockResolvedValue(
+      entityMockUtils.getAccountInstance({ address: 'multiSigAddress' })
+    );
+    when(bigNumberToBalance).calledWith(amount, mockContext, true).mockReturnValue(rawAmount);
+
+    const transaction = dsMockUtils.createTxMock('asset', 'issue');
+    const proc = procedureMockUtils.getInstance<Params, FungibleAsset>(mockContext);
+    const fungibleAsset = entityMockUtils.getFungibleAssetInstance({
+      assetId,
+      details: { isDivisible: true },
+    });
+
+    const result = await prepareIssueTokens.call(proc, {
+      amount,
+      asset: fungibleAsset,
+      account: 'multiSigAddress',
+    });
+    expect(result).toEqual({
+      transaction,
+      args: [rawAssetId, rawAmount, accountHolderKind],
+      resolver: expect.objectContaining({ id: assetId }),
+    });
+
+    const error = await prepareIssueTokens
+      .call(proc, { amount, asset: fungibleAsset, account: '0xdummy' })
+      .catch(err => err);
+
+    expect(error.message).toBe(
+      'Assets can only be issued to the Account the transaction runs as, the MultiSig for one of its signers'
+    );
+    expect(error.data).toEqual({ account: '0xdummy', actingAccount: 'multiSigAddress' });
   });
 
   it('should issue tokens to an account when account param matches signing account', async () => {
