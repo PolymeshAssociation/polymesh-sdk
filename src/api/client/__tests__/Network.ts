@@ -752,7 +752,7 @@ describe('Network Class', () => {
       });
 
       jest.spyOn(baseUtils, 'pollForTransactionFinalization').mockResolvedValue(fakeReceipt);
-      jest.spyOn(baseUtils, 'getExtrinsicFailure').mockReturnValue(revertError);
+      jest.spyOn(baseUtils, 'getExtrinsicFailure').mockReturnValueOnce(revertError);
 
       await expect(network.submitEthTransaction('0xrawsigned')).rejects.toThrowError(revertError);
     });
@@ -778,11 +778,6 @@ describe('Network Class', () => {
   describe('submission timeouts', () => {
     beforeEach(() => {
       context.supportsSubscription.mockReturnValue(false);
-      /*
-       * an earlier test in this file stubs this to report a revert and never restores it, which
-       *   would otherwise fail every transaction reached from here
-       */
-      jest.spyOn(baseUtils, 'getExtrinsicFailure').mockReturnValue(undefined);
     });
 
     it('should throw a TransactionTimeout if the transaction is not broadcast in time', async () => {
@@ -1050,6 +1045,76 @@ describe('Network Class', () => {
         await expect(Promise.race([submitting, stillWaiting])).resolves.toBe('waiting');
       }
     );
+
+    describe('when the node does not return the events of a block', () => {
+      const internalError = new Error('State already discarded');
+      const status = (type: 'InBlock' | 'Finalized'): SubmittableResult['status'] =>
+        dsMockUtils.createMockExtrinsicStatus(
+          type === 'InBlock'
+            ? { InBlock: dsMockUtils.createMockHash('0xblock') }
+            : { Finalized: dsMockUtils.createMockHash('0xblock') }
+        );
+      const receipt = (type: 'InBlock' | 'Finalized', error?: Error): SubmittableResult =>
+        new SubmittableResult({
+          status: status(type),
+          txHash: dsMockUtils.createMockHash('0x01'),
+          txIndex: 1,
+          ...(error && { internalError: error }),
+        });
+      const mockReceipts = (...receipts: SubmittableResult[]): void => {
+        extrinsic.send = jest.fn(callback => {
+          receipts.forEach(result => setImmediate(() => callback(result)));
+
+          return Promise.resolve(jest.fn());
+        });
+      };
+
+      it.each([{}, { watchTimeout: 5000 }])(
+        'should not report success if that is the finalized block: %p',
+        async opts => {
+          jest.spyOn(context, 'getLatestBlock').mockResolvedValue(new BigNumber(42));
+          mockReceipts(receipt('InBlock', internalError), receipt('Finalized', internalError));
+
+          const error = await network
+            .submitEthTransaction('0xrawsigned', opts)
+            .then(() => 'resolved')
+            .catch(err => err);
+
+          expect(error).toEqual(
+            expect.objectContaining({
+              code: ErrorCode.TransactionTimeout,
+              message: expect.stringContaining('should not be submitted again'),
+              data: expect.objectContaining({
+                error: internalError,
+                transactionHash: expect.any(String),
+                blockHash: '0xblock',
+                ...('watchTimeout' in opts && { startingBlock: new BigNumber(42) }),
+              }),
+            })
+          );
+        }
+      );
+
+      it('should return where the transaction is if only the finalized block could be read', async () => {
+        jest.spyOn(baseUtils, 'getExtrinsicFailure').mockReturnValue(undefined);
+        mockReceipts(receipt('InBlock', internalError), receipt('Finalized'));
+
+        const { blockHash, transactionIndex } = await network.submitEthTransaction('0xrawsigned');
+
+        expect(blockHash).toBe('0xblock');
+        expect(transactionIndex).toEqual(new BigNumber(1));
+      });
+
+      it('should report a failure that is first seen in the finalized block', async () => {
+        const failure = new PolymeshError({ code: ErrorCode.TransactionReverted });
+        jest
+          .spyOn(baseUtils, 'getExtrinsicFailure')
+          .mockImplementation(({ isFinalized }) => (isFinalized ? failure : undefined));
+        mockReceipts(receipt('InBlock', internalError), receipt('Finalized'));
+
+        await expect(network.submitEthTransaction('0xrawsigned')).rejects.toThrow(failure);
+      });
+    });
 
     it('should stop applying broadcastTimeout once the node has acknowledged the transaction', async () => {
       extrinsic.send = jest.fn().mockResolvedValue(jest.fn());

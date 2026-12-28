@@ -7,6 +7,7 @@ import BigNumber from 'bignumber.js';
 import { ethTransactKeccakMatcher } from '~/base/ethTransaction';
 import {
   buildScanTimeoutError,
+  buildUnreadableOutcomeError,
   describeScanTimeout,
   extrinsicHashMatcher,
   ExtrinsicMatcher,
@@ -137,6 +138,35 @@ const receiptToProposal = (
 /**
  * @hidden
  *
+ * What went wrong with a transaction in the block a receipt is for
+ *
+ * This is checked again when that block is final, since the node may not have returned the block's
+ *   events before. If it does not return them then either, the outcome is not known, and must not be
+ *   taken for a success
+ */
+const getReceiptFailure = (
+  receipt: ISubmittableResult,
+  transactionHash: string
+): PolymeshError | undefined => {
+  if (receipt.isFinalized && receipt.internalError) {
+    return buildUnreadableOutcomeError({
+      error: receipt.internalError,
+      transactionHash,
+      blockHash: hashToString(receipt.status.asFinalized),
+    });
+  }
+
+  /*
+   * if the extrinsic failed due to an on-chain error, we should handle it in a special
+   *   way. This also catches `revive.EthExtrinsicRevert`, emitted instead of
+   *   `system.ExtrinsicFailed` when the transaction was signed by an Ethereum key
+   */
+  return getExtrinsicFailure(receipt);
+};
+
+/**
+ * @hidden
+ *
  * Settle a subscription submission from one of the node's status updates
  */
 const handleReceipt = ({
@@ -155,35 +185,24 @@ const handleReceipt = ({
   reject: (error: unknown) => void;
 }): void => {
   const { status } = receipt;
-  let isLastCallback = false;
   let unsubscribing = Promise.resolve();
-  let failureError: PolymeshError | undefined;
 
   // isCompleted implies status is one of: isFinalized, isInBlock or isError
   if (receipt.isCompleted) {
     if (receipt.isInBlock) {
       const inBlockHash = status.asInBlock;
       submissionDetails.blockHash = hashToString(inBlockHash);
-
-      // we know that the index has to be set by the time the transaction is included in a block
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      submissionDetails.transactionIndex = new BigNumber(receipt.txIndex!);
-
-      /*
-       * if the extrinsic failed due to an on-chain error, we should handle it in a special
-       *   way. This also catches `revive.EthExtrinsicRevert`, emitted instead of
-       *   `system.ExtrinsicFailed` when the transaction was signed by an Ethereum key
-       */
-      failureError = getExtrinsicFailure(receipt);
-
-      // extrinsic failed so we can unsubscribe
-      isLastCallback = !!failureError;
-    } else {
-      // isFinalized || isError so we know we can unsubscribe
-      isLastCallback = true;
     }
 
-    if (isLastCallback) {
+    // not set if the node did not return the block's events
+    if (receipt.txIndex !== undefined) {
+      submissionDetails.transactionIndex = new BigNumber(receipt.txIndex);
+    }
+
+    const failureError = getReceiptFailure(receipt, submissionDetails.transactionHash);
+
+    // nothing more to wait for if the extrinsic failed, or the status is isFinalized || isError
+    if (failureError || !receipt.isInBlock) {
       unsubscribing = gettingUnsub.then(unsub => {
         unsub();
       });
@@ -196,10 +215,8 @@ const handleReceipt = ({
     let finishing = Promise.resolve();
 
     if (failureError) {
-      const error = failureError;
-
       finishing = Promise.all([unsubscribing]).then(() => {
-        reject(error);
+        reject(failureError);
       });
     } else if (receipt.isFinalized) {
       submissionDetails.result = receipt;
@@ -776,7 +793,7 @@ export class Network {
          * the call has already failed, so it costs little to wait briefly for the block read and
          *   give the caller a block to resume tracking from
          */
-        if (startingBlock === undefined && readingStartingBlock) {
+        if (readingStartingBlock) {
           const block = await withTimeout(readingStartingBlock, STARTING_BLOCK_GRACE, () => {
             return new PolymeshError({ code: ErrorCode.TransactionTimeout });
           }).catch(() => undefined);
