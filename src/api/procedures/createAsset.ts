@@ -276,7 +276,9 @@ export async function prepareCreateAsset(
     rawTicker = stringToTicker(ticker, context);
   }
 
-  const assetId = await context.getSigningAccount().getNextAssetId();
+  // the chain derives the ID from the Account the call runs as, the MultiSig for one of its signers
+  const actingAccount = await context.getActingAccount();
+  const assetId = await actingAccount.getNextAssetId();
   const rawAssetId = stringToAssetId(assetId, context);
 
   let transactions = [];

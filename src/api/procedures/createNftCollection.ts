@@ -368,6 +368,17 @@ export async function assertNftCollectionDoesNotExists(
   }
 }
 
+/**
+ * @hidden
+ *
+ * The chain derives the ID from the Account the call runs as, the MultiSig for one of its signers
+ */
+async function getNextAssetId(context: Context): Promise<string> {
+  const actingAccount = await context.getActingAccount();
+
+  return actingAccount.getNextAssetId();
+}
+
 type StorageAssetAttributes = 'status' | 'assetId' | 'isAssetCreated';
 /**
  * @hidden
@@ -410,7 +421,7 @@ export async function prepareStorageForTickerDetails(
       data: { ticker },
     });
   } else {
-    storageStatus.assetId = await context.getSigningAccount().getNextAssetId();
+    storageStatus.assetId = await getNextAssetId(context);
   }
   return storageStatus;
 }
@@ -442,7 +453,7 @@ export async function prepareStorage(
       data: { assetId },
     });
   } else {
-    storageStatus.assetId = await context.getSigningAccount().getNextAssetId();
+    storageStatus.assetId = await getNextAssetId(context);
   }
 
   const needsLocalMetadata = collectionKeys.some(isLocalMetadata);

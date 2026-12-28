@@ -336,6 +336,35 @@ describe('createAsset procedure', () => {
     ).rejects.toThrow('New Tickers can only contain alphanumeric values "_", "-", ".", and "/"');
   });
 
+  it("should link the ticker to the MultiSig's next Asset, and not the signer's, for a MultiSig signer", async () => {
+    const multiSigAssetId = '56785678-5678-5678-5678-567856785678';
+    const rawMultiSigAssetId = dsMockUtils.createMockAssetId(uuidToHex(multiSigAssetId));
+
+    mockContext.getActingAccount.mockResolvedValue(
+      entityMockUtils.getAccountInstance({
+        address: 'multiSigAddress',
+        getNextAssetId: multiSigAssetId,
+      })
+    );
+    when(stringToAssetIdSpy)
+      .calledWith(multiSigAssetId, mockContext)
+      .mockReturnValue(rawMultiSigAssetId);
+
+    const proc = procedureMockUtils.getInstance<Params, FungibleAsset, Storage>(mockContext, {
+      customTypeData: null,
+      status: TickerReservationStatus.Reserved,
+      signingIdentity,
+    });
+
+    const result = await prepareCreateAsset.call(proc, args);
+
+    expect(result.transactions).toContainEqual({
+      transaction: linkTickerToAssetIdTx,
+      args: [rawTicker, rawMultiSigAssetId],
+    });
+    expect(result.resolver).toEqual(expect.objectContaining({ id: multiSigAssetId }));
+  });
+
   it('should add an Asset creation transaction to the batch', async () => {
     const proc = procedureMockUtils.getInstance<Params, FungibleAsset, Storage>(mockContext, {
       customTypeData: null,

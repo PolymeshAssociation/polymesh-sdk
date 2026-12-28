@@ -654,6 +654,30 @@ describe('createNftCollection procedure', () => {
       });
     });
 
+    it.each([{ ticker: 'TICKER' }, {}])(
+      "should use the MultiSig's next Asset ID, and not the signer's, for a MultiSig signer: %p",
+      async params => {
+        const multiSigAssetId = '56785678-5678-5678-5678-567856785678';
+
+        mockContext.getActingAccount.mockResolvedValue(
+          entityMockUtils.getAccountInstance({
+            address: 'multiSigAddress',
+            getNextAssetId: multiSigAssetId,
+          })
+        );
+
+        const proc = procedureMockUtils.getInstance<Params, NftCollection, Storage>(mockContext);
+
+        const result = await prepareStorage.call(proc, {
+          ...params,
+          nftType: KnownNftType.Derivative,
+          collectionKeys: [],
+        });
+
+        expect(result.assetId).toBe(multiSigAssetId);
+      }
+    );
+
     describe('with known type', () => {
       it('should indicate if local metadata is needed', async () => {
         const proc = procedureMockUtils.getInstance<Params, NftCollection, Storage>(mockContext);

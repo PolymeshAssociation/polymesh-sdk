@@ -115,6 +115,7 @@ export class Assets {
    *
    * @note if ticker is already reserved, then required role:
    *   - Ticker Owner
+   * @note the ID of the Asset is worked out when the transaction is prepared. If a MultiSig creates another Asset before this is executed as its proposal, that Asset has the ID: the proposal can fail, or apply its later steps, such as linking the ticker, to that Asset. Execute one such proposal before preparing the next
    */
   public createAsset: ProcedureMethod<CreateAssetWithTickerParams, FungibleAsset>;
 
@@ -123,6 +124,7 @@ export class Assets {
    *
    * @note if ticker is already reserved, then required role:
    *   - Ticker Owner
+   * @note the ID of the Asset is worked out when the transaction is prepared. If a MultiSig creates another Asset before this is executed as its proposal, that Asset has the ID: the proposal can fail, or apply its later steps, such as linking the ticker, to that Asset. Execute one such proposal before preparing the next
    */
   public createNftCollection: ProcedureMethod<CreateNftCollectionParams, NftCollection>;
 
