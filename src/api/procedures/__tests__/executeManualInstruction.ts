@@ -475,6 +475,29 @@ describe('executeManualInstruction procedure', () => {
         },
       });
     });
+
+    it('should not require permission over the Portfolios for a locked Instruction', () => {
+      const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
+        allowedAssetHolders: [entityMockUtils.getNumberedPortfolioInstance()],
+        offChainParties: new Set<string>(),
+        instructionDetails: {
+          ...instructionDetails,
+          type: InstructionType.SettleAfterLock,
+          status: InstructionStatus.LockedForExecution,
+        } as InstructionDetails,
+        signerDid: did,
+        mediatorDids: [did],
+        senders: [],
+      });
+
+      expect(getAuthorization.call(proc)).toEqual({
+        permissions: {
+          assets: [],
+          portfolios: [],
+          transactions: [TxTags.settlement.ExecuteManualInstruction],
+        },
+      });
+    });
   });
 
   describe('prepareStorage', () => {

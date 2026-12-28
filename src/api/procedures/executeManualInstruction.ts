@@ -168,12 +168,24 @@ export function getAuthorization(
   this: Procedure<Params, Instruction, Storage>
 ): ProcedureAuthorization {
   const {
-    storage: { allowedAssetHolders },
+    storage: {
+      allowedAssetHolders,
+      instructionDetails: { status },
+    },
   } = this;
+
+  /*
+   * a locked Instruction can only be executed by a mediator, whatever it holds:
+   *   `assertCanExecuteLocked` checks that when preparing
+   */
+  const portfolios =
+    status === InstructionStatus.LockedForExecution
+      ? []
+      : allowedAssetHolders.filter(isPortfolioAssetHolder);
 
   return {
     permissions: {
-      portfolios: allowedAssetHolders.filter(isPortfolioAssetHolder),
+      portfolios,
       transactions: [TxTags.settlement.ExecuteManualInstruction],
       assets: [],
     },
