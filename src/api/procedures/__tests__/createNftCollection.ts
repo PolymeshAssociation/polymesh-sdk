@@ -840,6 +840,36 @@ describe('createNftCollection procedure', () => {
       });
     });
 
+    it('should use the Asset the ticker is linked to when no asset ID is given', async () => {
+      const linkedAssetId = '88888888-1234-1234-1234-123412341234';
+
+      entityMockUtils.configureMocks({
+        tickerReservationOptions: {
+          details: {
+            owner: entityMockUtils.getIdentityInstance(),
+            expiryDate: null,
+            status: TickerReservationStatus.AssetCreated,
+            assetId: linkedAssetId,
+          },
+        },
+      });
+      const proc = procedureMockUtils.getInstance<Params, NftCollection, Storage>(mockContext);
+
+      const result = await prepareStorage.call(proc, {
+        ticker,
+        nftType: KnownNftType.Derivative,
+        collectionKeys: [],
+      });
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          assetId: linkedAssetId,
+          isAssetCreated: true,
+          status: TickerReservationStatus.AssetCreated,
+        })
+      );
+    });
+
     it('should throw if the ticker is already linked to another asset', async () => {
       entityMockUtils.configureMocks({
         tickerReservationOptions: {

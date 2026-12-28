@@ -452,7 +452,7 @@ export async function prepareStorage(
       message: 'An NFT collection already exists with the given asset ID',
       data: { assetId },
     });
-  } else {
+  } else if (!ticker) {
     storageStatus.assetId = await getNextAssetId(context);
   }
 
