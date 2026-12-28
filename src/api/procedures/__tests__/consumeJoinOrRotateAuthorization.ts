@@ -434,14 +434,26 @@ describe('consumeJoinOrRotateAuthorization procedure', () => {
   });
 
   it.each([
-    { reason: 'an expired', expiry: new Date('10/14/1987'), outdatedId: undefined },
-    { reason: 'an outdated', expiry: null, outdatedId: new BigNumber(1) },
+    { reason: 'an expired', expiry: new Date('10/14/1987'), outdatedId: undefined, count: 10 },
+    { reason: 'an outdated', expiry: null, outdatedId: new BigNumber(1), count: 10 },
+    { reason: 'an exhausted', expiry: null, outdatedId: undefined, count: 0 },
   ])('should have the target pay to remove $reason Authorization Request', async args => {
     // the chain finds no issuer to charge for a request that can no longer be accepted
-    const { expiry, outdatedId } = args;
+    const { expiry, outdatedId, count } = args;
     dsMockUtils.createQueryMock('identity', 'outdatedAuthorizations', {
       returnValue: dsMockUtils.createMockOption(
         outdatedId && dsMockUtils.createMockU64(outdatedId)
+      ),
+    });
+    dsMockUtils.createQueryMock('identity', 'authorizations', {
+      returnValue: dsMockUtils.createMockOption(
+        dsMockUtils.createMockAuthorization({
+          authorizationData: dsMockUtils.createMockAuthorizationData('RotatePrimaryKey'),
+          authId,
+          authorizedBy: 'someDid',
+          expiry: dsMockUtils.createMockOption(),
+          count: new BigNumber(count),
+        })
       ),
     });
 

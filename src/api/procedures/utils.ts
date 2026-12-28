@@ -48,6 +48,7 @@ import {
   assetHolderLikeToAssetHolderId,
   assetIdToString,
   assetToMeshAssetId,
+  bigNumberToU64,
   boolToBoolean,
   signerToSignerValue,
   signerValueToSignatory,
@@ -188,9 +189,9 @@ export async function assertInstructionValidForManualExecution(
  * Whether the issuer of an Authorization Request pays the fee when its target Account rejects it
  *
  * The chain looks for the payer of such a removal among the valid requests only. For one that has
- *   expired, or that it has marked as outdated (all those a key was offered before it was removed
- *   from an Identity or a MultiSig), it finds none and refuses the transaction, so the target has
- *   to pay
+ *   expired, that has no tries left, or that it has marked as outdated (all those a key was offered
+ *   before it was removed from an Identity or a MultiSig), it finds none and refuses the
+ *   transaction, so the target has to pay
  */
 export async function issuerPaysForRejection(
   authRequest: AuthorizationRequest,
@@ -202,11 +203,19 @@ export async function issuerPaysForRejection(
 
   const { target, authId } = authRequest;
 
-  const rawOutdatedId = await context.polymeshApi.query.identity.outdatedAuthorizations(
-    signerValueToSignatory(signerToSignerValue(target), context)
-  );
+  const { identity } = context.polymeshApi.query;
+  const rawSignatory = signerValueToSignatory(signerToSignerValue(target), context);
 
-  return rawOutdatedId.isNone || authId.gt(u64ToBigNumber(rawOutdatedId.unwrap()));
+  const [rawOutdatedId, rawAuthorization] = await Promise.all([
+    identity.outdatedAuthorizations(rawSignatory),
+    identity.authorizations(rawSignatory, bigNumberToU64(authId, context)),
+  ]);
+
+  const isOutdated = rawOutdatedId.isSome && authId.lte(u64ToBigNumber(rawOutdatedId.unwrap()));
+  const hasNoTriesLeft =
+    rawAuthorization.isSome && u32ToBigNumber(rawAuthorization.unwrap().count).isZero();
+
+  return !isOutdated && !hasNoTriesLeft;
 }
 
 /**

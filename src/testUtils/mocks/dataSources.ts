@@ -2957,8 +2957,16 @@ export const createMockAuthorization = (authorization?: {
   authorizedBy: PolymeshPrimitivesIdentityId | Parameters<typeof createMockIdentityId>[0];
   expiry: Option<Moment>;
   authId: u64 | Parameters<typeof createMockU64>[0];
+  /** how many more times it can be tried. Defaults to the 10 a new one has */
+  count?: u32 | Parameters<typeof createMockU32>[0];
 }): MockCodec<PolymeshPrimitivesAuthorization> => {
-  const { authorizationData, authorizedBy, expiry, authId } = authorization ?? {
+  const {
+    authorizationData,
+    authorizedBy,
+    expiry,
+    authId,
+    count: triesLeft = new BigNumber(10),
+  } = authorization ?? {
     authorizationData: createMockAuthorizationData(),
     authorizedBy: createMockIdentityId(),
     expiry: createMockOption(),
@@ -2971,6 +2979,7 @@ export const createMockAuthorization = (authorization?: {
       authorizedBy: createMockIdentityId(authorizedBy),
       expiry: createMockOption(expiry),
       authId: createMockU64(authId),
+      count: createMockU32(triesLeft),
     },
     !authorization
   );
