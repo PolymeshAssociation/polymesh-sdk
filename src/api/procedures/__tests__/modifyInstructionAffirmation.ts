@@ -39,6 +39,7 @@ import {
   ModifyInstructionAffirmationParams,
   NumberedPortfolio,
   OffChainAffirmationReceipt,
+  PermissionType,
   PortfolioId,
   SignerKeyRingType,
   TxTags,
@@ -1356,6 +1357,77 @@ describe('modifyInstructionAffirmation procedure', () => {
       expect(result.allowedAssetHolders).toEqual([myAccount]);
       expect(result.senderLegCount).toEqual(new BigNumber(1));
       expect(result.senderLegs).toEqual([{ holder: myAccount, asset }]);
+    });
+
+    it("should answer for the MultiSig's Account, and not the signer's own, for a MultiSig signer", async () => {
+      const proc = procedureMockUtils.getInstance<
+        ModifyInstructionAffirmationParams,
+        Instruction,
+        Storage
+      >(mockContext);
+
+      const boundFunc = prepareStorage.bind(proc);
+      const multiSigAccount = entityMockUtils.getAccountInstance({ address: 'multiSigAddress' });
+      const signerAccount = entityMockUtils.getAccountInstance({ address: 'signerAddress' });
+
+      mockContext.getSigningAccount().address = 'signerAddress';
+      mockContext.getActingAccount.mockResolvedValue(multiSigAccount);
+
+      entityMockUtils.configureMocks({
+        instructionOptions: {
+          getLegsFromChain: {
+            data: [{ from: multiSigAccount, to: signerAccount, amount, asset }],
+            next: null,
+          },
+        },
+      });
+
+      const result = await boundFunc({
+        id: new BigNumber(1),
+        operation: InstructionAffirmationOperation.Affirm,
+      });
+
+      expect(result.allowedAssetHolders).toEqual([multiSigAccount]);
+      expect(result.senderLegCount).toEqual(new BigNumber(1));
+      expect(result.senderLegs).toEqual([{ holder: multiSigAccount, asset }]);
+    });
+
+    it("should leave out a Portfolio the MultiSig has no permission over, whatever the signer's", async () => {
+      const proc = procedureMockUtils.getInstance<
+        ModifyInstructionAffirmationParams,
+        Instruction,
+        Storage
+      >(mockContext);
+
+      const boundFunc = prepareStorage.bind(proc);
+
+      mockContext.getActingAccount.mockResolvedValue(
+        entityMockUtils.getAccountInstance({
+          address: 'multiSigAddress',
+          getPermissions: {
+            assets: null,
+            transactions: null,
+            transactionGroups: [],
+            portfolios: { type: PermissionType.Include, values: [] },
+          },
+        })
+      );
+
+      from1 = entityMockUtils.getDefaultPortfolioInstance({ did: fromDid, isCustodiedBy: true });
+      to1 = entityMockUtils.getDefaultPortfolioInstance({ did: toDid, isCustodiedBy: false });
+
+      entityMockUtils.configureMocks({
+        instructionOptions: {
+          getLegsFromChain: { data: [{ from: from1, to: to1, amount, asset }], next: null },
+        },
+      });
+
+      const result = await boundFunc({
+        id: new BigNumber(1),
+        operation: InstructionAffirmationOperation.Affirm,
+      });
+
+      expect(result.allowedAssetHolders).toEqual([]);
     });
 
     it('should include an NFT leg the signer sends, since locking an NFT checks the freeze', async () => {

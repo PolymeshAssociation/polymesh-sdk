@@ -45,12 +45,7 @@ import {
   Venue,
 } from '~/types';
 import { BatchTransactionSpec, ProcedureAuthorization } from '~/types/internal';
-import {
-  isFungibleAsset,
-  isNftCollection,
-  isOffChainLeg,
-  isPortfolioAssetHolder,
-} from '~/utils';
+import { isFungibleAsset, isNftCollection, isOffChainLeg, isPortfolioAssetHolder } from '~/utils';
 import { MAX_LEGS_LENGTH } from '~/utils/constants';
 import {
   assetHolderIdsToBtreeSet,
@@ -923,14 +918,18 @@ export async function prepareStorage(
 ): Promise<Storage> {
   const { context } = this;
 
-  const identity = await context.getSigningIdentity();
+  const [identity, actingAccount] = await Promise.all([
+    context.getSigningIdentity(),
+    context.getActingAccount(),
+  ]);
 
   const checkIfAssetHolderCanBeAffirmed = async (
     assetHolder: AssetHolder
   ): Promise<AssetHolder | null> => {
     if (assetHolder instanceof Account) {
-      // Only the signer can affirm for their own account key; other accounts cannot be affirmed on their behalf
-      return assetHolder.address === context.getSigningAddress() ? assetHolder : null;
+      // the chain lets an Account be affirmed for only by the one the call runs as, which is the
+      // MultiSig for one of its signers
+      return assetHolder.address === actingAccount.address ? assetHolder : null;
     }
 
     const isCustodied = await assetHolder.isCustodiedBy({ identity });

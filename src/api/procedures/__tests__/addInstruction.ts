@@ -312,7 +312,7 @@ describe('addInstruction procedure', () => {
       'addInstructionWithMediators'
     );
 
-    mockContext = dsMockUtils.getContextInstance();
+    mockContext = dsMockUtils.getContextInstance({ withSigningManager: true });
 
     assertAssetHolderExistsSpy.mockResolvedValue(undefined);
 
@@ -1403,8 +1403,6 @@ describe('addInstruction procedure', () => {
       const signerAccount = entityMockUtils.getAccountInstance({ address: '0xdummy' });
       const otherAccount = entityMockUtils.getAccountInstance({ address: 'someOtherAddress' });
 
-      jest.spyOn(mockContext, 'getSigningAddress').mockReturnValue('0xdummy');
-
       when(assetHolderLikeToAssetHolderSpy)
         .calledWith(from, mockContext)
         .mockReturnValue(signerAccount);
@@ -1427,8 +1425,6 @@ describe('addInstruction procedure', () => {
       const otherFromAccount = entityMockUtils.getAccountInstance({ address: 'senderAddress' });
       const otherToAccount = entityMockUtils.getAccountInstance({ address: 'receiverAddress' });
 
-      jest.spyOn(mockContext, 'getSigningAddress').mockReturnValue('0xdummy');
-
       when(assetHolderLikeToAssetHolderSpy)
         .calledWith(from, mockContext)
         .mockReturnValue(otherFromAccount);
@@ -1442,6 +1438,27 @@ describe('addInstruction procedure', () => {
       expect(result).toEqual({
         assetHoldersToAffirm: [[]],
       });
+    });
+
+    it("should include the MultiSig's Account, and not the signer's own, for a MultiSig signer", async () => {
+      const proc = procedureMockUtils.getInstance<Params, Instruction[], Storage>(mockContext);
+      const boundFunc = prepareStorage.bind(proc);
+
+      const multiSigAccount = entityMockUtils.getAccountInstance({ address: 'multiSigAddress' });
+      const signerAccount = entityMockUtils.getAccountInstance({ address: '0xdummy' });
+
+      mockContext.getActingAccount.mockResolvedValue(multiSigAccount);
+
+      when(assetHolderLikeToAssetHolderSpy)
+        .calledWith(from, mockContext)
+        .mockReturnValue(multiSigAccount);
+      when(assetHolderLikeToAssetHolderSpy)
+        .calledWith(to, mockContext)
+        .mockReturnValue(signerAccount);
+
+      const result = await boundFunc(args);
+
+      expect(result).toEqual({ assetHoldersToAffirm: [[multiSigAccount]] });
     });
 
     describe('auto-affirmation checks for Portfolio receiver', () => {
@@ -1490,8 +1507,6 @@ describe('addInstruction procedure', () => {
       beforeEach(() => {
         fromPortfolio = entityMockUtils.getNumberedPortfolioInstance({ isCustodiedBy: true });
         signerAccount = entityMockUtils.getAccountInstance({ address: '0xdummy' });
-
-        jest.spyOn(mockContext, 'getSigningAddress').mockReturnValue('0xdummy');
 
         when(assetHolderLikeToAssetHolderSpy)
           .calledWith(from, mockContext)

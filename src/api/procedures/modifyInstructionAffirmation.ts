@@ -695,6 +695,10 @@ export async function prepareStorage(
 
   const instruction = new Instruction({ id }, context);
 
+  // the call runs as the MultiSig for one of its signers, so it is the MultiSig's Account and
+  // permissions that decide who it can answer for
+  const actingAccount = await context.getActingAccount();
+
   const [
     { data: legs },
     signer,
@@ -704,7 +708,7 @@ export async function prepareStorage(
     instruction.getLegsFromChain(),
     context.getSigningIdentity(),
     settlementApi.getExecuteInstructionInfo(rawId),
-    context.getSigningAccount().getPermissions(),
+    actingAccount.getPermissions(),
   ]);
 
   const legContributions = await Promise.all(
@@ -724,7 +728,7 @@ export async function prepareStorage(
           to,
           {
             did: signer.did,
-            address: context.getSigningAccount().address,
+            address: actingAccount.address,
             portfolioPermissions: signerPortfolioPermissions,
           },
           assetHolderIdParams

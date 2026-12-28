@@ -78,6 +78,7 @@ import {
   PermissionedAccount,
   PermissionGroups,
   PermissionGroupType,
+  Permissions,
   PolymeshError,
   PortfolioBalance,
   PortfolioCollection,
@@ -241,6 +242,7 @@ interface AccountOptions extends EntityOptions {
   getTransactionHistory?: EntityGetter<ExtrinsicData[]>;
   hasPermissions?: EntityGetter<boolean>;
   checkPermissions?: EntityGetter<CheckPermissionsResult<SignerType.Account>>;
+  getPermissions?: EntityGetter<Permissions>;
   authorizationsGetReceived?: EntityGetter<AuthorizationRequest[]>;
   authorizationsGetOne?: EntityGetter<AuthorizationRequest>;
   stakingGetCommission?: EntityGetter<StakingCommission | null>;
@@ -727,6 +729,7 @@ const MockAccountClass = createMockEntityClass<AccountOptions>(
     getTransactionHistory!: jest.Mock;
     hasPermissions!: jest.Mock;
     checkPermissions!: jest.Mock;
+    getPermissions!: jest.Mock;
     getMultiSig!: jest.Mock;
     getNextAssetId!: jest.Mock;
     getAssetBalances!: jest.Mock;
@@ -765,6 +768,7 @@ const MockAccountClass = createMockEntityClass<AccountOptions>(
       this.getTransactionHistory = createEntityGetterMock(opts.getTransactionHistory);
       this.hasPermissions = createEntityGetterMock(opts.hasPermissions);
       this.checkPermissions = createEntityGetterMock(opts.checkPermissions);
+      this.getPermissions = createEntityGetterMock(opts.getPermissions);
       this.authorizations.getReceived = createEntityGetterMock(opts.authorizationsGetReceived);
       this.authorizations.getOne = createEntityGetterMock(opts.authorizationsGetOne);
       this.staking.getCommission = createEntityGetterMock(opts.stakingGetCommission);
@@ -793,6 +797,12 @@ const MockAccountClass = createMockEntityClass<AccountOptions>(
     getTransactionHistory: [],
     getIdentity: getIdentityInstance(),
     isFrozen: false,
+    getPermissions: {
+      assets: null,
+      transactions: null,
+      transactionGroups: [],
+      portfolios: null,
+    },
     hasPermissions: true,
     checkPermissions: {
       result: true,
@@ -2051,6 +2061,7 @@ const MockMultiSigClass = createMockEntityClass<MultiSigOptions>(
     getTransactionHistory!: jest.Mock;
     hasPermissions!: jest.Mock;
     checkPermissions!: jest.Mock;
+    getPermissions!: jest.Mock;
     details!: jest.Mock;
     getCreator!: jest.Mock;
     getAdmin!: jest.Mock;
@@ -2076,6 +2087,7 @@ const MockMultiSigClass = createMockEntityClass<MultiSigOptions>(
       this.getTransactionHistory = createEntityGetterMock(opts.getTransactionHistory);
       this.hasPermissions = createEntityGetterMock(opts.hasPermissions);
       this.checkPermissions = createEntityGetterMock(opts.checkPermissions);
+      this.getPermissions = createEntityGetterMock(opts.getPermissions);
       this.details = createEntityGetterMock(opts.details);
       this.getCreator = createEntityGetterMock(opts.getCreator);
       this.getAdmin = createEntityGetterMock(opts.getAdmin);
@@ -2095,6 +2107,12 @@ const MockMultiSigClass = createMockEntityClass<MultiSigOptions>(
     getTransactionHistory: [],
     getIdentity: getIdentityInstance(),
     isFrozen: false,
+    getPermissions: {
+      assets: null,
+      transactions: null,
+      transactionGroups: [],
+      portfolios: null,
+    },
     hasPermissions: true,
     checkPermissions: {
       result: true,
