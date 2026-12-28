@@ -1,3 +1,5 @@
+import { Option, u64 } from '@polkadot/types';
+import { PolymeshPrimitivesMultisigProposalState } from '@polkadot/types/lookup';
 import { BigNumber } from 'bignumber.js';
 
 import {
@@ -101,6 +103,9 @@ export class MultiSigProposal extends Entity<UniqueIdentifiers, HumanReadable> {
    *
    * @note `status` is `Invalid` for a proposal a change to the MultiSig's signers or signatures
    *   required invalidated before it was executed or rejected: the chain refuses any vote on it
+   *
+   * @throws `DataUnavailable` once the proposal has been executed or rejected, since the chain then
+   *   removes it. {@link status} can still be read
    */
   public async details(): Promise<MultiSigProposalDetails> {
     const {
@@ -145,14 +150,7 @@ export class MultiSigProposal extends Entity<UniqueIdentifiers, HumanReadable> {
     const rawExpiry = state.isActive ? state.asActive.until.unwrapOr(null) : null;
 
     const expiry = optionize(momentToDate)(rawExpiry);
-    // a change to the signers or signatures required invalidates every proposal made before it
-    const isInvalidated =
-      state.isActive &&
-      lastInvalidProposalOpt.isSome &&
-      id.lte(u64ToBigNumber(lastInvalidProposalOpt.unwrap()));
-    const status = isInvalidated
-      ? ProposalStatus.Invalid
-      : meshProposalStateToProposalStatus(state);
+    const status = this.toStatus(state, lastInvalidProposalOpt);
     const autoClose = true;
     const voted: Account[] = [];
     if (votes.length > 0) {
@@ -172,6 +170,61 @@ export class MultiSigProposal extends Entity<UniqueIdentifiers, HumanReadable> {
       txTag: `${section}.${method}` as TxTag,
       voted,
     };
+  }
+
+  /**
+   * Fetches the status of the Proposal, which says whether the proposed transaction was executed and
+   *   whether it succeeded
+   *
+   * @note unlike {@link details}, this can still be read after the proposal is executed or rejected
+   *
+   * @throws `DataUnavailable` if there is no such proposal
+   */
+  public async status(): Promise<ProposalStatus> {
+    const {
+      context: {
+        polymeshApi: {
+          query: { multiSig },
+        },
+      },
+      multiSig: { address: multiSigAddress },
+      id,
+      context,
+    } = this;
+
+    const rawMultiSigAddress = stringToAccountId(multiSigAddress, context);
+
+    const [proposalStateOpt, lastInvalidProposalOpt] = await Promise.all([
+      multiSig.proposalStates(rawMultiSigAddress, bigNumberToU64(id, context)),
+      multiSig.lastInvalidProposal(rawMultiSigAddress),
+    ]);
+
+    if (proposalStateOpt.isNone) {
+      throw new PolymeshError({
+        code: ErrorCode.DataUnavailable,
+        message: `There is no proposal with ID: "${id}"`,
+      });
+    }
+
+    return this.toStatus(proposalStateOpt.unwrap(), lastInvalidProposalOpt);
+  }
+
+  /**
+   * @hidden
+   *
+   * A change to the signers or signatures required invalidates every proposal made before it that is
+   *   still open
+   */
+  private toStatus(
+    state: PolymeshPrimitivesMultisigProposalState,
+    lastInvalidProposal: Option<u64>
+  ): ProposalStatus {
+    const isInvalidated =
+      state.isActive &&
+      lastInvalidProposal.isSome &&
+      this.id.lte(u64ToBigNumber(lastInvalidProposal.unwrap()));
+
+    return isInvalidated ? ProposalStatus.Invalid : meshProposalStateToProposalStatus(state);
   }
 
   /**

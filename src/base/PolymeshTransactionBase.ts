@@ -128,8 +128,8 @@ export abstract class PolymeshTransactionBase<
    *
    * For a MultiSig proposal this is about creating the proposal. If that was enough to execute it,
    *   which it is when a single signature is required, the proposed transaction can have failed all
-   *   the same. {@link api/entities/MultiSigProposal!MultiSigProposal.details | The proposal's details}
-   *   say whether it did
+   *   the same. {@link api/entities/MultiSigProposal!MultiSigProposal.status | The proposal's status}
+   *   says whether it did
    *
    * While the status is `InBlock` this is what happened in a block that isn't final yet, so it can
    *   still change: `InBlock` is reported again if the transaction ends up in a different block

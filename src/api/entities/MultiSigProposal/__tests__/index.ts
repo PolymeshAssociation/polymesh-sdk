@@ -1,3 +1,4 @@
+import { u64 } from '@polkadot/types';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
@@ -246,6 +247,56 @@ describe('MultiSigProposal class', () => {
       });
 
       return expect(proposal.details()).rejects.toThrowError(expectedError);
+    });
+  });
+
+  describe('method: status', () => {
+    const mockState = (
+      state?: Parameters<typeof dsMockUtils.createMockProposalState>[0],
+      lastInvalidId?: BigNumber
+    ): void => {
+      dsMockUtils.createQueryMock('multiSig', 'proposalStates', {
+        returnValue: dsMockUtils.createMockOption(
+          state && dsMockUtils.createMockProposalState(state)
+        ),
+      });
+      dsMockUtils.createQueryMock('multiSig', 'lastInvalidProposal', {
+        returnValue: dsMockUtils.createMockOption(
+          lastInvalidId && dsMockUtils.createMockU64(lastInvalidId)
+        ),
+      });
+      // the chain removes the proposal itself once it is executed or rejected
+      dsMockUtils.createQueryMock('multiSig', 'proposals', {
+        returnValue: dsMockUtils.createMockOption(),
+      });
+    };
+
+    it.each([
+      ['ExecutionSuccessful' as const, ProposalStatus.Successful],
+      ['ExecutionFailed' as const, ProposalStatus.Failed],
+      ['Rejected' as const, ProposalStatus.Rejected],
+    ])('should return the status of a proposal that is over: %s', async (state, expected) => {
+      mockState(state, id);
+
+      await expect(proposal.status()).resolves.toBe(expected);
+    });
+
+    it('should tell an open proposal from an invalidated one', async () => {
+      const active = { Active: { until: dsMockUtils.createMockOption<u64>() } };
+
+      mockState(active, id.minus(1));
+      await expect(proposal.status()).resolves.toBe(ProposalStatus.Active);
+
+      mockState(active, id);
+      await expect(proposal.status()).resolves.toBe(ProposalStatus.Invalid);
+    });
+
+    it('should throw if there is no such proposal', async () => {
+      mockState();
+
+      await expect(proposal.status()).rejects.toThrow(
+        expect.objectContaining({ code: ErrorCode.DataUnavailable })
+      );
     });
   });
 
