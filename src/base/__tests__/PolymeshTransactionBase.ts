@@ -1728,6 +1728,54 @@ describe('Polymesh Transaction Base class', () => {
       expect(payingAccountDataDefault.account.address).toBe('payerAddress');
     });
 
+    it.each(['paidForBy', 'subsidy'])(
+      "should use the MultiSig's payer for a proposal, and not the signer's %s",
+      async other => {
+        const transaction = dsMockUtils.createTxMock('identity', 'removeAuthorization', {
+          gas: rawGasFees[0]!,
+        });
+        dsMockUtils.createTxMock('multiSig', 'createProposal');
+
+        const otherPayer = entityMockUtils.getAccountInstance({ address: 'otherPayer' });
+        const payerAccount = entityMockUtils.getAccountInstance({ address: 'payerAddress' });
+        const multiSig = entityMockUtils.getMultiSigInstance({
+          address: DUMMY_ACCOUNT_ID,
+          getPayer: entityMockUtils.getIdentityInstance({
+            did: 'payerDid',
+            getPrimaryAccount: { account: payerAccount, permissions: null as never },
+          }),
+        });
+
+        if (other === 'subsidy') {
+          (context.accountSubsidy as jest.Mock).mockResolvedValue({
+            subsidy: entityMockUtils.getSubsidyInstance({ subsidizer: otherPayer.address }),
+            allowance: new BigNumber(1000),
+          });
+        }
+
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { fee, ...rest } = txSpec;
+        const tx = new PolymeshTransaction<void>(
+          {
+            ...rest,
+            transaction,
+            args: [] as never,
+            resolver: undefined,
+            multiSig,
+            ...(other === 'paidForBy' && { paidForBy: otherPayer }),
+          },
+          context
+        );
+
+        const { payingAccountData: asProposal } = await tx.getTotalFees(true);
+        expect(asProposal.type).toBe(PayingAccountType.MultiSigCreator);
+        expect(asProposal.account.address).toBe('payerAddress');
+
+        const { payingAccountData: direct } = await tx.getTotalFees(false);
+        expect(direct.account.address).toBe('otherPayer');
+      }
+    );
+
     it('should use signing account when asProposal is false even if MultiSig is set', async () => {
       const tx1 = dsMockUtils.createTxMock('asset', 'registerUniqueTicker', {
         gas: rawGasFees[0]!,

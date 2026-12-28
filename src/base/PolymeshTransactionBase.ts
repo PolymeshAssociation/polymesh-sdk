@@ -1576,6 +1576,15 @@ export abstract class PolymeshTransactionBase<
     const { paidForBy, multiSig, context, signingAddress } = this;
 
     /*
+     * The chain charges for a proposal by its `multiSig.createProposal` call, whatever is proposed:
+     *   to the MultiSig's payer, or the MultiSig itself if it has none. Neither who would pay for
+     *   the proposed transaction nor a subsidy of the signer has a part in it
+     */
+    if (multiSig && asProposal) {
+      return this.getMultiSigPayingAccount(multiSig);
+    }
+
+    /*
      * Before Polymesh 8.1.1 an Ethereum-derived Account always paid its own fees: `revive.ethTransact`
      *   is a bare extrinsic, so neither `paidForBy` nor a subsidy reached the chain's fee pipeline.
      *   From 8.1.1 the runtime puts an Ethereum transaction through that pipeline, attributing its
@@ -1608,12 +1617,6 @@ export abstract class PolymeshTransactionBase<
         account,
         allowance,
       };
-    }
-
-    // For MultiSig the fees come from the creator's primary key
-    // Only use MultiSig payer when asProposal is true
-    if (multiSig && asProposal) {
-      return this.getMultiSigPayingAccount(multiSig);
     }
 
     const caller = context.getSigningAccount();
