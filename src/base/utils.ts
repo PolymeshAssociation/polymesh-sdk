@@ -1,4 +1,5 @@
 import { SubmittableResult } from '@polkadot/api';
+import { SubmittableExtrinsic } from '@polkadot/api/types';
 import { GenericExtrinsic, getTypeDef, u32 } from '@polkadot/types';
 import { DispatchError, Hash, Header, SignedBlock } from '@polkadot/types/interfaces';
 import { SpRuntimeDispatchError } from '@polkadot/types/lookup';
@@ -313,6 +314,40 @@ interface LocatedTransaction {
  */
 export const extrinsicHashMatcher = (txHash: Hash): ExtrinsicMatcher => {
   return (extrinsic: GenericExtrinsic): boolean => txHash.eq(extrinsic.hash);
+};
+
+/**
+ * @hidden
+ *
+ * Submit a signed transaction and receive the statuses the node reports for it
+ *
+ * @returns the function that stops the statuses, or `undefined` if the connection was lost before the
+ *   first one. `send` only resolves with that first status, and the subscription is not resumed on a
+ *   new connection, so it would never settle. By then the node has the transaction, which can be
+ *   looked for by its hash
+ *
+ * @throws if the node refuses the transaction, or the connection is lost before it answers
+ */
+export const sendWithStatusUpdates = async (
+  signedTx: SubmittableExtrinsic<'promise', ISubmittableResult>,
+  onStatus: (receipt: ISubmittableResult) => void,
+  { polymeshApi }: Context
+): Promise<UnsubCallback | undefined> => {
+  let onDisconnected: () => void = noop;
+  const disconnected = new Promise<undefined>(resolve => {
+    // on a later turn, so that a submission the lost connection left unanswered rejects first
+    onDisconnected = (): void => {
+      setTimeout(() => resolve(undefined), 0);
+    };
+  });
+
+  polymeshApi.on('disconnected', onDisconnected);
+
+  try {
+    return await Promise.race([signedTx.send(onStatus), disconnected]);
+  } finally {
+    polymeshApi.off('disconnected', onDisconnected);
+  }
 };
 
 /**

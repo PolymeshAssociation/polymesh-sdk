@@ -1643,6 +1643,23 @@ describe('Polymesh Transaction Base class', () => {
         expect(pollSpy).toHaveBeenCalledTimes(1);
       });
 
+      it('should return the hash if the connection is lost before the first status', async () => {
+        context.supportsSubscription.mockReturnValue(true);
+        const tx = buildProposalTx();
+        const createProposal = dsMockUtils.createTxMock('multiSig', 'createProposal');
+        (createProposal().send as unknown as jest.Mock).mockReturnValue(new Promise(noop));
+
+        const broadcasting = tx.broadcastAsProposal();
+        await fakePromises();
+        expect(tx.status).toBe(TransactionStatus.Unapproved);
+
+        (context.polymeshApi as unknown as { emit: (event: string) => void }).emit('disconnected');
+        jest.advanceTimersByTime(1);
+
+        expect((await broadcasting).txHash).toBe(createProposal().hash.toString());
+        expect(tx.status).toBe(TransactionStatus.Running);
+      });
+
       it('should propose with the expiry it is given', async () => {
         const dateToMomentSpy = jest.spyOn(utilsConversionModule, 'dateToMoment');
         const expiry = new Date(Date.now() + 60000);
@@ -3811,6 +3828,81 @@ describe('Polymesh Transaction Base class', () => {
           await tx.broadcast();
 
           expect(statuses.slice(-2)).toEqual([TransactionStatus.Running, TransactionStatus.Future]);
+        });
+
+        describe('when the connection is lost before the first status', () => {
+          /**
+           * A transaction whose submission is settled by the test, once it has been signed and sent
+           */
+          const sendTransaction = (): {
+            tx: PolymeshTransaction<string, string, [string]>;
+            refuse: (err: Error) => void;
+          } => {
+            context.supportsSubscription.mockReturnValue(true);
+
+            let refuse: (err: Error) => void = noop;
+            const sending = new Promise((_resolve, reject) => {
+              refuse = reject;
+            });
+            const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
+            (transaction().send as unknown as jest.Mock).mockReturnValue(
+              // polkadot passes a refusal through several promises, so it comes some turns later
+              Array.from({ length: 10 }).reduce<Promise<unknown>>(
+                promise => promise.then(value => value),
+                sending
+              )
+            );
+
+            const tx = new PolymeshTransaction(
+              { ...txSpec, transaction, args: tuple('FOO'), resolver: 'resolved value' },
+              context
+            );
+
+            return { tx, refuse };
+          };
+
+          const loseConnection = async (): Promise<void> => {
+            (context.polymeshApi as unknown as { emit: (event: string) => void }).emit(
+              'disconnected'
+            );
+            await fakePromises();
+            jest.advanceTimersByTime(1);
+          };
+
+          it('should return the hash and a watch that looks for the transaction', async () => {
+            const { tx } = sendTransaction();
+            jest
+              .spyOn(baseUtils, 'subscribeForTransactionFinalization')
+              .mockResolvedValue(fakeReceipt());
+
+            const broadcasting = tx.broadcast();
+            await fakePromises();
+            expect(tx.status).toBe(TransactionStatus.Unapproved);
+
+            await loseConnection();
+            const { txHash, startingBlock, watch } = await broadcasting;
+
+            expect(txHash).toBe(tx.txHash);
+            expect(txHash).toBeDefined();
+            expect(startingBlock).toEqual(new BigNumber(100));
+            expect(tx.status).toBe(TransactionStatus.Running);
+            await expect(watch()).resolves.toBe('resolved value');
+          });
+
+          it('should reject if the node had not answered the submission', async () => {
+            const { tx, refuse } = sendTransaction();
+
+            const broadcasting = tx.broadcast();
+            broadcasting.catch(noop);
+            await fakePromises();
+
+            // the order polkadot does it in: what is unanswered is refused, then the event is sent
+            refuse(new Error('disconnected from ws://node: 1006:: Abnormal Closure'));
+            await loseConnection();
+
+            await expect(broadcasting).rejects.toThrow('disconnected from ws://node');
+            expect(tx.status).toBe(TransactionStatus.Failed);
+          });
         });
 
         it.each(['isInvalid', 'isUsurped'])(

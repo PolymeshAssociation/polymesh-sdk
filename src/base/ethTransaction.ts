@@ -6,7 +6,7 @@ import { keccakAsHex } from '@polkadot/util-crypto';
 import BigNumber from 'bignumber.js';
 
 import { EthSigner, EthTransactionRequest } from '~/base/types';
-import { extrinsicHashMatcher, ExtrinsicMatcher } from '~/base/utils';
+import { extrinsicHashMatcher, ExtrinsicMatcher, sendWithStatusUpdates } from '~/base/utils';
 import { Context, PolymeshError } from '~/internal';
 import { ErrorCode } from '~/types';
 import { PollingSubmission, SubmittedTransaction, SubscriptionSubmission } from '~/types/internal';
@@ -432,12 +432,12 @@ export function buildSdkBroadcastSubmission(
     polling: {
       send: async (onPoolStatus): Promise<SubmittedTransaction> => {
         if (onPoolStatus && context.supportsSubscription()) {
-          const stopStatusUpdates = await outer.send(onPoolStatus);
+          const stopStatusUpdates = await sendWithStatusUpdates(outer, onPoolStatus, context);
 
           return {
             txHash: outer.hash.toString(),
             matcher: extrinsicHashMatcher(outer.hash),
-            stopStatusUpdates,
+            ...(stopStatusUpdates && { stopStatusUpdates }),
           };
         }
 

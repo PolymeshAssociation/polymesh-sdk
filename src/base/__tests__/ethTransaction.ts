@@ -4,6 +4,7 @@ import { ISubmittableResult } from '@polkadot/types/types';
 import { HexString } from '@polkadot/util/types';
 import { keccakAsHex } from '@polkadot/util-crypto';
 import BigNumber from 'bignumber.js';
+import { noop } from 'lodash';
 
 import {
   buildDetachedEthTransactionRequest,
@@ -493,6 +494,25 @@ describe('ethTransaction', () => {
       expect(send).toHaveBeenCalledWith(onPoolStatus);
       expect(result.txHash).toBe(hash.toString());
       expect(result.stopStatusUpdates).toBe(unsub);
+    });
+
+    it('should give the hash if the connection is lost before the first status', async () => {
+      const hash = dsMockUtils.createMockHash('0xextrinsichash');
+      const send = jest.fn().mockReturnValue(new Promise(noop));
+      dsMockUtils.createTxMock('revive', 'ethTransact').mockReturnValue({ send, hash });
+      context.supportsSubscription.mockReturnValue(true);
+
+      const { polling } = buildSdkBroadcastSubmission(
+        context as unknown as Context,
+        '0xrawsigned' as HexString
+      );
+
+      const sending = polling.send(jest.fn());
+      (context.polymeshApi as unknown as { emit: (event: string) => void }).emit('disconnected');
+      const result = await sending;
+
+      expect(result.txHash).toBe(hash.toString());
+      expect(result.stopStatusUpdates).toBeUndefined();
     });
 
     it('should not subscribe to the status over a connection without subscriptions', async () => {

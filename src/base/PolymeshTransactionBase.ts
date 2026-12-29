@@ -28,6 +28,7 @@ import {
   handleTransactionSubmissionError,
   pollForTransactionFinalization,
   ScanProgress,
+  sendWithStatusUpdates,
   subscribeForTransactionFinalization,
   TransactionInclusionInfo,
 } from '~/base/utils';
@@ -530,6 +531,10 @@ export abstract class PolymeshTransactionBase<
    *   status moves on from `Aborted` if it is found. Look for it before submitting it again with a
    *   new nonce, or both can be included
    *
+   * @note if the connection is lost once the node has the transaction, this still returns, but the
+   *   node's status updates end there. If the node had not answered yet, it throws, and whether the
+   *   node has the transaction is unknown
+   *
    * @note a signer's optional `update` hook is not called for a transaction broadcast this way
    *   over a connection that supports subscriptions. {@link run} still calls it
    *
@@ -986,12 +991,12 @@ export abstract class PolymeshTransactionBase<
            *   may return a modified `signedTransaction`, whose hash differs from the composed one
            */
           const signedTx = await txWithArgs.signAsync(signingAddress, signerOptions);
-          const stopStatusUpdates = await signedTx.send(onPoolStatus);
+          const stopStatusUpdates = await sendWithStatusUpdates(signedTx, onPoolStatus, context);
 
           return {
             txHash: signedTx.hash.toString(),
             matcher: extrinsicHashMatcher(signedTx.hash),
-            stopStatusUpdates,
+            ...(stopStatusUpdates && { stopStatusUpdates }),
           };
         }
 
