@@ -12,6 +12,7 @@ import { Context, FungibleAsset } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
 import { InputTargets, TargetTreatment, TxTags } from '~/types';
+import { PolymeshTx } from '~/types/internal';
 import * as utilsConversionModule from '~/utils/conversion';
 
 jest.mock(
@@ -284,6 +285,103 @@ describe('modifyCaDefaultConfig procedure', () => {
       ],
       resolver: undefined,
     });
+  });
+
+  describe('replacing the tax withholdings of an Asset that has some', () => {
+    const rawDids = {
+      keptDid: dsMockUtils.createMockIdentityId('keptDid'),
+      removedDid: dsMockUtils.createMockIdentityId('removedDid'),
+      addedDid: dsMockUtils.createMockIdentityId('addedDid'),
+    };
+    const rawPercentage = dsMockUtils.createMockPermill(new BigNumber(250000));
+    let transaction: PolymeshTx<unknown[]>;
+    let assetWithRates: FungibleAsset;
+
+    beforeEach(() => {
+      transaction = dsMockUtils.createTxMock('corporateAction', 'setDidWithholdingTax');
+      Object.entries(rawDids).forEach(([did, rawDid]) => {
+        when(stringToIdentityIdSpy).calledWith(did, mockContext).mockReturnValue(rawDid);
+      });
+      when(percentageToPermillSpy)
+        .calledWith(new BigNumber(25), mockContext)
+        .mockReturnValue(rawPercentage);
+      assetWithRates = entityMockUtils.getFungibleAssetInstance({
+        assetId,
+        corporateActionsGetDefaultConfig: {
+          taxWithholdings: ['keptDid', 'removedDid'].map(did => ({
+            identity: entityMockUtils.getIdentityInstance({ did }),
+            percentage: new BigNumber(25),
+          })),
+        },
+      });
+    });
+
+    it('should remove the rate of each Identity left out, before setting the others', async () => {
+      const proc = procedureMockUtils.getInstance<Params, void>(mockContext);
+
+      const result = await prepareModifyCaDefaultConfig.call(proc, {
+        asset: assetWithRates,
+        taxWithholdings: [
+          { identity: 'keptDid', percentage: new BigNumber(25) },
+          {
+            identity: entityMockUtils.getIdentityInstance({ did: 'addedDid' }),
+            percentage: new BigNumber(25),
+          },
+        ],
+      });
+
+      expect(result).toEqual({
+        transactions: [
+          { transaction, args: [rawAssetId, rawDids.removedDid, null] },
+          { transaction, args: [rawAssetId, rawDids.keptDid, rawPercentage] },
+          { transaction, args: [rawAssetId, rawDids.addedDid, rawPercentage] },
+        ],
+        resolver: undefined,
+      });
+    });
+
+    it('should remove every rate if given an empty list', async () => {
+      const proc = procedureMockUtils.getInstance<Params, void>(mockContext);
+
+      const result = await prepareModifyCaDefaultConfig.call(proc, {
+        asset: assetWithRates,
+        taxWithholdings: [],
+      });
+
+      expect(result).toEqual({
+        transactions: [
+          { transaction, args: [rawAssetId, rawDids.keptDid, null] },
+          { transaction, args: [rawAssetId, rawDids.removedDid, null] },
+        ],
+        resolver: undefined,
+      });
+    });
+  });
+
+  it('should throw rather than remove a tax withholding whose percentage is left out', async () => {
+    percentageToPermillSpy.mockRestore();
+    percentageToPermillSpy = jest.spyOn(utilsConversionModule, 'percentageToPermill');
+    dsMockUtils.createTxMock('corporateAction', 'setDidWithholdingTax');
+    entityMockUtils.configureMocks({
+      fungibleAssetOptions: {
+        corporateActionsGetDefaultConfig: {
+          taxWithholdings: [
+            {
+              identity: entityMockUtils.getIdentityInstance({ did: 'someDid' }),
+              percentage: new BigNumber(20),
+            },
+          ],
+        },
+      },
+    });
+    const proc = procedureMockUtils.getInstance<Params, void>(mockContext);
+
+    await expect(
+      prepareModifyCaDefaultConfig.call(proc, {
+        asset,
+        taxWithholdings: [{ identity: 'someDid' }],
+      } as unknown as Params)
+    ).rejects.toThrow();
   });
 
   describe('getAuthorization', () => {

@@ -63,6 +63,9 @@ export class CorporateActions extends Namespace<FungibleAsset> {
    * @note These config values are applied to every Corporate Action that is created until they are modified. Modifying these values
    *   does not impact existing Corporate Actions.
    *   When creating a Corporate Action, values passed explicitly will override these default config values
+   *
+   * @note `taxWithholdings` replaces the current list. An Identity left out of it goes back to the default tax withholding
+   *   percentage, and an empty list removes every per-Identity percentage
    */
   public setDefaultConfig: ProcedureMethod<ModifyCaDefaultConfigParams, void>;
 

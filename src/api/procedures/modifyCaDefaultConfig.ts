@@ -1,5 +1,8 @@
 import { Permill } from '@polkadot/types/interfaces';
-import { PolymeshPrimitivesIdentityId, PolymeshPrimitivesTicker } from '@polkadot/types/lookup';
+import {
+  PolymeshPrimitivesAssetAssetId,
+  PolymeshPrimitivesIdentityId,
+} from '@polkadot/types/lookup';
 
 import { assertCaTaxWithholdingsValid } from '~/api/procedures/utils';
 import { FungibleAsset, PolymeshError, Procedure } from '~/internal';
@@ -24,6 +27,12 @@ import { assembleBatchTransactions, checkTxType, hasSameElements } from '~/utils
  * @hidden
  */
 export type Params = { asset: FungibleAsset } & ModifyCaDefaultConfigParams;
+
+type SetWithholdingArgs = [
+  PolymeshPrimitivesAssetAssetId,
+  PolymeshPrimitivesIdentityId,
+  Permill | null
+];
 
 const areSameTargets = (targets: CorporateActionTargets, newTargets: InputTargets): boolean => {
   const { identities: newIdentities, treatment: newTreatment } = newTargets;
@@ -129,12 +138,26 @@ export async function prepareModifyCaDefaultConfig(
     }
 
     const transaction = tx.corporateAction.setDidWithholdingTax;
-    const argsArray: [PolymeshPrimitivesTicker, PolymeshPrimitivesIdentityId, Permill][] =
-      newTaxWithholdings.map(({ identity, percentage }) => [
+    const newDids = new Set(newTaxWithholdings.map(({ identity }) => signerToString(identity)));
+    const removals = taxWithholdings
+      .filter(({ identity }) => !newDids.has(identity.did))
+      .map(
+        ({ identity }): SetWithholdingArgs => [
+          rawAssetId,
+          stringToIdentityId(identity.did, context),
+          null,
+        ]
+      );
+    const additions = newTaxWithholdings.map(
+      ({ identity, percentage }): SetWithholdingArgs => [
         rawAssetId,
         stringToIdentityId(signerToString(identity), context),
         percentageToPermill(percentage, context),
-      ]);
+      ]
+    );
+
+    // the chain checks its limit on each addition, so the removals have to make room first
+    const argsArray = [...removals, ...additions];
 
     transactions.push(
       ...assembleBatchTransactions([
