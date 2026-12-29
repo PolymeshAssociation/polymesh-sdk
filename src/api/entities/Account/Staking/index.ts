@@ -1,6 +1,6 @@
-import { Option } from '@polkadot/types';
+import { Option, u64 } from '@polkadot/types';
 import { AccountId, RewardDestination } from '@polkadot/types/interfaces';
-import { PalletStakingNominations } from '@polkadot/types/lookup';
+import { PalletStakingNominations, PalletStakingValidatorPrefs } from '@polkadot/types/lookup';
 import BigNumber from 'bignumber.js';
 
 import { getStakingRewards } from '~/api/entities/common/stakingRewards';
@@ -274,11 +274,28 @@ export class Staking extends Namespace<Account> {
 
     const era = args?.era;
 
-    const rawValidator = era
-      ? await query.staking.erasValidatorPrefs(bigNumberToU32(era, context), rawAddress)
-      : await query.staking.validators(rawAddress);
+    let rawValidator: PalletStakingValidatorPrefs;
+    let rawSize: u64;
 
-    if (rawValidator.isEmpty) {
+    /*
+     * the chain answers with a default (no commission, not blocked) for a key with no entry, which
+     *   reads the same as an operator that charges nothing. Only the size tells them apart
+     */
+    if (era) {
+      const rawEra = bigNumberToU32(era, context);
+
+      [rawValidator, rawSize] = await Promise.all([
+        query.staking.erasValidatorPrefs(rawEra, rawAddress),
+        query.staking.erasValidatorPrefs.size(rawEra, rawAddress),
+      ]);
+    } else {
+      [rawValidator, rawSize] = await Promise.all([
+        query.staking.validators(rawAddress),
+        query.staking.validators.size(rawAddress),
+      ]);
+    }
+
+    if (rawSize.isZero()) {
       return null;
     }
 

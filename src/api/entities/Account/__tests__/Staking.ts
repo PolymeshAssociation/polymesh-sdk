@@ -458,6 +458,7 @@ describe('Staking namespace', () => {
   describe('method: getCommission', () => {
     it('should return commission info if the account wants to be a validator', async () => {
       dsMockUtils.createQueryMock('staking', 'validators', {
+        size: new BigNumber(2),
         returnValue: dsMockUtils.createMockValidatorPref({
           blocked: dsMockUtils.createMockBool(false),
           commission: dsMockUtils.createMockCompact(
@@ -475,9 +476,17 @@ describe('Staking namespace', () => {
       });
     });
 
-    it('should return null if any empty preference is found', async () => {
+    // the chain answers with this default for a key that has no entry, so only the size tells them apart
+    const defaultPrefs = (): ReturnType<typeof dsMockUtils.createMockValidatorPref> =>
+      dsMockUtils.createMockValidatorPref({
+        blocked: dsMockUtils.createMockBool(false),
+        commission: dsMockUtils.createMockCompact(dsMockUtils.createMockPerbill(new BigNumber(0))),
+      });
+
+    it('should return null if the account is not an operator', async () => {
       dsMockUtils.createQueryMock('staking', 'validators', {
-        returnValue: dsMockUtils.createMockValidatorPref(),
+        size: new BigNumber(0),
+        returnValue: defaultPrefs(),
       });
 
       const result = await staking.getCommission();
@@ -485,8 +494,24 @@ describe('Staking namespace', () => {
       expect(result).toBeNull();
     });
 
+    it('should return the settings of an operator that charges no commission', async () => {
+      dsMockUtils.createQueryMock('staking', 'validators', {
+        size: new BigNumber(2),
+        returnValue: defaultPrefs(),
+      });
+
+      const result = await staking.getCommission();
+
+      expect(result).toEqual({
+        account: expect.objectContaining({ address: account.address }),
+        blocked: false,
+        commission: new BigNumber(0),
+      });
+    });
+
     it('should read the commission the account was elected on when an era is given', async () => {
       const erasPrefsMock = dsMockUtils.createQueryMock('staking', 'erasValidatorPrefs', {
+        size: new BigNumber(2),
         returnValue: dsMockUtils.createMockValidatorPref({
           blocked: dsMockUtils.createMockBool(false),
           commission: dsMockUtils.createMockCompact(
@@ -511,7 +536,8 @@ describe('Staking namespace', () => {
 
     it('should return null for an era the account was not in the validator set for', async () => {
       dsMockUtils.createQueryMock('staking', 'erasValidatorPrefs', {
-        returnValue: dsMockUtils.createMockValidatorPref(),
+        size: new BigNumber(0),
+        returnValue: defaultPrefs(),
       });
 
       const result = await staking.getCommission({ era: new BigNumber(7131) });
