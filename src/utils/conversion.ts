@@ -123,17 +123,7 @@ import {
 } from '@polymeshassociation/polymesh-types/polkadot/polymesh';
 import BigNumber from 'bignumber.js';
 import { computeWithoutCheck } from 'iso-7064';
-import {
-  camelCase,
-  forEach,
-  groupBy,
-  isEqual,
-  map,
-  range,
-  rangeRight,
-  snakeCase,
-  uniqWith,
-} from 'lodash';
+import { camelCase, forEach, groupBy, map, range, rangeRight, snakeCase, uniqWith } from 'lodash';
 
 import {
   BallotMeta,
@@ -3613,7 +3603,7 @@ export function assetHolderIdsToBtreeSet(
 ): BTreeSet<PolymeshPrimitivesAssetAssetHolder> {
   return context.createType(
     'BTreeSet<PolymeshPrimitivesAssetAssetHolder>',
-    uniqWith(rawAssetHolderIds, isEqual)
+    uniqWith(rawAssetHolderIds, (a, b) => a.eq(b))
   ) as unknown as BTreeSet<PolymeshPrimitivesAssetAssetHolder>;
 }
 

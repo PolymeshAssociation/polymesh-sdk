@@ -1,5 +1,17 @@
 import { DecoratedErrors } from '@polkadot/api/types';
-import { bool, Bytes, Option, Text, U8aFixed, u16, u32, u64, u128, Vec } from '@polkadot/types';
+import {
+  bool,
+  Bytes,
+  Option,
+  Text,
+  TypeRegistry,
+  U8aFixed,
+  u16,
+  u32,
+  u64,
+  u128,
+  Vec,
+} from '@polkadot/types';
 import {
   AccountId,
   Balance,
@@ -13789,6 +13801,50 @@ describe('asset holder conversion helpers', () => {
         .calledWith('BTreeSet<PolymeshPrimitivesAssetAssetHolder>', expect.anything())
         .mockReturnValue(fakeSet);
       expect(assetHolderIdsToBtreeSet([raw, raw], mockContext)).toBe(fakeSet);
+    });
+
+    it('should keep each holder once, comparing real codec values', () => {
+      // mocks are plain objects, so they don't show how real codecs compare
+      const registry = new TypeRegistry();
+      registry.register({
+        PolymeshPrimitivesIdentityId: '[u8; 32]',
+        PolymeshPrimitivesIdentityIdPortfolioKind: { _enum: { Default: 'Null', User: 'u64' } },
+        PolymeshPrimitivesIdentityIdPortfolioId: {
+          did: 'PolymeshPrimitivesIdentityId',
+          kind: 'PolymeshPrimitivesIdentityIdPortfolioKind',
+        },
+        PolymeshPrimitivesAssetAssetHolder: {
+          _enum: { Portfolio: 'PolymeshPrimitivesIdentityIdPortfolioId', Account: 'AccountId32' },
+        },
+      });
+      const registryContext = {
+        createType: registry.createType.bind(registry),
+      } as unknown as Context;
+      const createHolder = (value: unknown): PolymeshPrimitivesAssetAssetHolder =>
+        registry.createType<PolymeshPrimitivesAssetAssetHolder>(
+          'PolymeshPrimitivesAssetAssetHolder',
+          value
+        );
+
+      const firstDid = `0x${'01'.repeat(32)}`;
+      const otherDid = `0x${'02'.repeat(32)}`;
+      const holders = [
+        { Portfolio: { did: firstDid, kind: 'Default' } },
+        { Portfolio: { did: firstDid, kind: { User: 1 } } },
+        { Portfolio: { did: firstDid, kind: { User: 2 } } },
+        { Portfolio: { did: otherDid, kind: 'Default' } },
+        { Account: `0x${'03'.repeat(32)}` },
+        { Account: `0x${'04'.repeat(32)}` },
+      ];
+
+      const result = assetHolderIdsToBtreeSet(
+        [...holders, ...holders].map(createHolder),
+        registryContext
+      );
+
+      expect([...result].map(holder => holder.toHex())).toEqual(
+        holders.map(holder => createHolder(holder).toHex())
+      );
     });
   });
 });
