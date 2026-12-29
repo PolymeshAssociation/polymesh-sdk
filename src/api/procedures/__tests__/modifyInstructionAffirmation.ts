@@ -43,6 +43,7 @@ import {
   SignerKeyRingType,
   TxTags,
 } from '~/types';
+import { DUMMY_ACCOUNT_ID } from '~/utils/constants';
 import * as utilsConversionModule from '~/utils/conversion';
 import * as utilsInternalModule from '~/utils/internal';
 
@@ -195,6 +196,50 @@ describe('modifyInstructionAffirmation procedure', () => {
   afterAll(() => {
     procedureMockUtils.cleanup();
     dsMockUtils.cleanup();
+  });
+
+  describe('the asset holders it is called with, when one is in two legs', () => {
+    const inTwoLegs = DUMMY_ACCOUNT_ID;
+    const notInvolved = 'accountNotInvolved';
+
+    const prepareFor = (
+      assetHolderParams: string[]
+    ): ReturnType<typeof prepareModifyInstructionAffirmation> => {
+      const holder = entityMockUtils.getAccountInstance({ address: inTwoLegs });
+      dsMockUtils.createTxMock('settlement', 'rejectInstructionWithCount');
+      const proc = procedureMockUtils.getInstance<
+        ModifyInstructionAffirmationParams,
+        Instruction,
+        Storage
+      >(mockContext, {
+        allowedAssetHolders: [holder, holder],
+        assetHolderParams,
+        senderLegCount: legAmount,
+        totalLegCount: legAmount,
+        signer,
+        offChainLegIndices: [],
+        instructionInfo: mockExecuteInfo,
+        senderLegs: [],
+      });
+
+      return prepareModifyInstructionAffirmation.call(proc, {
+        id,
+        operation: InstructionAffirmationOperation.Reject,
+      });
+    };
+
+    it('should accept that one by itself', async () => {
+      await expect(prepareFor([inTwoLegs])).resolves.toBeDefined();
+    });
+
+    it('should refuse it along with one that is not involved', async () => {
+      await expect(prepareFor([inTwoLegs, notInvolved])).rejects.toThrow(
+        expect.objectContaining({
+          code: ErrorCode.UnmetPrerequisite,
+          message: 'Some of the asset holders are not a involved in this instruction',
+        })
+      );
+    });
   });
 
   it('should throw an error if the one or more portfolio params are not a part of the Instruction', () => {

@@ -88,6 +88,37 @@ export interface Storage {
 /**
  * @hidden
  */
+export const isParam = (
+  legAssetHolder: AssetHolder,
+  assetHolderIdParams: AssetHolderId[]
+): boolean => {
+  if (!assetHolderIdParams.length) {
+    return true;
+  }
+
+  const areAssetHolderIdsEqual = (holder1: AssetHolderId, holder2: AssetHolderId): boolean => {
+    if (typeof holder1 === 'string' && typeof holder2 === 'string') {
+      return holder1 === holder2;
+    }
+    if (typeof holder1 !== 'string' && typeof holder2 !== 'string') {
+      return (
+        holder1.did === holder2.did &&
+        (holder1.number ?? new BigNumber(0)).eq(holder2.number ?? new BigNumber(0))
+      );
+    }
+    return false;
+  };
+
+  const legAssetHolderId = assetHolderLikeToAssetHolderId(legAssetHolder);
+
+  return assetHolderIdParams.some(assetHolderId =>
+    areAssetHolderIdsEqual(legAssetHolderId, assetHolderId)
+  );
+};
+
+/**
+ * @hidden
+ */
 const assertAssetHoldersAreValid = (
   assetHolderLikeParams: AssetHolderLike[],
   assetHolders: AssetHolder[],
@@ -101,7 +132,12 @@ const assertAssetHoldersAreValid = (
     return;
   }
 
-  if (assetHolderLikeParams.length && assetHolderLikeParams.length !== assetHolders.length) {
+  // an asset holder is listed once for each of its legs, so it is looked for rather than counted
+  const areAllInvolved = assetHolderLikeParams
+    .map(assetHolderLikeToAssetHolderId)
+    .every(param => assetHolders.some(assetHolder => isParam(assetHolder, [param])));
+
+  if (!areAllInvolved) {
     throw new PolymeshError({
       code: ErrorCode.UnmetPrerequisite,
       message: 'Some of the asset holders are not a involved in this instruction',
@@ -564,37 +600,6 @@ function extractAssetHolderParams(params: ModifyInstructionAffirmationParams): A
   }
   return assetHolderParams;
 }
-
-/**
- * @hidden
- */
-export const isParam = (
-  legAssetHolder: AssetHolder,
-  assetHolderIdParams: AssetHolderId[]
-): boolean => {
-  if (!assetHolderIdParams.length) {
-    return true;
-  }
-
-  const areAssetHolderIdsEqual = (holder1: AssetHolderId, holder2: AssetHolderId): boolean => {
-    if (typeof holder1 === 'string' && typeof holder2 === 'string') {
-      return holder1 === holder2;
-    }
-    if (typeof holder1 !== 'string' && typeof holder2 !== 'string') {
-      return (
-        holder1.did === holder2.did &&
-        (holder1.number ?? new BigNumber(0)).eq(holder2.number ?? new BigNumber(0))
-      );
-    }
-    return false;
-  };
-
-  const legAssetHolderId = assetHolderLikeToAssetHolderId(legAssetHolder);
-
-  return assetHolderIdParams.some(assetHolderId =>
-    areAssetHolderIdsEqual(legAssetHolderId, assetHolderId)
-  );
-};
 
 /**
  * @hidden
