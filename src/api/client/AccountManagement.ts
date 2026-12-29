@@ -205,7 +205,11 @@ export class AccountManagement {
   public inviteAccount: ProcedureMethod<InviteAccountParams, AuthorizationRequest>;
 
   /**
-   * Freeze all of the secondary Accounts in the signing Identity. This means revoking their permission to perform any operation on the blockchain and freezing their funds until the Accounts are unfrozen via {@link unfreezeSecondaryAccounts}
+   * Freeze all of the secondary Accounts in the signing Identity. Until they are unfrozen via {@link unfreezeSecondaryAccounts}, they
+   *   can't perform any operation that acts for the Identity
+   *
+   * @note this does not freeze the POLYX the Accounts hold. A frozen Account can still sign a transfer of its own POLYX, which the chain
+   *   accepts, so freezing does not protect the balance of an Account whose key was stolen
    */
   public freezeSecondaryAccounts: NoArgsProcedureMethod<void>;
 
