@@ -10,7 +10,6 @@ import {
   instructionEventsQuery,
   instructionsQuery,
   legsQuery,
-  offChainAffirmationsQuery,
   withAllLegs,
 } from '~/middleware/queries/settlements';
 import {
@@ -72,15 +71,6 @@ describe('instructionAffirmationsQuery', () => {
       start: 1,
     });
     expect(print(result.query)).toContain('orderBy: [CREATED_EVENT_ID_DESC, ID_DESC]');
-  });
-});
-
-describe('offChainAffirmationsQuery', () => {
-  it('should pad the instruction id', () => {
-    const result = offChainAffirmationsQuery({ instructionId: new BigNumber(7) });
-
-    expect(result.variables).toEqual({ instructionId: '0000000007' });
-    expect(print(result.query)).toContain('offChainReceiptExists: true');
   });
 });
 

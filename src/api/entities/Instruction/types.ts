@@ -152,7 +152,11 @@ export type InstructionStatusResult =
     }
   | {
       status: Exclude<InstructionStatus, InstructionStatus.Pending>;
-      eventIdentifier: EventIdentifier;
+      /**
+       * the event that set the status. `null` if the middleware is unavailable, or has not processed
+       *   that event yet
+       */
+      eventIdentifier: EventIdentifier | null;
     };
 
 export type MediatorAffirmation = {
@@ -192,11 +196,11 @@ export interface GroupedInvolvedInstructions {
   /**
    * Instructions where the Identity is the custodian of the leg portfolios
    */
-  custodied: GroupedInstructions;
+  custodied: InstructionsByStatus;
   /**
    * Instructions where the Identity is the owner of the leg portfolios
    */
-  owned: Omit<GroupedInstructions, 'affirmed'>;
+  owned: Omit<InstructionsByStatus, 'affirmed'>;
 }
 
 export interface InstructionRelockStatus {
@@ -213,7 +217,9 @@ export interface InstructionRelockStatus {
    */
   maxRelockCount: BigNumber;
   /**
-   * The date and time after which the instruction can be locked again, `null` if it has never been unlocked
+   * The date and time after which the instruction can be locked again: the relock cooldown after it
+   *   was unlocked or, if it is still locked, after its lock runs out. `null` if it has never been
+   *   locked
    */
   cooldownEndsAt: Date | null;
 }
