@@ -38,6 +38,7 @@ import {
   ErrorCode,
   HistoricInstruction,
   IdentityRole,
+  Instruction,
   PermissionedAccount,
   Permissions,
   PortfolioCustodianRole,
@@ -1173,6 +1174,14 @@ describe('Identity class', () => {
     it('should return all instructions in which the identity is involved, grouped by role and status', async () => {
       const result = await identity.getInvolvedInstructions();
 
+      // the type declares the group as well: this doesn't compile otherwise
+      const partiallyAffirmed: Instruction[] = [
+        ...result.owned.partiallyAffirmed,
+        ...result.custodied.partiallyAffirmed,
+      ];
+      expect(partiallyAffirmed).toHaveLength(
+        result.owned.partiallyAffirmed.length + result.custodied.partiallyAffirmed.length
+      );
       expect(result).toEqual({
         owned: {
           affirmed: [],
@@ -1434,6 +1443,22 @@ describe('Identity class', () => {
             ...distributionTemplate,
             id: new BigNumber(5),
             assetId: '0x9999',
+            getParticipant: {
+              identity: entityMockUtils.getIdentityInstance({ did: 'someDid' }),
+              amount: new BigNumber(100),
+              amountAfterTax: new BigNumber(100),
+              taxWithholdingPercentage: new BigNumber(0),
+              paid: true,
+            },
+          }),
+          details: detailsTemplate,
+        },
+        // nothing is owed: not a target, or held none of the Asset on the record date
+        {
+          distribution: entityMockUtils.getDividendDistributionInstance({
+            ...distributionTemplate,
+            id: new BigNumber(6),
+            getParticipant: null,
           }),
           details: detailsTemplate,
         },
@@ -1451,29 +1476,6 @@ describe('Identity class', () => {
     });
 
     it('should return all distributions where the Identity can claim funds', async () => {
-      const holderPaidMock = dsMockUtils.createQueryMock('capitalDistribution', 'holderPaid');
-
-      const rawCaId = dsMockUtils.createMockCaId({
-        assetId: '0x9999',
-        localId: new BigNumber(5),
-      });
-      const rawIdentityId = dsMockUtils.createMockIdentityId('someDid');
-
-      when(jest.spyOn(utilsConversionModule, 'stringToIdentityId'))
-        .calledWith('someDid', context)
-        .mockReturnValue(rawIdentityId);
-      when(jest.spyOn(utilsConversionModule, 'corporateActionIdentifierToCaId'))
-        .calledWith(
-          { asset: expect.objectContaining({ id: '0x9999' }), localId: new BigNumber(5) },
-          context
-        )
-        .mockReturnValue(rawCaId);
-
-      holderPaidMock.mockResolvedValue(dsMockUtils.createMockBool(false));
-      when(holderPaidMock)
-        .calledWith([rawCaId, rawIdentityId])
-        .mockResolvedValue(dsMockUtils.createMockBool(true));
-
       const identity = new Identity({ did: 'someDid' }, context);
 
       const assetHoldingsSpy = jest.spyOn(identity, 'getAssetHoldings');
@@ -1490,6 +1492,8 @@ describe('Identity class', () => {
       const result = await identity.getPendingDistributions();
 
       expect(result).toEqual([expectedDistribution]);
+      // asked about this Identity, not the signing one it defaults to
+      expect(expectedDistribution.distribution.getParticipant).toHaveBeenCalledWith({ identity });
     });
   });
 
