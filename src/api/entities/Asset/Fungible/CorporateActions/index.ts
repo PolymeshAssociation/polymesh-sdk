@@ -10,12 +10,14 @@ import {
   modifyCaDefaultConfig,
   Namespace,
   removeCorporateAction,
+  setIdentityTaxWithholding,
 } from '~/internal';
 import {
   InitiateCorporateActionParams,
   ModifyCaDefaultConfigParams,
   ProcedureMethod,
   RemoveCorporateActionParams,
+  SetIdentityTaxWithholdingParams,
 } from '~/types';
 import {
   assetToMeshAssetId,
@@ -46,6 +48,11 @@ export class CorporateActions extends Namespace<FungibleAsset> {
       context
     );
 
+    this.setIdentityTaxWithholding = createProcedureMethod(
+      { getProcedureAndArgs: args => [setIdentityTaxWithholding, { asset: parent, ...args }] },
+      context
+    );
+
     this.remove = createProcedureMethod(
       { getProcedureAndArgs: args => [removeCorporateAction, { asset: parent, ...args }] },
       context
@@ -65,9 +72,20 @@ export class CorporateActions extends Namespace<FungibleAsset> {
    *   When creating a Corporate Action, values passed explicitly will override these default config values
    *
    * @note `taxWithholdings` replaces the current list. An Identity left out of it goes back to the default tax withholding
-   *   percentage, and an empty list removes every per-Identity percentage
+   *   percentage, and an empty list removes every per-Identity percentage. Use {@link setIdentityTaxWithholding} to change one
+   *   and keep the rest
    */
   public setDefaultConfig: ProcedureMethod<ModifyCaDefaultConfigParams, void>;
+
+  /**
+   * Add, change or remove the default tax withholding percentage of one Identity. Those of other Identities are not affected
+   *
+   * @note this applies to Corporate Actions created from then on. It does not impact existing ones
+   *
+   * @throws if the Identity already has that percentage, or has none to remove
+   * @throws if the Identity has none yet and the Asset already has the maximum number of them
+   */
+  public setIdentityTaxWithholding: ProcedureMethod<SetIdentityTaxWithholdingParams, void>;
 
   /**
    * Remove a Corporate Action

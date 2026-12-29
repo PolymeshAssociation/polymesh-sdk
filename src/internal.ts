@@ -152,6 +152,7 @@ export { claimDividends } from '~/api/procedures/claimDividends';
 export { modifyCaCheckpoint } from '~/api/procedures/modifyCaCheckpoint';
 export { payDividends } from '~/api/procedures/payDividends';
 export { modifyCaDefaultConfig } from '~/api/procedures/modifyCaDefaultConfig';
+export { setIdentityTaxWithholding } from '~/api/procedures/setIdentityTaxWithholding';
 export { removeCorporateAction } from '~/api/procedures/removeCorporateAction';
 export { reclaimDividendDistributionFunds } from '~/api/procedures/reclaimDividendDistributionFunds';
 export { transferTickerOwnership } from '~/api/procedures/transferTickerOwnership';

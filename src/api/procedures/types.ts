@@ -1535,6 +1535,15 @@ export type ModifyCaDefaultConfigParams =
       taxWithholdings: InputTaxWithholding[];
     };
 
+export interface SetIdentityTaxWithholdingParams {
+  identity: string | Identity;
+  /**
+   * percentage to withhold from the Identity (between 0 and 100). `null` removes it, so that the Asset's default tax withholding
+   *   percentage applies to the Identity again
+   */
+  percentage: BigNumber | null;
+}
+
 export interface ConfigureDividendDistributionParams {
   /**
    * date at which the issuer publicly declared the Dividend Distribution. Optional, defaults to the current date

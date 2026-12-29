@@ -103,6 +103,21 @@ describe('CorporateActions class', () => {
     });
   });
 
+  describe('method: setIdentityTaxWithholding', () => {
+    it('should prepare the procedure with the correct arguments and context, and return the resulting transaction', async () => {
+      const args = { identity: 'someDid', percentage: new BigNumber(20) };
+      const expectedTransaction = 'someTransaction' as unknown as PolymeshTransaction<void>;
+
+      when(procedureMockUtils.getPrepareMock())
+        .calledWith({ args: { asset, ...args }, transformer: undefined }, context, {})
+        .mockResolvedValue(expectedTransaction);
+
+      const tx = await corporateActions.setIdentityTaxWithholding(args);
+
+      expect(tx).toBe(expectedTransaction);
+    });
+  });
+
   describe('method: remove', () => {
     it('should prepare the procedure with the correct arguments and context, and return the resulting transaction', async () => {
       const expectedTransaction = 'someTransaction' as unknown as PolymeshTransaction<void>;
