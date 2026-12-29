@@ -1,6 +1,12 @@
 import BigNumber from 'bignumber.js';
 
-import { getAuthorization, Params, prepareModifyVenue } from '~/api/procedures/modifyVenue';
+import {
+  getAuthorization,
+  Params,
+  prepareModifyVenue,
+  prepareStorage,
+  Storage,
+} from '~/api/procedures/modifyVenue';
 import { Context, Venue } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
@@ -43,42 +49,11 @@ describe('modifyVenue procedure', () => {
     dsMockUtils.cleanup();
   });
 
-  it('should throw an error if the supplied description is the same as the current one', () => {
-    const description = 'someDetails';
+  it('should throw an error if none of the values change', () => {
+    const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {});
 
-    const args = {
-      venue: entityMockUtils.getVenueInstance({
-        details: {
-          description,
-        },
-      }),
-      description,
-    };
-
-    const proc = procedureMockUtils.getInstance<Params, void>(mockContext);
-
-    return expect(prepareModifyVenue.call(proc, args)).rejects.toThrow(
-      'New description is the same as the current one'
-    );
-  });
-
-  it('should throw an error if the supplied type is the same as the current one', () => {
-    const type = VenueType.Exchange;
-
-    const args = {
-      venue: entityMockUtils.getVenueInstance({
-        details: {
-          description: 'someDescription',
-          type,
-        },
-      }),
-      type,
-    };
-
-    const proc = procedureMockUtils.getInstance<Params, void>(mockContext);
-
-    return expect(prepareModifyVenue.call(proc, args)).rejects.toThrow(
-      'New type is the same as the current one'
+    expect(() => prepareModifyVenue.call(proc, { venue, description: 'someDescription' })).toThrow(
+      'The Venue already has the given values'
     );
   });
 
@@ -105,7 +80,10 @@ describe('modifyVenue procedure', () => {
       'updateVenueDetails'
     );
     const updateVenueTypeTransaction = dsMockUtils.createTxMock('settlement', 'updateVenueType');
-    const proc = procedureMockUtils.getInstance<Params, void>(mockContext);
+    let proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
+      description,
+      type,
+    });
 
     let result = await prepareModifyVenue.call(proc, args);
 
@@ -123,10 +101,8 @@ describe('modifyVenue procedure', () => {
       resolver: undefined,
     });
 
-    result = await prepareModifyVenue.call(proc, {
-      venue,
-      type,
-    });
+    proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, { type });
+    result = await prepareModifyVenue.call(proc, args);
 
     expect(result).toEqual({
       transactions: [
@@ -138,10 +114,8 @@ describe('modifyVenue procedure', () => {
       resolver: undefined,
     });
 
-    result = await prepareModifyVenue.call(proc, {
-      venue,
-      description,
-    });
+    proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, { description });
+    result = await prepareModifyVenue.call(proc, args);
 
     expect(result).toEqual({
       transactions: [
@@ -154,17 +128,47 @@ describe('modifyVenue procedure', () => {
     });
   });
 
-  describe('getAuthorization', () => {
-    it('should return the appropriate roles and permissions', () => {
-      const proc = procedureMockUtils.getInstance<Params, void>(mockContext);
-      const boundFunc = getAuthorization.bind(proc);
-      let args = {
-        venue,
-        type: VenueType.Distribution,
-      } as Params;
+  describe('prepareStorage', () => {
+    const details = { description: 'someDescription', type: VenueType.Exchange };
 
-      expect(boundFunc(args)).toEqual({
-        roles: [{ type: RoleType.VenueOwner, venueId }],
+    it('should return only the values that change', async () => {
+      const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext);
+      const boundFunc = prepareStorage.bind(proc);
+      const currentVenue = entityMockUtils.getVenueInstance({ id: venueId, details });
+
+      await expect(boundFunc({ venue: currentVenue, ...details })).resolves.toEqual({});
+      await expect(
+        boundFunc({ venue: currentVenue, ...details, type: VenueType.Distribution })
+      ).resolves.toEqual({ type: VenueType.Distribution });
+      await expect(
+        boundFunc({ venue: currentVenue, ...details, description: 'newDescription' })
+      ).resolves.toEqual({ description: 'newDescription' });
+    });
+
+    it('should clear the description when given an empty one', async () => {
+      const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext);
+
+      await expect(
+        prepareStorage.call(proc, {
+          venue: entityMockUtils.getVenueInstance({ id: venueId, details }),
+          description: '',
+        })
+      ).resolves.toEqual({ description: '' });
+    });
+  });
+
+  describe('getAuthorization', () => {
+    const getPermissions = (storage: Storage): ReturnType<typeof getAuthorization> =>
+      getAuthorization.call(
+        procedureMockUtils.getInstance<Params, void, Storage>(mockContext, storage),
+        { venue, description: 'someDescription', type: VenueType.Distribution }
+      );
+
+    it('should only require the permissions for the values that change', () => {
+      const roles = [{ type: RoleType.VenueOwner, venueId }];
+
+      expect(getPermissions({ type: VenueType.Distribution })).toEqual({
+        roles,
         permissions: {
           portfolios: [],
           transactions: [TxTags.settlement.UpdateVenueType],
@@ -172,18 +176,20 @@ describe('modifyVenue procedure', () => {
         },
       });
 
-      args = {
-        venue,
-        description: 'someDescription',
-      } as Params;
-
-      expect(boundFunc(args)).toEqual({
-        roles: [{ type: RoleType.VenueOwner, venueId }],
+      expect(getPermissions({ description: 'someDescription' })).toEqual({
+        roles,
         permissions: {
           portfolios: [],
           transactions: [TxTags.settlement.UpdateVenueDetails],
           assets: [],
         },
+      });
+
+      // clearing the description is an update too
+      expect(getPermissions({ description: '' }).permissions).toEqual({
+        portfolios: [],
+        transactions: [TxTags.settlement.UpdateVenueDetails],
+        assets: [],
       });
     });
   });
