@@ -39,10 +39,7 @@ import {
   UnsubCallback,
   UpdatePolyxBondParams,
 } from '~/types';
-import {
-  MILLISECONDS_PER_YEAR,
-  UNSIGNED_ELECTION_PHASE_EPOCH_FRACTION,
-} from '~/utils/constants';
+import { MILLISECONDS_PER_YEAR, UNSIGNED_ELECTION_PHASE_EPOCH_FRACTION } from '~/utils/constants';
 import {
   accountIdToString,
   activeEraStakingToActiveEraInfo,
@@ -163,7 +160,13 @@ function assembleEraProgress(
  *
  * What one round of `getElectionSchedule`'s multi query comes back with
  */
-type ElectionScheduleReads = [Option<PalletStakingActiveEraInfo>, u32, u64, u32, ITuple<[u32, u32]>];
+type ElectionScheduleReads = [
+  Option<PalletStakingActiveEraInfo>,
+  u32,
+  u64,
+  u32,
+  ITuple<[u32, u32]>
+];
 
 /**
  * @hidden
@@ -195,7 +198,9 @@ function assembleElectionSchedule(
     : sessionsAway.plus(sessionsPerEra);
 
   const closeSlot = epochStartSlot.plus(sessionsUntilClose.multipliedBy(slotsPerSession));
-  const openSlot = closeSlot.minus(slotsPerSession.dividedToIntegerBy(UNSIGNED_ELECTION_PHASE_EPOCH_FRACTION));
+  const openSlot = closeSlot.minus(
+    slotsPerSession.dividedToIntegerBy(UNSIGNED_ELECTION_PHASE_EPOCH_FRACTION)
+  );
 
   const toProjection = (slot: BigNumber): BigNumber =>
     BigNumber.max(slot.minus(currentSlot), 0).multipliedBy(expectedBlockTime);
@@ -448,6 +453,23 @@ export class Staking {
     } = this;
 
     return u32ToBigNumber(await query.staking.validatorCount());
+  }
+
+  /**
+   * Retrieve the smallest amount of POLYX the chain accepts as the active bond of a nominator
+   *
+   * @note this is a setting in chain storage that governance can change, so unlike
+   *   {@link api/client/Staking!Staking.getConstants | getConstants} it is read with a query. It is
+   *   0 where the chain sets no minimum
+   */
+  public async getMinNominatorBond(): Promise<BigNumber> {
+    const {
+      context: {
+        polymeshApi: { query },
+      },
+    } = this;
+
+    return balanceToBigNumber(await query.staking.minNominatorBond());
   }
 
   /**
@@ -996,9 +1018,7 @@ export class Staking {
    *
    * @note can be subscribed to, if connected to node using a web socket
    */
-  public async getElectionSchedule(
-    callback: SubCallback<ElectionSchedule>
-  ): Promise<UnsubCallback>;
+  public async getElectionSchedule(callback: SubCallback<ElectionSchedule>): Promise<UnsubCallback>;
 
   // eslint-disable-next-line require-jsdoc
   public async getElectionSchedule(
@@ -1027,9 +1047,7 @@ export class Staking {
       [query.babe.epochStart, undefined],
     ];
 
-    const readAnchors = async (
-      raw: ElectionScheduleReads
-    ): Promise<[BigNumber, BigNumber]> => {
+    const readAnchors = async (raw: ElectionScheduleReads): Promise<[BigNumber, BigNumber]> => {
       const [rawActiveEra] = raw;
 
       if (rawActiveEra.isNone) {
@@ -1039,7 +1057,9 @@ export class Staking {
         });
       }
 
-      const rawStartSession = await query.staking.erasStartSessionIndex(rawActiveEra.unwrap().index);
+      const rawStartSession = await query.staking.erasStartSessionIndex(
+        rawActiveEra.unwrap().index
+      );
 
       /*
        * which session the era ends on is what dates the election, so an era whose start the chain
@@ -1122,5 +1142,4 @@ export class Staking {
 
     return ElectionPhase[rawPhase.type];
   }
-
 }

@@ -958,6 +958,16 @@ describe('Staking Class', () => {
     });
   });
 
+  describe('method: getMinNominatorBond', () => {
+    it('should return the smallest bond the chain accepts from a nominator', async () => {
+      dsMockUtils.createQueryMock('staking', 'minNominatorBond', {
+        returnValue: dsMockUtils.createMockBalance(new BigNumber(1000000000)),
+      });
+
+      await expect(staking.getMinNominatorBond()).resolves.toEqual(new BigNumber(1000));
+    });
+  });
+
   describe('method: getElectionPhase', () => {
     it.each(['Off', 'Signed', 'Unsigned', 'Emergency'] as const)(
       'should return the %s phase',
