@@ -3,8 +3,14 @@ import { ISubmittableResult } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
 
 import { handleExtrinsicFailure } from '~/base/utils';
-import { Context, PolymeshError, PolymeshTransaction, PolymeshTransactionBase } from '~/internal';
-import { ErrorCode, MapTxData } from '~/types';
+import {
+  Context,
+  MultiSigProposal,
+  PolymeshError,
+  PolymeshTransaction,
+  PolymeshTransactionBase,
+} from '~/internal';
+import { ErrorCode, MapTxData, TransactionBroadcastHandle } from '~/types';
 import {
   BatchTransactionSpec,
   isResolverFunction,
@@ -175,7 +181,10 @@ export class PolymeshTransactionBatch<
    *   since batches cannot be run by subsidized Accounts
    *
    * @note the transactions returned by this method must be run in the same order they appear in the array to guarantee the same behavior. If run out of order,
-   *   an error will be thrown. The result that would be obtained by running the batch is returned by running the last transaction in the array
+   *   an error will be thrown. One that was broadcast counts as run once its `watch` has resolved. The result that would be obtained by running the batch is returned by running the last transaction in the array
+   *
+   * @note if the signing Account is a MultiSig signer, each of the transactions is a separate proposal, to be made with
+   *   {@link runAsProposal}. The MultiSig's signers have to approve them in that same order
    *
    * @example
    *
@@ -205,13 +214,13 @@ export class PolymeshTransactionBatch<
     | PolymeshTransaction<void>
     | PolymeshTransaction<ReturnValue, TransformedReturnValue>
   )[] {
-    const { signingAddress, signer, mortality, context } = this;
+    const { signingAddress, signer, mortality, multiSigOpts, submissionOpts, context } = this;
 
-    const { transactions, resolver, transformer } =
+    const { transactions, resolver, transformer, multiSig, preRunValidation } =
       PolymeshTransactionBatch.toTransactionSpec(this);
 
     const receipts: ISubmittableResult[] = [];
-    const processedIndexes: number[] = [];
+    const processedIndexes = new Set<number>();
 
     return transactions.map(({ transaction, args }, index) => {
       const isLast = index === transactions.length - 1;
@@ -222,6 +231,11 @@ export class PolymeshTransactionBatch<
         transaction,
         args,
         mortality,
+        multiSig,
+        multiSigOpts,
+        submission: submissionOpts,
+        // it checks the batch as a whole, so it runs once, before anything is sent
+        preRunValidation: index === 0 ? preRunValidation : undefined,
       };
 
       let newTransaction;
@@ -250,7 +264,7 @@ export class PolymeshTransactionBatch<
           {
             ...spec,
             resolver: (receipt: ISubmittableResult): void => {
-              processedIndexes.push(index);
+              processedIndexes.add(index);
               receipts.push(receipt);
             },
           },
@@ -258,21 +272,64 @@ export class PolymeshTransactionBatch<
         );
       }
 
-      const originalRun = newTransaction.run.bind(newTransaction);
-
-      newTransaction.run = ((): Promise<TransformedReturnValue> | Promise<void> => {
-        const expectedIndex = index - 1;
-
-        // we throw an error if the transactions aren't being run in order
-        if (expectedIndex >= 0 && processedIndexes[expectedIndex] !== expectedIndex) {
+      // we throw an error if the transactions aren't being run in order
+      const assertInOrder = (): void => {
+        if (index > 0 && !processedIndexes.has(index - 1)) {
           throw new PolymeshError({
             code: ErrorCode.General,
             message: 'Transactions resulting from splitting a batch must be run in order',
           });
         }
+      };
+
+      const originalRun = newTransaction.run.bind(newTransaction);
+      const originalRunAsProposal = newTransaction.runAsProposal.bind(newTransaction);
+      const originalBroadcast = newTransaction.broadcast.bind(newTransaction);
+      const originalBroadcastAsProposal = newTransaction.broadcastAsProposal.bind(newTransaction);
+
+      newTransaction.run = ((): Promise<TransformedReturnValue> | Promise<void> => {
+        assertInOrder();
 
         return originalRun();
       }) as (() => Promise<TransformedReturnValue>) | (() => Promise<void>);
+
+      newTransaction.broadcast = (async (): Promise<
+        TransactionBroadcastHandle<TransformedReturnValue> | TransactionBroadcastHandle<void>
+      > => {
+        assertInOrder();
+
+        return await originalBroadcast();
+      }) as
+        | (() => Promise<TransactionBroadcastHandle<TransformedReturnValue>>)
+        | (() => Promise<TransactionBroadcastHandle<void>>);
+
+      // a proposal doesn't call the resolver, so it is recorded as processed once it is made
+      newTransaction.runAsProposal = async (opts): Promise<MultiSigProposal> => {
+        assertInOrder();
+
+        const proposal = await originalRunAsProposal(opts);
+        processedIndexes.add(index);
+
+        return proposal;
+      };
+
+      newTransaction.broadcastAsProposal = async (
+        opts
+      ): Promise<TransactionBroadcastHandle<MultiSigProposal>> => {
+        assertInOrder();
+
+        const handle = await originalBroadcastAsProposal(opts);
+
+        return {
+          ...handle,
+          watch: async (watchOpts): Promise<MultiSigProposal> => {
+            const proposal = await handle.watch(watchOpts);
+            processedIndexes.add(index);
+
+            return proposal;
+          },
+        };
+      };
 
       return newTransaction;
     });

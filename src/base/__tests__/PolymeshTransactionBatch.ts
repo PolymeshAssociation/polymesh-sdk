@@ -1,13 +1,18 @@
 import { Signer as PolkadotSigner } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
+import { when } from 'jest-when';
 import { noop } from 'lodash';
 
-import { Context, PolymeshTransactionBatch } from '~/internal';
+import { Context, MultiSig, PolymeshTransactionBatch } from '~/internal';
 import { fakePromise } from '~/testUtils';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
-import { TransactionStatus, TxTags } from '~/types';
+import { SubmissionOpts, TransactionStatus, TxTags } from '~/types';
+import { PolymeshTx } from '~/types/internal';
 import { tuple } from '~/types/utils';
+import { DUMMY_ACCOUNT_ID } from '~/utils/constants';
+import * as utilsConversionModule from '~/utils/conversion';
+import * as utilsInternalModule from '~/utils/internal';
 
 describe('Polymesh Transaction Batch class', () => {
   let context: Mocked<Context>;
@@ -388,6 +393,207 @@ describe('Polymesh Transaction Batch class', () => {
       expect(() => splitTransactions[1]!.run()).toThrow(
         'Transactions resulting from splitting a batch must be run in order'
       );
+    });
+
+    describe('when broadcasting, or with options given to the batch', () => {
+      const makeBatch = (
+        opts: { submission?: SubmissionOpts; preRunValidation?: jest.Mock } = {}
+      ): PolymeshTransactionBatch<number, number, [[string], [string]]> =>
+        new PolymeshTransactionBatch(
+          {
+            ...txSpec,
+            ...opts,
+            transactions: [
+              {
+                transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+                args: tuple('A_TICKER'),
+              },
+              {
+                transaction: dsMockUtils.createTxMock('asset', 'createAsset'),
+                args: tuple('A_TICKER'),
+              },
+            ],
+            resolver: (): number => 1,
+          },
+          context
+        );
+
+      it('should ensure transactions are broadcast in the same order as they come in the batch', async () => {
+        const [first, second] = makeBatch().splitTransactions();
+
+        await expect(second!.broadcast()).rejects.toThrow(
+          'Transactions resulting from splitting a batch must be run in order'
+        );
+
+        await first!.run();
+
+        const handle = { txHash: '0x01', watch: jest.fn() };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        jest.spyOn(second as any, 'broadcastAndTrack').mockResolvedValue(handle);
+
+        await expect(second!.broadcast()).resolves.toBe(handle);
+      });
+
+      it('should keep the submission options of the batch', () => {
+        const submission = { broadcastTimeout: 1000, watchTimeout: 2000 };
+
+        makeBatch({ submission })
+          .splitTransactions()
+          .forEach(tx => expect(tx).toHaveProperty('submissionOpts', submission));
+      });
+
+      it('should run the validation of the batch once, before the first transaction', async () => {
+        const preRunValidation = jest.fn().mockResolvedValue(undefined);
+        const [first, second] = makeBatch({ preRunValidation }).splitTransactions();
+
+        await first!.run();
+
+        expect(preRunValidation).toHaveBeenCalledTimes(1);
+        expect(preRunValidation).toHaveBeenCalledWith({ asProposal: false });
+
+        await second!.run();
+
+        expect(preRunValidation).toHaveBeenCalledTimes(1);
+      });
+
+      it('should not run any transaction if the validation of the batch fails', async () => {
+        const preRunValidation = jest.fn().mockRejectedValue(new Error('not enough balance'));
+        const [first, second] = makeBatch({ preRunValidation }).splitTransactions();
+
+        await expect(first!.run()).rejects.toThrow('not enough balance');
+        expect(() => second!.run()).toThrow(
+          'Transactions resulting from splitting a batch must be run in order'
+        );
+      });
+    });
+
+    describe('when the signing Account is a MultiSig signer', () => {
+      const expiry = new Date('2100-01-01');
+      let multiSig: MultiSig;
+      let createProposal: PolymeshTx<unknown[]>;
+      let batch: PolymeshTransactionBatch<number, number, [[string], [string]]>;
+
+      beforeEach(() => {
+        multiSig = entityMockUtils.getMultiSigInstance({
+          address: DUMMY_ACCOUNT_ID,
+          getPayer: entityMockUtils.getIdentityInstance({
+            getPrimaryAccount: {
+              account: entityMockUtils.getAccountInstance({
+                getBalance: {
+                  total: new BigNumber(1000),
+                  free: new BigNumber(1000),
+                  locked: new BigNumber(0),
+                },
+              }),
+            },
+          }),
+        });
+        createProposal = dsMockUtils.createTxMock('multiSig', 'createProposal');
+
+        const filterEventRecordsSpy: jest.SpyInstance = jest.spyOn(
+          utilsInternalModule,
+          'filterEventRecords'
+        );
+        when(filterEventRecordsSpy)
+          .calledWith(expect.anything(), 'multiSig', 'ProposalAdded')
+          .mockReturnValue([
+            dsMockUtils.createMockIEvent([
+              undefined,
+              undefined,
+              dsMockUtils.createMockU64(new BigNumber(3)),
+            ]),
+          ]);
+
+        batch = new PolymeshTransactionBatch(
+          {
+            ...txSpec,
+            multiSig,
+            multiSigOpts: { expiry },
+            transactions: [
+              {
+                transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+                args: tuple('A_TICKER'),
+              },
+              {
+                transaction: dsMockUtils.createTxMock('asset', 'createAsset'),
+                args: tuple('A_TICKER'),
+              },
+            ],
+            resolver: (): number => 1,
+          },
+          context
+        );
+      });
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it('should return transactions that are proposals to the MultiSig', async () => {
+        const rawExpiry = dsMockUtils.createMockMoment(new BigNumber(expiry.getTime()));
+        jest.spyOn(utilsConversionModule, 'dateToMoment').mockReturnValue(rawExpiry);
+        const rawMultiSigAddress = dsMockUtils.createMockAccountId(DUMMY_ACCOUNT_ID);
+        jest.spyOn(utilsConversionModule, 'stringToAccountId').mockReturnValue(rawMultiSigAddress);
+
+        const splitTransactions = batch.splitTransactions();
+
+        expect(splitTransactions.every(tx => tx.multiSig === multiSig)).toBe(true);
+
+        await expect(splitTransactions[0]!.run()).rejects.toThrow(
+          '`.run` cannot be used with a MultiSig signer. `.runAsProposal` should be called instead'
+        );
+
+        const proposal = await batch.splitTransactions()[0]!.runAsProposal();
+
+        expect(proposal.id).toEqual(new BigNumber(3));
+        expect(createProposal).toHaveBeenCalledWith(
+          rawMultiSigAddress,
+          expect.anything(),
+          rawExpiry
+        );
+      });
+
+      it('should ensure the proposals are made in the same order as they come in the batch', async () => {
+        const [first, second] = batch.splitTransactions();
+
+        await expect(second!.runAsProposal()).rejects.toThrow(
+          'Transactions resulting from splitting a batch must be run in order'
+        );
+
+        await first!.runAsProposal();
+
+        await expect(second!.runAsProposal()).resolves.toBeDefined();
+      });
+
+      it('should ensure the proposals are broadcast in the same order as they come in the batch', async () => {
+        const [, second] = batch.splitTransactions();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const broadcastSpy = jest.spyOn(second as any, 'broadcastAndTrack').mockResolvedValue({});
+
+        await expect(second!.broadcastAsProposal()).rejects.toThrow(
+          'Transactions resulting from splitting a batch must be run in order'
+        );
+        expect(broadcastSpy).not.toHaveBeenCalled();
+      });
+
+      it('should count a proposal that was broadcast once it has been watched', async () => {
+        const [first, second] = batch.splitTransactions();
+        const proposal = entityMockUtils.getMultiSigProposalInstance();
+        const watch = jest.fn().mockResolvedValue(proposal);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        jest.spyOn(first as any, 'broadcastAndTrack').mockResolvedValue({ txHash: '0x01', watch });
+
+        const handle = await first!.broadcastAsProposal();
+
+        await expect(second!.runAsProposal()).rejects.toThrow(
+          'Transactions resulting from splitting a batch must be run in order'
+        );
+
+        await expect(handle.watch({ timeout: 5000 })).resolves.toBe(proposal);
+        expect(watch).toHaveBeenCalledWith({ timeout: 5000 });
+
+        await expect(second!.runAsProposal()).resolves.toBeDefined();
+      });
     });
   });
 });
