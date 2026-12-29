@@ -15,8 +15,9 @@ import {
   procedureMockUtils,
 } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
-import { CreateTransactionBatchParams, TxTags } from '~/types';
+import { CreateTransactionBatchParams, ErrorCode, TxTag, TxTags } from '~/types';
 import { BatchTransactionSpec, PolymeshTx, ProcedureAuthorization } from '~/types/internal';
+import * as utilsConversionModule from '~/utils/conversion';
 import * as utilsInternalModule from '~/utils/internal';
 
 type ReturnValues = number[];
@@ -95,6 +96,115 @@ describe('createTransactionBatch procedure', () => {
     });
 
     expect(await (result.resolver as () => Promise<unknown>)()).toEqual([1, 2]);
+  });
+
+  describe('batches that create more than one Asset', () => {
+    const {
+      CreateAsset: create,
+      CreateAssetWithCustomType: createWithCustomType,
+      Issue: issue,
+    } = TxTags.asset;
+    const nextAssetId = '0x12341234123412341234123412341234';
+    const otherAssetId = '0x56785678567856785678567856785678';
+
+    beforeEach(() => {
+      jest
+        .spyOn(utilsConversionModule, 'stringToAssetId')
+        .mockImplementation(assetId => dsMockUtils.createMockAssetId(assetId));
+
+      // a signer of a MultiSig, which is the one that creates the Asset
+      mockContext.getSigningAccount.mockReturnValue(
+        entityMockUtils.getAccountInstance({ address: 'signer', getNextAssetId: otherAssetId })
+      );
+      mockContext.getActingAccount.mockResolvedValue(
+        entityMockUtils.getAccountInstance({ address: 'multiSig', getNextAssetId: nextAssetId })
+      );
+    });
+
+    const prepareBatch = (steps: [TxTag, string?][]): Promise<unknown> => {
+      const transaction = dsMockUtils.createTxMock('asset', 'createAsset');
+      const proc = procedureMockUtils.getInstance<
+        CreateTransactionBatchParams<ReturnValues>,
+        ReturnValues,
+        Storage
+      >(mockContext, {
+        processedTransactions: steps.map(([, assetId]) => ({
+          transaction,
+          ...(assetId && { args: [dsMockUtils.createMockAssetId(assetId)] }),
+        })) as unknown as Storage['processedTransactions'],
+        tags: steps.map(([tag]) => tag),
+        resolvers: [],
+        preRunValidations: [],
+      });
+
+      return prepareCreateTransactionBatch.call<
+        typeof proc,
+        never[],
+        Promise<BatchTransactionSpec<ReturnValues, unknown[][]>>
+      >(proc);
+    };
+
+    it.each<[string, [TxTag, string?][]]>([
+      ['one creation with later steps', [[create], [issue, nextAssetId]]],
+      ['creations with no later steps', [[create], [createWithCustomType]]],
+      ['later steps for the first creation only', [[create], [issue, nextAssetId], [create]]],
+      [
+        'steps for another Asset, or with no arguments, after the second creation',
+        [[create], [create], [issue, otherAssetId], [TxTags.identity.LeaveIdentityAsKey]],
+      ],
+    ])('should allow %s', async (_, steps) => {
+      await expect(prepareBatch(steps)).resolves.toBeDefined();
+    });
+
+    it.each<[string, [TxTag, string?][]]>([
+      ['a second creation', [[create], [create], [issue, nextAssetId]]],
+      [
+        'a second creation with a custom type',
+        [[create], [createWithCustomType], [issue, nextAssetId]],
+      ],
+    ])('should throw if a later step uses the ID after %s', async (_, steps) => {
+      await expect(prepareBatch(steps)).rejects.toMatchObject({
+        code: ErrorCode.ValidationError,
+        message:
+          'Steps after the second Asset creation in a batch cannot use the ID the new Assets were prepared with, because it belongs to the first. Put steps for the first Asset before the second creation, and create any other Asset that needs steps, such as an initial supply or a ticker, separately',
+      });
+    });
+
+    it('should find the steps of batches within the batch', async () => {
+      const batchOf = (...transactions: { transaction: PolymeshTx; args: unknown[] }[]): unknown =>
+        new PolymeshTransactionBatch(
+          {
+            signingAddress: 'signer',
+            signer: {} as PolkadotSigner,
+            mortality: { immortal: false },
+            resolver: 1,
+            transactions,
+          },
+          mockContext
+        );
+      const creation = { transaction: tx2, args: ['name'] };
+      const issuance = {
+        transaction: dsMockUtils.createTxMock('asset', 'issue'),
+        args: [dsMockUtils.createMockAssetId(nextAssetId)],
+      };
+      const prepareNested = (...transactions: unknown[]): Promise<unknown> => {
+        const storage = prepareStorage.call(
+          procedureMockUtils.getInstance(mockContext) as never,
+          { transactions } as never
+        );
+
+        return prepareCreateTransactionBatch.call(
+          procedureMockUtils.getInstance(mockContext, storage) as never
+        );
+      };
+
+      await expect(
+        prepareNested(batchOf(creation, issuance), batchOf(creation))
+      ).resolves.toBeDefined();
+      await expect(
+        prepareNested(batchOf(creation), batchOf(creation, issuance))
+      ).rejects.toMatchObject({ code: ErrorCode.ValidationError });
+    });
   });
 
   describe('getAuthorization', () => {

@@ -3,12 +3,14 @@ import { ISubmittableResult } from '@polkadot/types/types';
 import { identity } from 'lodash';
 
 import {
+  Context,
+  PolymeshError,
   PolymeshTransaction,
   PolymeshTransactionBase,
   PolymeshTransactionBatch,
   Procedure,
 } from '~/internal';
-import { CreateTransactionBatchParams, TxTag } from '~/types';
+import { CreateTransactionBatchParams, ErrorCode, TxTag, TxTags } from '~/types';
 import {
   BatchTransactionSpec,
   isResolverFunction,
@@ -18,7 +20,7 @@ import {
   TxWithArgs,
 } from '~/types/internal';
 import { isPolymeshTransaction } from '~/utils';
-import { transactionToTxTag } from '~/utils/conversion';
+import { stringToAssetId, transactionToTxTag } from '~/utils/conversion';
 import { sliceBatchReceipt } from '~/utils/internal';
 
 export interface Storage {
@@ -45,6 +47,43 @@ const getEarliestExpiry = (transactions: readonly PolymeshTransactionBase[]): Da
 
 /**
  * @hidden
+ *
+ * Every Asset creation is prepared with the ID of the next Asset, so all those in a batch have the same one.
+ *   Only the first Asset gets it, and steps that name it act on that Asset, whichever creation they came with
+ *
+ * @throws if a step after the second creation names that ID
+ */
+async function assertStepsNameTheirOwnAsset(
+  { processedTransactions, tags }: Storage,
+  context: Context
+): Promise<void> {
+  const [, secondCreation] = tags.flatMap((tag, index) =>
+    tag === TxTags.asset.CreateAsset || tag === TxTags.asset.CreateAssetWithCustomType ? index : []
+  );
+
+  if (secondCreation === undefined) {
+    return;
+  }
+
+  const actingAccount = await context.getActingAccount();
+  const assetId = await actingAccount.getNextAssetId();
+  const rawAssetId = stringToAssetId(assetId, context).toString();
+
+  const namesFirstAsset = processedTransactions
+    .slice(secondCreation + 1)
+    .some(({ args }) => args?.some(arg => String(arg) === rawAssetId));
+
+  if (namesFirstAsset) {
+    throw new PolymeshError({
+      code: ErrorCode.ValidationError,
+      message:
+        'Steps after the second Asset creation in a batch cannot use the ID the new Assets were prepared with, because it belongs to the first. Put steps for the first Asset before the second creation, and create any other Asset that needs steps, such as an initial supply or a ticker, separately',
+    });
+  }
+}
+
+/**
+ * @hidden
  */
 export async function prepareCreateTransactionBatch<ReturnValues extends unknown[]>(
   this: Procedure<CreateTransactionBatchParams<ReturnValues>, ReturnValues, Storage>
@@ -55,6 +94,8 @@ export async function prepareCreateTransactionBatch<ReturnValues extends unknown
     preRunValidations,
     expiry,
   } = this.storage;
+
+  await assertStepsNameTheirOwnAsset(this.storage, this.context);
 
   // Combine all preRunValidation functions into one
   const combinedPreRunValidation = preRunValidations.some(v => v !== undefined)

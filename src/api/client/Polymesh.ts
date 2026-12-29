@@ -331,6 +331,11 @@ export class Polymesh {
    *   the individual transactions (such as subsidies or accepting invitations to join an Identity)
    * @note if the batch is a MultiSig proposal and no expiry is given for it, it lapses on the earliest `multiSigOpts.expiry` the
    *   transactions in it were prepared with
+   * @note transactions that create an Asset are all prepared with the ID of the next one, which only the first Asset in the batch gets. It throws if
+   *   a step after the second creation uses that ID, such as issuing an initial supply, linking a ticker or creating an NFT collection. Put steps for
+   *   the first Asset before the second creation. The results of the other creations are also the first Asset
+   * @note prepare the creation of an Asset just before batching it. If the Account creates another Asset in between, that Asset has the ID, and
+   *   the steps that use it can fail, or act on that Asset without an error
    */
   public createTransactionBatch: CreateTransactionBatchProcedureMethod;
 
