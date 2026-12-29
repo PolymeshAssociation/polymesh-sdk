@@ -307,7 +307,7 @@ jobs:
           sed 's|dist/|./|' package.json > dist/package.json
           cp README.md dist/README.md
           cp yarn.lock dist/yarn.lock
-          cp release.config.js dist/
+          cp .releaserc.js dist/.releaserc.js
 
           echo "✅ Package prepared for semantic-release"
 
