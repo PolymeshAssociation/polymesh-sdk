@@ -763,7 +763,12 @@ export class Account extends Entity<UniqueIdentifiers, string> {
   }
 
   /**
-   * Returns next assetID that will be generated for this Identity
+   * Returns the ID the chain will give the next Asset this Account creates
+   *
+   * @note this is a prediction, not a reservation. If the Account creates another Asset first, that Asset gets this ID. Transactions
+   *   prepared with it, such as issuing or linking a ticker, can then fail, or succeed and act on that other Asset without an error.
+   *   This can happen with transactions prepared ahead, several creations in one batch, or open proposals of a MultiSig
+   * @note a transaction sent by a signer of a MultiSig runs as the MultiSig, so the MultiSig's Account gives the ID of an Asset it creates
    */
   public async getNextAssetId(): Promise<string> {
     const {
