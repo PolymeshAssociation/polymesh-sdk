@@ -4197,14 +4197,13 @@ describe('calculateRawStakingPayee', () => {
       .mockReturnValue(raw);
 
     payee.isEqual = jest.fn().mockImplementation((other: Account) => other === stash);
-    stash.isEqual = jest.fn().mockImplementation((other: Account) => other === payee);
     calculateRawStakingPayee(payee, stash, true, context);
     expect(stakingSpy).toHaveBeenCalledWith({ staked: true }, context);
 
     calculateRawStakingPayee(payee, stash, false, context);
     expect(stakingSpy).toHaveBeenCalledWith({ stash: true }, context);
 
-    stash.isEqual = jest.fn().mockReturnValue(false);
+    payee.isEqual = jest.fn().mockReturnValue(false);
     calculateRawStakingPayee(payee, stash, false, context);
     expect(stakingSpy).toHaveBeenCalledWith({ account: payee }, context);
   });

@@ -236,6 +236,7 @@ describe('bondPolyx procedure', () => {
 
     const destination = entityMockUtils.getAccountInstance({
       address: '5GREnjoNggSyKfD3Jhmzg2jdBi1Zb7y2r58nqo4QzxDHHhsW',
+      isEqual: false,
     });
 
     const args = {

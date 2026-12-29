@@ -2585,21 +2585,21 @@ export function calculateRawStakingPayee(
   autoStake: boolean,
   context: Context
 ): RewardDestination {
-  if (autoStake) {
-    if (!payee.isEqual(stash)) {
-      throw new PolymeshError({
-        code: ErrorCode.UnmetPrerequisite,
-        message: 'autoStake requires the stash to be the payee',
-        data: { stash: stash.address, payee: payee.address },
-      });
-    }
+  const isStash = payee.isEqual(stash);
 
-    return stakingRewardDestinationToRaw({ staked: true }, context);
-  } else if (stash.isEqual(payee)) {
-    return stakingRewardDestinationToRaw({ stash: true }, context);
-  } else {
+  if (autoStake && !isStash) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: 'autoStake requires the stash to be the payee',
+      data: { stash: stash.address, payee: payee.address },
+    });
+  }
+
+  if (!isStash) {
     return stakingRewardDestinationToRaw({ account: payee }, context);
   }
+
+  return stakingRewardDestinationToRaw(autoStake ? { staked: true } : { stash: true }, context);
 }
 
 /**
