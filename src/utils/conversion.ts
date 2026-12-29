@@ -351,7 +351,7 @@ import {
   assertIsPositive,
   assertMetaLength,
   assertTickerValid,
-  conditionsAreEqual,
+  conditionsAreEqualExceptTarget,
   countryCodeToMeshCountryCode,
   createClaim,
   getAssetIdAndTicker,
@@ -2773,6 +2773,27 @@ export async function requirementToComplianceRequirement(
   requirement: InputRequirement,
   context: Context
 ): Promise<PolymeshPrimitivesComplianceManagerComplianceRequirement> {
+  // every transfer passes compliance on an empty requirement, whatever the other requirements are
+  if (!requirement.conditions.length) {
+    throw new PolymeshError({
+      code: ErrorCode.ValidationError,
+      message: 'A Compliance Requirement must have at least one condition',
+    });
+  }
+
+  const targets = Object.values(ConditionTarget);
+
+  // one with no valid target would be put on neither side, and so be dropped
+  requirement.conditions.forEach(condition => {
+    if (!targets.includes(condition.target)) {
+      throw new PolymeshError({
+        code: ErrorCode.ValidationError,
+        message: `The target of each condition must be one of: ${targets.join(', ')}`,
+        data: { condition },
+      });
+    }
+  });
+
   const senderConditions: PolymeshPrimitivesCondition[] = [];
   const receiverConditions: PolymeshPrimitivesCondition[] = [];
 
@@ -2897,7 +2918,7 @@ export function complianceRequirementReportToRequirementCompliance(
   const conditionCompliancesAreEqual = (
     { condition: aCondition, complies: aComplies }: ConditionCompliance,
     { condition: bCondition, complies: bComplies }: ConditionCompliance
-  ): boolean => conditionsAreEqual(aCondition, bCondition) && aComplies === bComplies;
+  ): boolean => conditionsAreEqualExceptTarget(aCondition, bCondition) && aComplies === bComplies;
 
   complianceRequirement.senderConditions.forEach(
     ({ condition: { conditionType, issuers }, satisfied }) => {
@@ -2976,7 +2997,7 @@ export function complianceRequirementToRequirement(
     }
 
     const existingCondition = conditions.some(condition =>
-      conditionsAreEqual(condition, newCondition)
+      conditionsAreEqualExceptTarget(condition, newCondition)
     );
 
     if (!existingCondition) {
@@ -2997,7 +3018,7 @@ export function complianceRequirementToRequirement(
     }
 
     const existingCondition = conditions.find(condition =>
-      conditionsAreEqual(condition, newCondition)
+      conditionsAreEqualExceptTarget(condition, newCondition)
     );
 
     if (existingCondition && existingCondition.target === ConditionTarget.Sender) {

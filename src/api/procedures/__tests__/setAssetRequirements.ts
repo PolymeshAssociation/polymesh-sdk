@@ -16,12 +16,14 @@ import { BaseAsset, Context } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
 import {
+  ClaimType,
   Condition,
   ConditionTarget,
   ConditionType,
   InputCondition,
   InputRequirement,
   Requirement,
+  ScopeType,
   TxTags,
 } from '~/types';
 import { PolymeshTx } from '~/types/internal';
@@ -201,6 +203,45 @@ describe('setAssetRequirements procedure', () => {
     expect(result).toEqual({
       transaction: replaceAssetComplianceTransaction,
       args: [rawAssetId, rawComplianceRequirements],
+    });
+  });
+
+  describe('a condition that only differs in its type or target', () => {
+    const current: Condition = {
+      type: ConditionType.IsPresent,
+      claim: {
+        type: ClaimType.Accredited,
+        scope: { type: ScopeType.Identity, value: 'someDid' },
+      },
+      target: ConditionTarget.Both,
+    };
+
+    it.each<[string, Condition]>([
+      ['type', { ...current, type: ConditionType.IsAbsent }],
+      ['target', { ...current, target: ConditionTarget.Sender }],
+    ])('should accept a change of %s', async (_, changed) => {
+      const rawRequirement = dsMockUtils.createMockComplianceRequirement();
+      when(requirementToComplianceRequirementSpy)
+        .calledWith({ conditions: [changed], id: new BigNumber(0) }, mockContext)
+        .mockResolvedValue(rawRequirement);
+      const proc = procedureMockUtils.getInstance<Params, void>(mockContext);
+
+      const result = await prepareSetAssetRequirements.call(proc, {
+        asset: entityMockUtils.getBaseAssetInstance({
+          assetId,
+          complianceRequirementsGet: {
+            requirements: [{ conditions: [current], id: new BigNumber(1) }],
+            defaultTrustedClaimIssuers: [],
+          },
+        }),
+        requirements: [[changed]],
+      });
+
+      expect(result).toEqual({
+        transaction: replaceAssetComplianceTransaction,
+        args: [rawAssetId, [rawRequirement]],
+        resolver: undefined,
+      });
     });
   });
 

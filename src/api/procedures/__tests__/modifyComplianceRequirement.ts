@@ -14,7 +14,15 @@ import {
 import { BaseAsset, Context } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
-import { Condition, ConditionTarget, ConditionType, InputRequirement, TxTags } from '~/types';
+import {
+  ClaimType,
+  Condition,
+  ConditionTarget,
+  ConditionType,
+  InputRequirement,
+  ScopeType,
+  TxTags,
+} from '~/types';
 import { PolymeshTx } from '~/types/internal';
 import * as utilsConversionModule from '~/utils/conversion';
 
@@ -86,7 +94,9 @@ describe('modifyComplianceRequirement procedure', () => {
       },
     });
 
-    when(assetToMeshAssetIdSpy).calledWith(asset, mockContext).mockReturnValue(rawAssetId);
+    when(assetToMeshAssetIdSpy)
+      .calledWith(expect.objectContaining({ id: assetId }), mockContext)
+      .mockReturnValue(rawAssetId);
   });
 
   afterEach(() => {
@@ -156,6 +166,46 @@ describe('modifyComplianceRequirement procedure', () => {
       transaction: modifyComplianceRequirementTransaction,
       args: [rawAssetId, rawComplianceRequirement],
       resolver: undefined,
+    });
+  });
+
+  describe('a condition that only differs in its type or target', () => {
+    const current: Condition = {
+      type: ConditionType.IsPresent,
+      claim: {
+        type: ClaimType.Accredited,
+        scope: { type: ScopeType.Identity, value: 'someDid' },
+      },
+      target: ConditionTarget.Both,
+    };
+
+    it.each<[string, Condition]>([
+      ['type', { ...current, type: ConditionType.IsAbsent }],
+      ['target', { ...current, target: ConditionTarget.Sender }],
+    ])('should accept a change of %s', async (_, changed) => {
+      const rawRequirement = dsMockUtils.createMockComplianceRequirement();
+      when(requirementToComplianceRequirementSpy)
+        .calledWith({ conditions: [changed], id: new BigNumber(1) }, mockContext)
+        .mockResolvedValue(rawRequirement);
+      const proc = procedureMockUtils.getInstance<Params, void>(mockContext);
+
+      const result = await prepareModifyComplianceRequirement.call(proc, {
+        asset: entityMockUtils.getBaseAssetInstance({
+          assetId,
+          complianceRequirementsGet: {
+            requirements: [{ conditions: [current], id: new BigNumber(1) }],
+            defaultTrustedClaimIssuers: [],
+          },
+        }),
+        id: new BigNumber(1),
+        conditions: [changed],
+      });
+
+      expect(result).toEqual({
+        transaction: modifyComplianceRequirementTransaction,
+        args: [rawAssetId, rawRequirement],
+        resolver: undefined,
+      });
     });
   });
 

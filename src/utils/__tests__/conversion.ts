@@ -5914,6 +5914,44 @@ describe('requirementToComplianceRequirement and complianceRequirementToRequirem
   });
 
   describe('requirementToComplianceRequirement', () => {
+    it('should throw if there are no conditions', async () => {
+      await expect(
+        requirementToComplianceRequirement(
+          { conditions: [], id: new BigNumber(1) },
+          dsMockUtils.getContextInstance()
+        )
+      ).rejects.toThrow(
+        expect.objectContaining({
+          code: ErrorCode.ValidationError,
+          message: 'A Compliance Requirement must have at least one condition',
+        })
+      );
+    });
+
+    it.each([undefined, 'sender'])(
+      'should throw if the target of a condition is %s',
+      async target => {
+        const context = dsMockUtils.getContextInstance();
+        const condition = {
+          type: ConditionType.IsExternalAgent,
+          target,
+        } as unknown as InputCondition;
+
+        await expect(
+          requirementToComplianceRequirement(
+            { conditions: [condition], id: new BigNumber(1) },
+            context
+          )
+        ).rejects.toThrow(
+          expect.objectContaining({
+            code: ErrorCode.ValidationError,
+            message: 'The target of each condition must be one of: Sender, Receiver, Both',
+            data: { condition },
+          })
+        );
+      }
+    );
+
     it('should convert a Requirement to a polkadot ComplianceRequirement object', async () => {
       const did = 'someDid';
       const context = dsMockUtils.getContextInstance();
@@ -6177,6 +6215,43 @@ describe('requirementToComplianceRequirement and complianceRequirementToRequirem
         dsMockUtils.getContextInstance()
       );
       expect(result.conditions).toEqual(expect.arrayContaining(fakeResult.conditions));
+    });
+
+    it('should only join the sender and receiver halves of the same condition', () => {
+      const scope = { type: ScopeType.Identity, value: 'someAssetDid' };
+      const rawClaim = dsMockUtils.createMockClaim({
+        Accredited: dsMockUtils.createMockScope({
+          Identity: dsMockUtils.createMockIdentityId('someAssetDid'),
+        }),
+      });
+      const claim = { type: ClaimType.Accredited, scope };
+      const [has, lacks, anyOf, noneOf] = [
+        { IsPresent: rawClaim },
+        { IsAbsent: rawClaim },
+        { IsAnyOf: [rawClaim] },
+        { IsNoneOf: [rawClaim] },
+      ].map(conditionType =>
+        dsMockUtils.createMockCondition({
+          conditionType: dsMockUtils.createMockConditionType(conditionType),
+          issuers: [],
+        })
+      );
+
+      const { conditions } = complianceRequirementToRequirement(
+        dsMockUtils.createMockComplianceRequirement({
+          senderConditions: [has!, anyOf!],
+          receiverConditions: [lacks!, noneOf!, anyOf!],
+          id: dsMockUtils.createMockU32(new BigNumber(1)),
+        }),
+        dsMockUtils.getContextInstance()
+      );
+
+      expect(conditions).toEqual([
+        { type: ConditionType.IsPresent, target: ConditionTarget.Sender, claim },
+        { type: ConditionType.IsAnyOf, target: ConditionTarget.Both, claims: [claim] },
+        { type: ConditionType.IsAbsent, target: ConditionTarget.Receiver, claim },
+        { type: ConditionType.IsNoneOf, target: ConditionTarget.Receiver, claims: [claim] },
+      ]);
     });
   });
 });
@@ -6694,6 +6769,80 @@ describe('assetComplianceReportToCompliance', () => {
       context
     );
     expect(result.complies).toBe(true);
+  });
+
+  it('should only join the sender and receiver halves of the same condition', () => {
+    const rawClaim = dsMockUtils.createMockClaim({
+      Accredited: dsMockUtils.createMockScope({
+        Identity: dsMockUtils.createMockIdentityId('someAssetDid'),
+      }),
+    });
+    const claim = {
+      type: ClaimType.Accredited,
+      scope: { type: ScopeType.Identity, value: 'someAssetDid' },
+    };
+    const [has, lacks, anyOf] = [
+      { IsPresent: rawClaim },
+      { IsAbsent: rawClaim },
+      { IsAnyOf: [rawClaim] },
+    ].map(conditionType =>
+      dsMockUtils.createMockConditionReport({
+        condition: dsMockUtils.createMockCondition({
+          conditionType: dsMockUtils.createMockConditionType(conditionType),
+          issuers: [],
+        }),
+        satisfied: dsMockUtils.createMockBool(true),
+      })
+    );
+
+    const { requirements } = assetComplianceReportToCompliance(
+      dsMockUtils.createMockDispatchResult({
+        Ok: dsMockUtils.createMockAssetComplianceReport({
+          pausedCompliance: dsMockUtils.createMockBool(false),
+          requirements: [
+            dsMockUtils.createMockComplianceRequirementReport({
+              senderConditions: [has, anyOf],
+              receiverConditions: [lacks, anyOf],
+              id: dsMockUtils.createMockU32(new BigNumber(1)),
+              requirementSatisfied: dsMockUtils.createMockBool(true),
+            }),
+          ],
+          anyRequirementSatisfied: dsMockUtils.createMockBool(true),
+        }),
+      }) as unknown as Result<ComplianceReport, DispatchError>,
+      dsMockUtils.getContextInstance()
+    );
+
+    const common = { trustedClaimIssuers: [] };
+    expect(requirements[0]!.conditions).toEqual([
+      {
+        condition: {
+          ...common,
+          type: ConditionType.IsPresent,
+          target: ConditionTarget.Sender,
+          claim,
+        },
+        complies: true,
+      },
+      {
+        condition: {
+          ...common,
+          type: ConditionType.IsAnyOf,
+          target: ConditionTarget.Both,
+          claims: [claim],
+        },
+        complies: true,
+      },
+      {
+        condition: {
+          ...common,
+          type: ConditionType.IsAbsent,
+          target: ConditionTarget.Receiver,
+          claim,
+        },
+        complies: true,
+      },
+    ]);
   });
 });
 

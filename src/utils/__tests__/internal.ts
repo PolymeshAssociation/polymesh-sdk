@@ -3872,6 +3872,42 @@ describe('conditionsAreEqual', () => {
     } as unknown as Condition;
     expect(conditionsAreEqual(a, b)).toBe(true);
   });
+
+  describe('conditions that differ in one part', () => {
+    const claim: Claim = {
+      type: ClaimType.Accredited,
+      scope: { type: ScopeType.Identity, value: 'someDid' },
+    };
+    const single: Condition = {
+      type: ConditionType.IsPresent,
+      claim,
+      target: ConditionTarget.Both,
+    };
+    const multi: Condition = {
+      type: ConditionType.IsAnyOf,
+      claims: [claim],
+      target: ConditionTarget.Both,
+    };
+    const withoutTarget = { ...single, target: undefined } as unknown as Condition;
+
+    it('should tell apart whether the claims are required or forbidden', () => {
+      expect(conditionsAreEqual(single, { ...single, type: ConditionType.IsAbsent })).toBe(false);
+      expect(conditionsAreEqual(multi, { ...multi, type: ConditionType.IsNoneOf })).toBe(false);
+    });
+
+    it.each([ConditionTarget.Sender, ConditionTarget.Receiver])(
+      'should tell a condition on both sides from one on the %s',
+      side => {
+        expect(conditionsAreEqual(single, { ...single, target: side })).toBe(false);
+        expect(conditionsAreEqual({ ...single, target: side }, single)).toBe(false);
+      }
+    );
+
+    it('should not take a missing target for both sides', () => {
+      expect(conditionsAreEqual(withoutTarget, single)).toBe(false);
+      expect(conditionsAreEqual(single, withoutTarget)).toBe(false);
+    });
+  });
 });
 
 describe('assembleBatchTransactions', () => {

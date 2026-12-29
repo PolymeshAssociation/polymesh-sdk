@@ -1558,9 +1558,10 @@ export function hasSameElements<T>(
 /**
  * @hidden
  *
- * Perform a deep comparison between two compliance conditions
+ * Perform a deep comparison between two compliance conditions, whichever side of a transfer each is about.
+ *   Used to join the sender and receiver halves of a condition, which the chain stores separately
  */
-export function conditionsAreEqual(
+export function conditionsAreEqualExceptTarget(
   a: Condition | InputCondition,
   b: Condition | InputCondition
 ): boolean {
@@ -1592,7 +1593,19 @@ export function conditionsAreEqual(
       hasSameElements(aTrustedFor || [], bTrustedFor || [])
   );
 
-  return equalClaims && equalClaimIssuers;
+  return aType === bType && equalClaims && equalClaimIssuers;
+}
+
+/**
+ * @hidden
+ *
+ * Perform a deep comparison between two compliance conditions
+ */
+export function conditionsAreEqual(
+  a: Condition | InputCondition,
+  b: Condition | InputCondition
+): boolean {
+  return a.target === b.target && conditionsAreEqualExceptTarget(a, b);
 }
 
 /**
