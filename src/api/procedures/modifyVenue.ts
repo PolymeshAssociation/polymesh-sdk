@@ -11,9 +11,16 @@ export type Params = { venue: Venue } & ModifyVenueParams;
 
 /**
  * @hidden
+ *
+ * The values that differ from the current ones
  */
-export async function prepareModifyVenue(
-  this: Procedure<Params, void>,
+export type Storage = Partial<ModifyVenueParams>;
+
+/**
+ * @hidden
+ */
+export function prepareModifyVenue(
+  this: Procedure<Params, void, Storage>,
   args: Params
 ): Promise<BatchTransactionSpec<void, unknown[][]>> {
   const {
@@ -21,31 +28,16 @@ export async function prepareModifyVenue(
       polymeshApi: { tx },
     },
     context,
+    storage: { description, type },
   } = this;
 
-  const { venue, description, type } = args;
-
-  const { id: venueId } = venue;
-
-  const { description: currentDescription, type: currentType } = await venue.details();
-
-  if (currentDescription === description) {
-    throw new PolymeshError({
-      code: ErrorCode.NoDataChange,
-      message: 'New description is the same as the current one',
-    });
-  }
-
-  if (currentType === type) {
-    throw new PolymeshError({
-      code: ErrorCode.NoDataChange,
-      message: 'New type is the same as the current one',
-    });
-  }
+  const {
+    venue: { id: venueId },
+  } = args;
 
   const transactions = [];
 
-  if (description) {
+  if (description !== undefined) {
     transactions.push(
       checkTxType({
         transaction: tx.settlement.updateVenueDetails,
@@ -54,7 +46,7 @@ export async function prepareModifyVenue(
     );
   }
 
-  if (type) {
+  if (type !== undefined) {
     transactions.push(
       checkTxType({
         transaction: tx.settlement.updateVenueType,
@@ -63,23 +55,34 @@ export async function prepareModifyVenue(
     );
   }
 
-  return { transactions, resolver: undefined };
+  if (!transactions.length) {
+    throw new PolymeshError({
+      code: ErrorCode.NoDataChange,
+      message: 'The Venue already has the given values',
+    });
+  }
+
+  return Promise.resolve({ transactions, resolver: undefined });
 }
 
 /**
  * @hidden
  */
 export function getAuthorization(
-  this: Procedure<Params, void>,
-  { venue: { id: venueId }, description, type }: Params
+  this: Procedure<Params, void, Storage>,
+  { venue: { id: venueId } }: Params
 ): ProcedureAuthorization {
+  const {
+    storage: { description, type },
+  } = this;
+
   const transactions = [];
 
-  if (description) {
+  if (description !== undefined) {
     transactions.push(TxTags.settlement.UpdateVenueDetails);
   }
 
-  if (type) {
+  if (type !== undefined) {
     transactions.push(TxTags.settlement.UpdateVenueType);
   }
 
@@ -96,5 +99,21 @@ export function getAuthorization(
 /**
  * @hidden
  */
-export const modifyVenue = (): Procedure<Params, void> =>
-  new Procedure(prepareModifyVenue, getAuthorization);
+export async function prepareStorage(
+  this: Procedure<Params, void, Storage>,
+  { venue, description, type }: Params
+): Promise<Storage> {
+  const { description: currentDescription, type: currentType } = await venue.details();
+
+  return {
+    // an empty description is a valid one: it clears the current one
+    ...(description !== undefined && description !== currentDescription && { description }),
+    ...(type !== undefined && type !== currentType && { type }),
+  };
+}
+
+/**
+ * @hidden
+ */
+export const modifyVenue = (): Procedure<Params, void, Storage> =>
+  new Procedure(prepareModifyVenue, getAuthorization, prepareStorage);
