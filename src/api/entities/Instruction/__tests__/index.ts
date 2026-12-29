@@ -21,7 +21,6 @@ import {
   instructionAffirmationsQuery,
   instructionsQuery,
   legsQuery,
-  offChainAffirmationsQuery,
 } from '~/middleware/queries/settlements';
 import {
   AffirmStatusEnum,
@@ -311,6 +310,7 @@ describe('Instruction class', () => {
     let bigNumberToU64Spy: jest.SpyInstance;
     const unlockedTime = new Date('2025-07-01');
     const relockCooldown = new BigNumber(86400000);
+    const maximumLockPeriod = new BigNumber(3600000);
     const maxRelockCount = new BigNumber(3);
     const relockCount = new BigNumber(1);
 
@@ -318,6 +318,7 @@ describe('Instruction class', () => {
       bigNumberToU64Spy = jest.spyOn(utilsConversionModule, 'bigNumberToU64');
       dsMockUtils.createQueryMock('settlement', 'unlockedTimestamp');
       dsMockUtils.createQueryMock('settlement', 'instructionRelockCount');
+      dsMockUtils.createQueryMock('settlement', 'lockedTimestamp');
     });
 
     beforeEach(() => {
@@ -329,6 +330,9 @@ describe('Instruction class', () => {
       dsMockUtils.setConstMock('settlement', 'maxRelockCount', {
         returnValue: dsMockUtils.createMockU32(maxRelockCount),
       });
+      dsMockUtils.setConstMock('settlement', 'maximumLockPeriod', {
+        returnValue: dsMockUtils.createMockU64(maximumLockPeriod),
+      });
     });
 
     it('should return all the details for an instruction that has been unlocked', async () => {
@@ -339,6 +343,7 @@ describe('Instruction class', () => {
             dsMockUtils.createMockU64(new BigNumber(unlockedTime.getTime()))
           ),
           dsMockUtils.createMockU32(relockCount),
+          dsMockUtils.createMockOption(),
         ]);
 
       const result = await instruction.getRelockStatus();
@@ -351,12 +356,37 @@ describe('Instruction class', () => {
       });
     });
 
-    it('should return all the details for an instruction that has never been unlocked', async () => {
+    it('should count from the lock for an instruction that is locked and was not unlocked', async () => {
+      const lockedTime = new Date('2025-07-01');
+      dsMockUtils
+        .getQueryMultiMock()
+        .mockResolvedValue([
+          dsMockUtils.createMockOption(),
+          dsMockUtils.createMockU32(relockCount),
+          dsMockUtils.createMockOption(
+            dsMockUtils.createMockU64(new BigNumber(lockedTime.getTime()))
+          ),
+        ]);
+
+      const result = await instruction.getRelockStatus();
+
+      expect(result).toEqual({
+        unlockedAt: null,
+        relockCount,
+        maxRelockCount,
+        cooldownEndsAt: new Date(
+          lockedTime.getTime() + maximumLockPeriod.plus(relockCooldown).toNumber()
+        ),
+      });
+    });
+
+    it('should return all the details for an instruction that has never been locked', async () => {
       dsMockUtils
         .getQueryMultiMock()
         .mockResolvedValue([
           dsMockUtils.createMockOption(),
           dsMockUtils.createMockU32(new BigNumber(0)),
+          dsMockUtils.createMockOption(),
         ]);
 
       const result = await instruction.getRelockStatus();
@@ -1853,23 +1883,42 @@ describe('Instruction class', () => {
       );
     });
 
-    it('should throw if the middleware has not processed the Instruction', async () => {
+    it('should return the chain status without an event if the middleware has not processed the Instruction', async () => {
       mockChainStatus('Success');
       mockMiddlewareInstruction();
 
-      await expect(instruction.getStatus()).rejects.toThrow(
-        'Instruction is not yet processed by the middleware'
-      );
+      const result = await instruction.getStatus();
+
+      expect(result).toEqual({ status: InstructionStatus.Success, eventIdentifier: null });
     });
 
-    it("should throw if the middleware has not yet processed the Instruction's latest status", async () => {
+    it("should return the chain status without an event if the middleware has not processed the Instruction's latest status", async () => {
       // the chain has locked an instruction the middleware still has as failed
       mockChainStatus('LockedForExecution');
       mockMiddlewareInstruction(InstructionStatusEnum.Failed);
 
-      await expect(instruction.getStatus()).rejects.toThrow(
-        "The middleware has not yet processed the Instruction's latest status"
-      );
+      const result = await instruction.getStatus();
+
+      expect(result).toEqual({
+        status: InstructionStatus.LockedForExecution,
+        eventIdentifier: null,
+      });
+    });
+
+    it('should return the chain status without an event if the middleware is unavailable', async () => {
+      dsMockUtils.configureMocks({ contextOptions: { middlewareAvailable: false } });
+      mockChainStatus('Failed');
+
+      const result = await instruction.getStatus();
+
+      expect(result).toEqual({ status: InstructionStatus.Failed, eventIdentifier: null });
+    });
+
+    it('should not hide a middleware query that fails', async () => {
+      mockChainStatus('Success');
+      jest.spyOn(context, 'queryMiddleware').mockRejectedValueOnce(new Error('bad query'));
+
+      await expect(instruction.getStatus()).rejects.toThrow('bad query');
     });
   });
 
@@ -2110,22 +2159,14 @@ describe('Instruction class', () => {
     const legId = new BigNumber(2);
 
     describe('querying the middleware', () => {
-      it('should return the affirmation status of offchain legs', async () => {
+      it('should return every offchain leg, as pending where it has no receipt', async () => {
         dsMockUtils.createApolloQueryMock(
-          offChainAffirmationsQuery({
-            instructionId: id,
-          }),
+          legsQuery({ instructionId: id, legType: LegTypeEnum.OffChain }),
           {
-            instructionAffirmations: {
+            legs: {
               nodes: [
-                {
-                  status: AffirmStatusEnum.Affirmed,
-                  offChainReceipt: {
-                    leg: {
-                      legIndex: legId.toString(),
-                    },
-                  },
-                },
+                { legIndex: 1, offChainReceipts: { nodes: [] } },
+                { legIndex: legId.toNumber(), offChainReceipts: { nodes: [{ uid: '1' }] } },
               ],
             },
           }
@@ -2134,10 +2175,8 @@ describe('Instruction class', () => {
         const result = await instruction.getOffChainAffirmations();
 
         expect(result).toEqual([
-          expect.objectContaining({
-            legId,
-            status: AffirmationStatus.Affirmed,
-          }),
+          { legId: new BigNumber(1), status: AffirmationStatus.Pending },
+          { legId, status: AffirmationStatus.Affirmed },
         ]);
       });
     });

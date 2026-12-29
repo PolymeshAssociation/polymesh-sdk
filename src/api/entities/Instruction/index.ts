@@ -36,12 +36,12 @@ import {
   instructionAffirmationsQuery,
   instructionsQuery,
   legsQuery,
-  offChainAffirmationsQuery,
 } from '~/middleware/queries/settlements';
 import {
   Instruction as MiddlewareInstruction,
   InstructionAffirmation as MiddlewareInstructionAffirmation,
   InstructionStatusEnum,
+  Leg as MiddlewareLeg,
   LegTypeEnum,
   Query,
 } from '~/middleware/types';
@@ -135,6 +135,16 @@ const settledStatuses = {
     middleware: InstructionStatusEnum.Locked,
   },
 } as const;
+
+/**
+ * @hidden
+ *
+ * An off-chain leg has no affirmation of its own in the middleware: claiming a receipt affirms it
+ */
+const offChainLegToAffirmationStatus = ({
+  offChainReceipts,
+}: Pick<MiddlewareLeg, 'offChainReceipts'>): AffirmationStatus =>
+  offChainReceipts.nodes.length ? AffirmationStatus.Affirmed : AffirmationStatus.Pending;
 
 /**
  * Represents a settlement Instruction to be executed on a certain Venue
@@ -362,7 +372,8 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
    * Retrieve the relock cooldown status of the Instruction
    *
    * @note After a mediator unlocks an Instruction, they must wait for the relock cooldown period to
-   *   end before locking it again. `maxRelockCount` limits the total number of times an Instruction can be relocked.
+   *   end before locking it again. If it was never unlocked, the cooldown starts when its lock runs
+   *   out. `maxRelockCount` limits the total number of times an Instruction can be relocked.
    */
   public async getRelockStatus(): Promise<InstructionRelockStatus> {
     const {
@@ -370,7 +381,7 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
         polymeshApi: {
           query: { settlement },
           consts: {
-            settlement: { relockCooldown, maxRelockCount },
+            settlement: { relockCooldown, maxRelockCount, maximumLockPeriod },
           },
         },
       },
@@ -380,19 +391,24 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
 
     const rawId = bigNumberToU64(id, context);
 
-    const [rawUnlockedTimestamp, rawRelockCount] = await requestMulti<
-      [typeof settlement.unlockedTimestamp, typeof settlement.instructionRelockCount]
+    const [rawUnlockedTimestamp, rawRelockCount, rawLockedTimestamp] = await requestMulti<
+      [
+        typeof settlement.unlockedTimestamp,
+        typeof settlement.instructionRelockCount,
+        typeof settlement.lockedTimestamp
+      ]
     >(context, [
       [settlement.unlockedTimestamp, rawId],
       [settlement.instructionRelockCount, rawId],
+      [settlement.lockedTimestamp, rawId],
     ]);
 
     const relockCount = u32ToBigNumber(rawRelockCount);
     const maxRelockCountValue = u32ToBigNumber(maxRelockCount);
+    const cooldown = u64ToBigNumber(relockCooldown);
 
     if (rawUnlockedTimestamp.isSome) {
       const unlockedAt = momentToDate(rawUnlockedTimestamp.unwrap());
-      const cooldown = u64ToBigNumber(relockCooldown);
       const cooldownEndsAt = new Date(unlockedAt.getTime() + cooldown.toNumber());
 
       return {
@@ -403,11 +419,19 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
       };
     }
 
+    // the chain keeps the lock's timestamp until the Instruction is unlocked, even once it runs out
+    const cooldownEndsAt = rawLockedTimestamp.isSome
+      ? new Date(
+          momentToDate(rawLockedTimestamp.unwrap()).getTime() +
+            u64ToBigNumber(maximumLockPeriod).plus(cooldown).toNumber()
+        )
+      : null;
+
     return {
       unlockedAt: null,
       relockCount,
       maxRelockCount: maxRelockCountValue,
-      cooldownEndsAt: null,
+      cooldownEndsAt,
     };
   }
 
@@ -493,11 +517,31 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
   }
 
   /**
+   * @hidden
+   *
    * Fetches the instruction details from middleware
    *
    * @throws if instruction data is not yet processed by the middleware
    */
   private async getInstructionFromMiddleware(): Promise<MiddlewareInstruction> {
+    const instruction = await this.findInstructionInMiddleware();
+
+    if (!instruction) {
+      throw new PolymeshError({
+        code: ErrorCode.DataUnavailable,
+        message: 'Instruction is not yet processed by the middleware',
+      });
+    }
+
+    return instruction;
+  }
+
+  /**
+   * @hidden
+   *
+   * Fetches the instruction details from middleware, or `undefined` if it has not processed it yet
+   */
+  private async findInstructionInMiddleware(): Promise<MiddlewareInstruction | undefined> {
     const { context, id } = this;
 
     const {
@@ -511,13 +555,6 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
         id,
       })
     );
-
-    if (!instruction) {
-      throw new PolymeshError({
-        code: ErrorCode.DataUnavailable,
-        message: 'Instruction is not yet processed by the middleware',
-      });
-    }
 
     return instruction;
   }
@@ -904,7 +941,11 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
   /**
    * Retrieve current status of this Instruction
    *
-   * @note uses the middlewareV2
+   * @note the status is read from the chain, and the event that set it from the middleware. The
+   *   `eventIdentifier` is `null` if the middleware is unavailable or has not processed it yet
+   *
+   * @throws if the Instruction does not exist, or if it was settled before the chain kept statuses
+   *   (before Polymesh 6.0) and the middleware can't supply its status
    */
   public async getStatus(): Promise<InstructionStatusResult> {
     const {
@@ -932,9 +973,9 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
       });
     }
 
-    const { status: middlewareStatus, updatedEvent } = await this.getInstructionFromMiddleware();
-
     if (status === InternalInstructionStatus.Unknown) {
+      const { status: middlewareStatus, updatedEvent } = await this.getInstructionFromMiddleware();
+
       // an instruction settled before the chain kept statuses apart from its pruned details has
       // none, so the middleware's decides
       const settled = Object.values(settledStatuses).find(
@@ -958,19 +999,17 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
 
     const { status: sdkStatus, middleware } = settledStatuses[status];
 
-    // every status change sets the row's `updatedEvent`, so a matching status means it is that event
-    if (middlewareStatus !== middleware) {
-      throw new PolymeshError({
-        code: ErrorCode.DataUnavailable,
-        message: "The middleware has not yet processed the Instruction's latest status",
-        data: { status, middlewareStatus },
-      });
-    }
+    const instruction = (await context.isMiddlewareAvailable())
+      ? await this.findInstructionInMiddleware()
+      : undefined;
 
     return {
       status: sdkStatus,
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      eventIdentifier: middlewareEventToEventIdentifier(updatedEvent!),
+      // every status change sets the row's `updatedEvent`, so a matching status means it is that event
+      eventIdentifier:
+        instruction?.status === middleware
+          ? middlewareEventToEventIdentifier(instruction.updatedEvent!)
+          : null,
     };
   }
 
@@ -1209,21 +1248,17 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
     if (isMiddlewareAvailable) {
       const {
         data: {
-          instructionAffirmations: { nodes: offChainAffirmations },
+          legs: { nodes: legs },
         },
-      } = await context.queryMiddleware<Ensured<Query, 'instructionAffirmations'>>(
-        offChainAffirmationsQuery({
-          instructionId: id,
-        })
+      } = await context.queryMiddleware<Ensured<Query, 'legs'>>(
+        // an instruction has at most 10 off-chain legs, so they fit in one middleware page
+        legsQuery({ instructionId: id, legType: LegTypeEnum.OffChain })
       );
 
-      return offChainAffirmations.map(offChainAffirmation => {
-        const { status, offChainReceipt } = offChainAffirmation;
-        return {
-          status: middlewareAffirmStatusToAffirmationStatus(status),
-          legId: new BigNumber(offChainReceipt!.leg!.legIndex),
-        };
-      });
+      return legs.map(leg => ({
+        legId: new BigNumber(leg.legIndex),
+        status: offChainLegToAffirmationStatus(leg),
+      }));
     }
 
     const rawId = bigNumberToU64(id, context);
@@ -1297,9 +1332,7 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
         });
       }
 
-      return leg.offChainReceipts.nodes.length
-        ? AffirmationStatus.Affirmed
-        : AffirmationStatus.Pending;
+      return offChainLegToAffirmationStatus(leg);
     }
 
     const rawId = bigNumberToU64(id, context);

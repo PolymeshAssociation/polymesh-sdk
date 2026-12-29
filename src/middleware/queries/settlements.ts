@@ -327,40 +327,6 @@ export function instructionAffirmationsQuery(
  *
  * Get a specific instruction within a venue for a specific event
  */
-export function offChainAffirmationsQuery(
-  filters: Pick<InstructionAffirmationsQueryFilters, 'instructionId'>
-): QueryOptions<Record<string, unknown>> {
-  // a receipt affirms one off-chain leg and an instruction has at most 10, so the receipts fit in
-  // one middleware page
-  const orderBy = `${InstructionAffirmationsOrderBy.CreatedEventIdAsc}`;
-
-  const query = gql`
-    query InstructionAffirmationsQuery($instructionId: String!) {
-      instructionAffirmations(
-        filter: {
-          instructionId: { equalTo: $instructionId }
-          offChainReceiptExists: true
-        }
-        orderBy: [${orderBy}]
-      ) {
-        nodes {
-          ${instructionAffirmationAttributes}
-        }
-      }
-    }
-  `;
-
-  return {
-    query,
-    variables: withMiddlewareIds({ ...filters }),
-  };
-}
-
-/**
- * @hidden
- *
- * Get a specific instruction within a venue for a specific event
- */
 export function legsQuery(
   filters: LegsQueryFilters,
   size?: BigNumber,
