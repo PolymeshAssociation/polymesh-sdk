@@ -6055,7 +6055,7 @@ export function rewardDestinationToPayee(
   stash: Account,
   controller: Account,
   context: Context
-): StakingPayee | null {
+): StakingPayee {
   const { type } = destination;
 
   switch (type) {
@@ -6071,7 +6071,7 @@ export function rewardDestinationToPayee(
         autoStaked: false,
       };
     case 'None':
-      return null;
+      return { account: null, autoStaked: false };
     /* istanbul ignore next: TS will error if a case is missed */
     default:
       throw new UnreachableCaseError(type);

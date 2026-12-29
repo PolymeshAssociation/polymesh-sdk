@@ -288,7 +288,10 @@ export interface StakingLedger {
 }
 
 export interface StakingPayee {
-  account: Account;
+  /**
+   * The Account the rewards are paid to. Null if the stash is set to receive none
+   */
+  account: Account | null;
   /**
    * If true then rewards will be auto staked
    */

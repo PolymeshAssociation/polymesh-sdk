@@ -119,6 +119,22 @@ describe('setStakingPayee procedure', () => {
     return expect(prepareSetStakingPayee.call(proc, args)).resolves.not.toThrow();
   });
 
+  it('should set a payee for a stash whose rewards are not paid', async () => {
+    const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
+      actingAccount,
+      currentPayee: { account: null, autoStaked: false },
+      ledger,
+    });
+
+    const result = await prepareSetStakingPayee.call(proc, { payee: newPayee, autoStake: false });
+
+    expect(result).toEqual({
+      transaction: setPayeeTx,
+      args: [rewardDestination],
+      resolver: undefined,
+    });
+  });
+
   it('should return a setPayee transaction spec', async () => {
     const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
       actingAccount,

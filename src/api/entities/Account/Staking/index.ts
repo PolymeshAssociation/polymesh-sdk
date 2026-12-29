@@ -63,7 +63,8 @@ export class Staking extends Namespace<Account> {
   /**
    * Fetch the payee that will receive a stash account's rewards
    *
-   * @returns The payee account or null if the account is not a stash
+   * @returns The payee, or `null` if the Account is not a stash. The payee's `account` is `null` if the
+   *   stash's rewards are not paid to anyone
    */
   public async getPayee(): Promise<StakingPayee | null>;
 
@@ -73,7 +74,8 @@ export class Staking extends Namespace<Account> {
    * @param callback - Callback function that can be used to listen for changes to the staking payee
    *
    * @note can be subscribed to, if connected to node using a web socket
-   * @returns The payee account or null if the account is not a stash
+   * @returns The payee, or `null` if the Account is not a stash. The payee's `account` is `null` if the
+   *   stash's rewards are not paid to anyone
    */
   public async getPayee(callback: SubCallback<StakingPayee | null>): Promise<UnsubCallback>;
 

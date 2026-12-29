@@ -253,7 +253,7 @@ describe('Staking namespace', () => {
       });
     });
 
-    it('should return null for None payee', async () => {
+    it('should return no account for a stash whose rewards are not paid', async () => {
       dsMockUtils.createQueryMock('staking', 'payee', {
         returnValue: dsMockUtils.createMockOption(dsMockUtils.createMockRewardDestination('None')),
       });
@@ -265,7 +265,7 @@ describe('Staking namespace', () => {
 
       const result = await staking.getPayee();
 
-      expect(result).toBeNull();
+      expect(result).toEqual({ account: null, autoStaked: false });
     });
 
     it('should return null for no controller', async () => {
