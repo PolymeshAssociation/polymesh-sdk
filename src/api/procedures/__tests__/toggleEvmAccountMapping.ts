@@ -27,6 +27,14 @@ describe('toggleEvmAccountMapping procedure', () => {
   ethAccountId.set(new Uint8Array(12).fill(0xee), 20);
   const ethDerivedAddress = encodeAddress(ethAccountId, ss58Format.toNumber());
 
+  const multiSigAccountId = new Uint8Array(32).fill(2);
+  const multiSigAddress = encodeAddress(multiSigAccountId, ss58Format.toNumber());
+  const multiSigEvmAddress = ethereumEncode(keccakAsU8a(multiSigAccountId).subarray(12));
+
+  const actAs = (address: string): void => {
+    mockContext.getActingAccount.mockResolvedValue(entityMockUtils.getAccountInstance({ address }));
+  };
+
   beforeAll(() => {
     dsMockUtils.initMocks();
     procedureMockUtils.initMocks();
@@ -35,7 +43,7 @@ describe('toggleEvmAccountMapping procedure', () => {
 
   beforeEach(() => {
     mockContext = dsMockUtils.getContextInstance({ ss58Format });
-    mockContext.getSigningAddress.mockReturnValue(nativeAddress);
+    actAs(nativeAddress);
   });
 
   afterEach(() => {
@@ -87,7 +95,7 @@ describe('toggleEvmAccountMapping procedure', () => {
     const proc = procedureMockUtils.getInstance<ToggleEvmAccountMappingParams, void>(mockContext);
 
     return expect(prepareToggleEvmAccountMapping.call(proc, { map: true })).rejects.toThrow(
-      'The signing Account is already mapped to its Ethereum address'
+      'The Account is already mapped to its Ethereum address'
     );
   });
 
@@ -99,12 +107,37 @@ describe('toggleEvmAccountMapping procedure', () => {
     const proc = procedureMockUtils.getInstance<ToggleEvmAccountMappingParams, void>(mockContext);
 
     return expect(prepareToggleEvmAccountMapping.call(proc, { map: false })).rejects.toThrow(
-      'The signing Account is not mapped to its Ethereum address'
+      'The Account is not mapped to its Ethereum address'
     );
   });
 
-  it('should throw an error if the signing Account is Ethereum-derived', async () => {
-    mockContext.getSigningAddress.mockReturnValue(ethDerivedAddress);
+  it('should check the mapping of the MultiSig when the signing Account is one of its signers', async () => {
+    mockContext.getSigningAddress.mockReturnValue(nativeAddress);
+    actAs(multiSigAddress);
+
+    // the signer is mapped and the MultiSig is not
+    const originalAccountMock = dsMockUtils.createQueryMock('revive', 'originalAccount');
+    originalAccountMock.mockImplementation((evmAddress: string) =>
+      Promise.resolve(
+        evmAddress === derivedEvmAddress
+          ? dsMockUtils.createMockOption(dsMockUtils.createMockAccountId(nativeAddress))
+          : dsMockUtils.createMockOption()
+      )
+    );
+    const transaction = dsMockUtils.createTxMock('revive', 'mapAccount');
+    const proc = procedureMockUtils.getInstance<ToggleEvmAccountMappingParams, void>(mockContext);
+
+    const result = await prepareToggleEvmAccountMapping.call(proc, { map: true });
+
+    expect(result).toEqual({ transaction, resolver: undefined });
+    expect(originalAccountMock).toHaveBeenCalledWith(multiSigEvmAddress);
+    await expect(prepareToggleEvmAccountMapping.call(proc, { map: false })).rejects.toThrow(
+      'The Account is not mapped to its Ethereum address'
+    );
+  });
+
+  it('should throw an error if the Account is Ethereum-derived', async () => {
+    actAs(ethDerivedAddress);
 
     const originalAccountMock = dsMockUtils.createQueryMock('revive', 'originalAccount', {
       returnValue: dsMockUtils.createMockOption(),

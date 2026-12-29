@@ -90,8 +90,11 @@ export class Subsidies extends Namespace<Account> {
    * Get pending subsidies (for which this Account is the beneficiary) that have been authorised but not yet accepted.
    */
   public getPendingSubsidies(): Promise<SubsidyWithAllowance[]> {
-    const { context } = this;
+    const {
+      context,
+      parent: { address },
+    } = this;
 
-    return context.getPendingSubsidies();
+    return context.getPendingSubsidies(address);
   }
 }

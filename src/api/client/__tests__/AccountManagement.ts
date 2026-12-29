@@ -282,7 +282,9 @@ describe('AccountManagement class', () => {
       context = dsMockUtils.getContextInstance({ ss58Format });
       accountManagement = new AccountManagement(context);
 
-      dsMockUtils.createQueryMock('multiSig', 'multiSigSigners', { returnValue: [] });
+      dsMockUtils.createQueryMock('multiSig', 'multiSigSignsRequired', {
+        returnValue: dsMockUtils.createMockU64(new BigNumber(0)),
+      });
     });
 
     it('should return the Account that mapped the address', async () => {
@@ -328,8 +330,8 @@ describe('AccountManagement class', () => {
 
     it('should return an Account object with the passed address', async () => {
       const params = { address: 'testAddress' };
-      dsMockUtils.createQueryMock('multiSig', 'multiSigSigners', {
-        returnValue: [],
+      dsMockUtils.createQueryMock('multiSig', 'multiSigSignsRequired', {
+        returnValue: dsMockUtils.createMockU64(new BigNumber(0)),
       });
 
       const result = await accountManagement.getAccount(params);
@@ -340,14 +342,28 @@ describe('AccountManagement class', () => {
 
     it('should return a MultiSig instance if the address is for a MultiSig', async () => {
       const params = { address: 'testAddress' };
-      dsMockUtils.createQueryMock('multiSig', 'multiSigSigners', {
-        entries: [[['someSignerAddress'], 'someSignerAddress']],
+      dsMockUtils.createQueryMock('multiSig', 'multiSigSignsRequired', {
+        returnValue: dsMockUtils.createMockU64(new BigNumber(2)),
       });
 
       const result = await accountManagement.getAccount(params);
 
       expect(result).toBeInstanceOf(MultiSig);
       expect(result.address).toBe(params.address);
+    });
+  });
+
+  describe('method: getEvmMappingDeposit', () => {
+    it('should return the deposit the chain takes to map an Account', () => {
+      dsMockUtils.setConstMock('revive', 'depositPerItem', {
+        returnValue: dsMockUtils.createMockBalance(new BigNumber(2_000_000)),
+      });
+      dsMockUtils.setConstMock('revive', 'depositPerByte', {
+        returnValue: dsMockUtils.createMockBalance(new BigNumber(10_000)),
+      });
+
+      // one storage item, holding a 20 byte address and a 32 byte Account
+      expect(accountManagement.getEvmMappingDeposit()).toEqual(new BigNumber(2.52));
     });
   });
 
