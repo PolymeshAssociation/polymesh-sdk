@@ -61,7 +61,7 @@ import {
   SubCallback,
   UnsubCallback,
 } from '~/types';
-import { Ensured, tuple } from '~/types/utils';
+import { Ensured } from '~/types/utils';
 import {
   isDidRegistrarRole,
   isIdentityRole,
@@ -78,7 +78,6 @@ import {
   assetToMeshAssetId,
   balanceToBigNumber,
   boolToBoolean,
-  corporateActionIdentifierToCaId,
   identityIdToString,
   middlewareDistributionPaymentToReceivedDistributionPayment,
   middlewareInstructionToHistoricInstruction,
@@ -956,7 +955,7 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    * @note this query can be potentially **SLOW** depending on which Assets this Identity has held
    */
   public async getPendingDistributions(): Promise<DistributionWithDetails[]> {
-    const { context, did } = this;
+    const { context } = this;
     let assets: FungibleAsset[] = [];
     let allFetched = false;
     let start: BigNumber | undefined;
@@ -971,7 +970,7 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
       assets = [...assets, ...data.map(({ asset }) => asset)];
     }
 
-    const distributions = await this.context.getDividendDistributionsForAssets({ assets });
+    const distributions = await context.getDividendDistributionsForAssets({ assets });
 
     const now = new Date();
 
@@ -979,11 +978,13 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
      * We filter distributions out if:
      *   - They have expired
      *   - They have not begun
+     *   - They owe this Identity nothing: it isn't a target, or held none of the Asset on the
+     *     record date
      *   - This Identity has already been paid
      */
     const distributionChecks = await Promise.all(
       distributions.map(async ({ distribution }) => {
-        const { expiryDate, asset, id: localId, paymentDate } = distribution;
+        const { expiryDate, paymentDate } = distribution;
 
         const isExpired = expiryDate && expiryDate < now;
         const hasNotStarted = paymentDate > now;
@@ -992,14 +993,9 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
           return false;
         }
 
-        const holderPaid = await context.polymeshApi.query.capitalDistribution.holderPaid(
-          tuple(
-            corporateActionIdentifierToCaId({ asset, localId }, context),
-            stringToIdentityId(did, context)
-          )
-        );
+        const participant = await distribution.getParticipant({ identity: this });
 
-        return !boolToBoolean(holderPaid);
+        return !!participant && !participant.paid;
       })
     );
     return distributions.filter((_, i) => distributionChecks[i]);
