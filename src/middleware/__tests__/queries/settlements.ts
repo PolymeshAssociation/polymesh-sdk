@@ -10,15 +10,18 @@ import {
   instructionEventsQuery,
   instructionsQuery,
   legsQuery,
-  withAllLegs,
+  withAllLegsAndAffirmations,
 } from '~/middleware/queries/settlements';
 import {
+  InstructionAffirmationsOrderBy,
   InstructionEventEnum,
+  InstructionEventsOrderBy,
   InstructionsOrderBy,
   InstructionStatusEnum,
   LegTypeEnum,
 } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
+import { InstructionReadiness } from '~/types';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 import * as utilsConversionModule from '~/utils/conversion';
 import * as utilsInternalModule from '~/utils/internal';
@@ -53,6 +56,13 @@ describe('instructionsQuery', () => {
     const printed = print(instructionsQuery({ id: new BigNumber(1) }).query);
 
     expect(printed).toContain('legs(orderBy: [LEG_INDEX_ASC])');
+  });
+
+  it('should read the affirmations and the failure reason of each instruction', () => {
+    const printed = print(instructionsQuery({ id: new BigNumber(1) }).query);
+
+    expect(printed).toContain('affirmations(orderBy: [ID_ASC])');
+    expect(printed).toContain('failureReason');
   });
 });
 
@@ -103,6 +113,10 @@ describe('legsQuery', () => {
 describe('buildHistoricalInstructionsQueryFilter', () => {
   let context: Context;
   let getAssetIdForMiddlewareSpy: jest.SpyInstance;
+
+  beforeAll(() => {
+    dsMockUtils.initMocks();
+  });
 
   beforeEach(() => {
     context = dsMockUtils.getContextInstance();
@@ -222,6 +236,158 @@ describe('buildHistoricalInstructionsQueryFilter', () => {
 
     expect(result.args).toBe('($start: Int,$size: Int,$status: InstructionStatusEnum!)');
     expect(result.filter).toBe('filter: { status: { equalTo: $status } }');
+  });
+
+  it('should match any of several statuses', async () => {
+    const status = [InstructionStatusEnum.Failed, InstructionStatusEnum.Locked];
+    const result = await buildHistoricalInstructionsQueryFilter({ status }, context);
+
+    expect(result.args).toBe('($start: Int,$size: Int,$status: [InstructionStatusEnum!]!)');
+    expect(result.filter).toBe('filter: { status: { in: $status } }');
+    expect(result.variables.status).toEqual(status);
+  });
+
+  it('should find what a party still has to affirm, only while it can be affirmed', async () => {
+    const result = await buildHistoricalInstructionsQueryFilter(
+      { pendingParty: 'someDid' },
+      context
+    );
+
+    expect(result.args).toBe('($start: Int,$size: Int,$pendingParty: String!)');
+    // a rejected instruction keeps its pending affirmations in the middleware
+    expect(result.filter).toBe(
+      'filter: { and: [{ status: { in: [Created, Failed] } }, { affirmations: { some: { isMediator: { equalTo: false }, status: { equalTo: Pending }, identityId: { equalTo: $pendingParty } } } }] }'
+    );
+    expect(result.variables).toMatchObject({ pendingParty: 'someDid' });
+  });
+
+  it('should find what a holder, or any of several, still has to affirm', async () => {
+    const toMiddlewareHolderSpy = jest.spyOn(
+      utilsConversionModule,
+      'assetHolderLikeToMiddlewareHolder'
+    );
+    when(toMiddlewareHolderSpy)
+      .calledWith('someAddress', context)
+      .mockReturnValue({ accountId: 'someAddress' });
+    when(toMiddlewareHolderSpy)
+      .calledWith('otherDid', context)
+      .mockReturnValue({ portfolioId: 'otherDid/0' });
+
+    const expectedFilter =
+      'filter: { and: [{ status: { in: [Created, Failed] } }, { affirmations: { some: { isMediator: { equalTo: false }, status: { equalTo: Pending }, or: [{ portfolioId: { in: $pendingPortfolios } }, { accountId: { in: $pendingAccounts } }] } } }] }';
+
+    let result = await buildHistoricalInstructionsQueryFilter(
+      { pendingHolder: ['someAddress', 'otherDid'] },
+      context
+    );
+
+    expect(result.args).toBe(
+      '($start: Int,$size: Int,$pendingPortfolios: [String!]!,$pendingAccounts: [String!]!)'
+    );
+    expect(result.filter).toBe(expectedFilter);
+    expect(result.variables).toMatchObject({
+      pendingPortfolios: ['otherDid/0'],
+      pendingAccounts: ['someAddress'],
+    });
+
+    result = await buildHistoricalInstructionsQueryFilter(
+      { pendingHolder: 'someAddress' },
+      context
+    );
+
+    expect(result.filter).toBe(expectedFilter);
+    expect(result.variables).toMatchObject({
+      pendingPortfolios: [],
+      pendingAccounts: ['someAddress'],
+    });
+
+    toMiddlewareHolderSpy.mockRestore();
+  });
+
+  describe('filters that depend on the time', () => {
+    const now = new Date('2026-01-01T12:00:00.000Z');
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now });
+      dsMockUtils.setConstMock('settlement', 'maximumLockPeriod', {
+        returnValue: dsMockUtils.createMockU64(new BigNumber(60 * 60 * 1000)),
+      });
+      dsMockUtils.setConstMock('settlement', 'relockCooldown', {
+        returnValue: dsMockUtils.createMockU64(new BigNumber(10 * 60 * 1000)),
+      });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const allAffirmed =
+      '{ affirmations: { none: { or: [{ status: { equalTo: Pending } }, { isMediator: { equalTo: true }, expiry: { lessThanOrEqualTo: $now } }] } } }, { legs: { none: { legType: { equalTo: OffChain }, offChainReceiptsExist: false } } }';
+
+    it('should count a mediator whose affirmation has expired as still owing it', async () => {
+      const result = await buildHistoricalInstructionsQueryFilter(
+        { pendingMediator: 'someDid' },
+        context
+      );
+
+      expect(result.args).toBe(
+        '($start: Int,$size: Int,$pendingMediator: String!,$now: Datetime!)'
+      );
+      expect(result.filter).toBe(
+        'filter: { and: [{ status: { in: [Created, Failed] } }, { affirmations: { some: { isMediator: { equalTo: true }, identityId: { equalTo: $pendingMediator }, or: [{ status: { equalTo: Pending } }, { expiry: { lessThanOrEqualTo: $now } }] } } }] }'
+      );
+      expect(result.variables).toMatchObject({
+        pendingMediator: 'someDid',
+        now: '2026-01-01T12:00:00.000',
+      });
+    });
+
+    it('should find the instructions that can be executed', async () => {
+      const result = await buildHistoricalInstructionsQueryFilter(
+        { readyFor: InstructionReadiness.Execution },
+        context
+      );
+
+      expect(result.args).toBe(
+        '($start: Int,$size: Int,$now: Datetime!,$latestBlock: Int!,$lockedAfter: Datetime!)'
+      );
+      expect(result.filter).toBe(
+        `filter: { and: [{ or: [{ and: [{ or: [{ status: { equalTo: Failed } }, { status: { equalTo: Created }, type: { equalTo: SettleManual }, endAfterBlock: { lessThanOrEqualTo: $latestBlock } }] }, ${allAffirmed}] }, { status: { equalTo: Locked }, updatedEvent: { block: { datetime: { greaterThan: $lockedAfter } } } }] }] }`
+      );
+      expect(result.variables).toMatchObject({
+        now: '2026-01-01T12:00:00.000',
+        latestBlock: 100,
+        lockedAfter: '2026-01-01T11:00:00.000',
+      });
+    });
+
+    it('should find the instructions that can be locked', async () => {
+      const result = await buildHistoricalInstructionsQueryFilter(
+        { readyFor: InstructionReadiness.Lock },
+        context
+      );
+
+      expect(result.args).toBe(
+        '($start: Int,$size: Int,$now: Datetime!,$unlockedAfter: Datetime!,$lockedBefore: Datetime!)'
+      );
+      expect(result.filter).toBe(
+        `filter: { and: [{ type: { equalTo: SettleAfterLock } }, { or: [{ status: { in: [Created, Failed] }, events: { none: { event: { equalTo: InstructionUnlocked }, createdEvent: { block: { datetime: { greaterThan: $unlockedAfter } } } } } }, { status: { equalTo: Locked }, updatedEvent: { block: { datetime: { lessThanOrEqualTo: $lockedBefore } } } }] }, ${allAffirmed}] }`
+      );
+      expect(result.variables).toMatchObject({
+        now: '2026-01-01T12:00:00.000',
+        unlockedAfter: '2026-01-01T11:50:00.000',
+        lockedBefore: '2026-01-01T10:50:00.000',
+      });
+    });
+
+    it('should declare what two filters share only once', async () => {
+      const { args } = await buildHistoricalInstructionsQueryFilter(
+        { pendingMediator: 'someDid', readyFor: InstructionReadiness.Lock },
+        context
+      );
+
+      expect(args.match(/\$now:/g)).toHaveLength(1);
+    });
   });
 
   it('should create the correct graphql filter with mediator', async () => {
@@ -377,9 +543,30 @@ describe('instructionEventsQuery', () => {
       start: 2,
     });
   });
+
+  it('should read who acted, and decide the order of the rows one event creates', () => {
+    const instructionId = new BigNumber(1);
+    let printed = print(instructionEventsQuery({ instructionId }).query);
+
+    expect(printed).toContain('signerId');
+    expect(printed).toContain('failureReason');
+    // the mediators of an instruction are one event and a row each, so `createdEventId` ties
+    expect(printed).toContain('orderBy: [CREATED_EVENT_ID_DESC, ID_DESC]');
+
+    printed = print(
+      instructionEventsQuery(
+        { instructionId },
+        undefined,
+        undefined,
+        InstructionEventsOrderBy.CreatedEventIdAsc
+      ).query
+    );
+
+    expect(printed).toContain('orderBy: [CREATED_EVENT_ID_ASC, ID_ASC]');
+  });
 });
 
-describe('withAllLegs', () => {
+describe('withAllLegsAndAffirmations', () => {
   let context: Context;
 
   beforeAll(() => {
@@ -401,36 +588,66 @@ describe('withAllLegs', () => {
   const legsUpTo = (count: number): { legIndex: number }[] =>
     Array.from({ length: count }, (_, legIndex) => ({ legIndex }));
 
-  it('should keep the legs of an instruction that the middleware returned whole', async () => {
-    const instruction = { id: '0000000001', legs: { nodes: legsUpTo(2), totalCount: 2 } };
+  const affirmationsUpTo = (count: number): { identityId: string }[] =>
+    Array.from({ length: count }, (_, index) => ({ identityId: `did${index}` }));
 
-    const result = await withAllLegs([instruction] as never[], context);
+  it('should keep the rows of an instruction that the middleware returned whole', async () => {
+    const instruction = {
+      id: '0000000001',
+      legs: { nodes: legsUpTo(2), totalCount: 2 },
+      affirmations: { nodes: affirmationsUpTo(3), totalCount: 3 },
+    };
+
+    const result = await withAllLegsAndAffirmations([instruction] as never[], context);
 
     expect(result).toEqual([instruction]);
     expect(context.queryMiddleware).not.toHaveBeenCalled();
   });
 
-  it('should read every leg of an instruction the middleware cut short', async () => {
+  it('should read every leg and affirmation of an instruction the middleware cut short', async () => {
     const instructionId = new BigNumber(7);
-    const whole = { id: '0000000001', legs: { nodes: legsUpTo(1), totalCount: 1 } };
-    const cut = { id: '0000000007', legs: { nodes: legsUpTo(100), totalCount: 120 } };
+    const whole = {
+      id: '0000000001',
+      legs: { nodes: legsUpTo(1), totalCount: 1 },
+      affirmations: { nodes: affirmationsUpTo(2), totalCount: 2 },
+    };
+    const cut = {
+      id: '0000000007',
+      legs: { nodes: legsUpTo(100), totalCount: 120 },
+      affirmations: { nodes: affirmationsUpTo(100), totalCount: 130 },
+    };
+    const pageSize = new BigNumber(100);
 
     dsMockUtils.createApolloMultipleQueriesMock([
-      {
-        query: legsQuery({ instructionId }, new BigNumber(100), new BigNumber(0)),
-        returnData: { legs: { nodes: legsUpTo(100), totalCount: 120 } },
-      },
-      {
-        query: legsQuery({ instructionId }, new BigNumber(100), new BigNumber(100)),
+      ...[0, 100].map(start => ({
+        query: legsQuery({ instructionId }, pageSize, new BigNumber(start)),
         returnData: {
-          legs: { nodes: legsUpTo(120).slice(100), totalCount: 120 },
+          legs: { nodes: legsUpTo(120).slice(start, start + 100), totalCount: 120 },
         },
-      },
+      })),
+      ...[0, 100].map(start => ({
+        query: instructionAffirmationsQuery(
+          { instructionId },
+          pageSize,
+          new BigNumber(start),
+          InstructionAffirmationsOrderBy.IdAsc
+        ),
+        returnData: {
+          instructionAffirmations: {
+            nodes: affirmationsUpTo(130).slice(start, start + 100),
+            totalCount: 130,
+          },
+        },
+      })),
     ]);
 
-    const result = await withAllLegs([whole, cut] as never[], context);
+    const result = await withAllLegsAndAffirmations([whole, cut] as never[], context);
 
-    expect(result[0]).toBe(whole);
-    expect(result[1]).toEqual({ ...cut, legs: { nodes: legsUpTo(120), totalCount: 120 } });
+    expect(result[0]).toEqual(whole);
+    expect(result[1]).toEqual({
+      ...cut,
+      legs: { nodes: legsUpTo(120), totalCount: 120 },
+      affirmations: { nodes: affirmationsUpTo(130), totalCount: 130 },
+    });
   });
 });

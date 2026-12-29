@@ -35,6 +35,8 @@ export {
   ExtrinsicsOrderBy,
   HoldingsOrderBy,
   HoldReason,
+  InstructionEventEnum,
+  InstructionEventsOrderBy,
   InstructionsOrderBy,
   InstructionStatusEnum,
   InvestmentsOrderBy,

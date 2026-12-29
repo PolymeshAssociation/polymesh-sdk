@@ -9,6 +9,7 @@ import {
   NumberedPortfolio,
   Venue,
 } from '~/internal';
+import { InstructionEventEnum } from '~/middleware/types';
 import { Account, EventIdentifier, NftCollection } from '~/types';
 
 export enum InstructionStatus {
@@ -167,6 +168,57 @@ export type MediatorAffirmation = {
    */
   expiry?: Date | undefined;
 };
+
+/**
+ * Why an execution of an Instruction failed
+ */
+export interface InstructionFailureReason {
+  /**
+   * the dispatch error: `section.Name` for a pallet's error, such as
+   *   `settlement.FailedAssetTransferringConditions`, otherwise the error's own name, such as
+   *   `BadOrigin`
+   */
+  errorType: string;
+  /**
+   * the error's documentation, or what the error carries; null when it has neither
+   */
+  details: string | null;
+}
+
+/**
+ * Something that happened to an Instruction
+ */
+export interface HistoricInstructionEvent {
+  /**
+   * What happened, for example `InstructionEventEnum.InstructionAffirmed`
+   */
+  eventId: InstructionEventEnum;
+  /**
+   * The Identity that acted, or the mediator for an event about one. It can be the custodian of
+   *   `holder` and not its owner. `null` if it was not done by an Identity
+   */
+  identity: Identity | null;
+  /**
+   * The Account that signed the transaction. `null` if there was none, as for a scheduled execution
+   */
+  signer: Account | null;
+  /**
+   * The portfolio or Account whose affirmation was given or withdrawn. `null` for any other event
+   */
+  holder: AssetHolder | null;
+  /**
+   * The receipt that affirmed an off-chain leg. `null` for any other event
+   */
+  offChainReceipt: { legId: BigNumber; uid: BigNumber; signer: Account } | null;
+  /**
+   * Why the execution failed. `null` for any other event
+   */
+  failureReason: InstructionFailureReason | null;
+  /**
+   * Where the event is on the chain
+   */
+  event: EventIdentifier;
+}
 
 export interface GroupedInstructions {
   /**

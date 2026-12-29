@@ -30,7 +30,10 @@ import {
 import { assetHoldersQuery, heldNftsQuery, nftHoldersQuery } from '~/middleware/queries/assets';
 import { trustingAssetsQuery } from '~/middleware/queries/claims';
 import { distributionPaymentsQuery } from '~/middleware/queries/distributions';
-import { historicalInstructionsQuery, withAllLegs } from '~/middleware/queries/settlements';
+import {
+  historicalInstructionsQuery,
+  withAllLegsAndAffirmations,
+} from '~/middleware/queries/settlements';
 import { AssetHoldersOrderBy, DistributionPaymentsOrderBy, Query } from '~/middleware/types';
 import {
   Asset,
@@ -1250,7 +1253,7 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
       },
     } = await context.queryMiddleware<Ensured<Query, 'instructions'>>(query);
 
-    const instructionsResult = await withAllLegs(nodes, context);
+    const instructionsResult = await withAllLegsAndAffirmations(nodes, context);
 
     const count = new BigNumber(totalCount);
     const next = calculateNextKey(count, instructionsResult.length, filter?.start);

@@ -120,6 +120,7 @@ import {
   Portfolio,
 } from '~/internal';
 import {
+  AffirmStatusEnum,
   AssetTransaction,
   AuthTypeEnum,
   Block,
@@ -5433,6 +5434,8 @@ describe('middlewareInstructionToHistoricInstruction', () => {
       legs: {
         nodes: legs1,
       },
+      mediators: [],
+      affirmations: { nodes: [] },
     } as unknown as Instruction;
 
     let resultLeg: Leg;
@@ -5469,6 +5472,8 @@ describe('middlewareInstructionToHistoricInstruction', () => {
       legs: {
         nodes: legs2,
       },
+      mediators: [],
+      affirmations: { nodes: [] },
     } as unknown as Instruction;
 
     result = middlewareInstructionToHistoricInstruction(instruction, context);
@@ -5507,6 +5512,8 @@ describe('middlewareInstructionToHistoricInstruction', () => {
       legs: {
         nodes: legs3,
       },
+      mediators: [],
+      affirmations: { nodes: [] },
     } as unknown as Instruction;
 
     result = middlewareInstructionToHistoricInstruction(instruction, context);
@@ -5537,6 +5544,8 @@ describe('middlewareInstructionToHistoricInstruction', () => {
       tradeDate: '2024-03-05T10:00:00',
       valueDate: null,
       legs: { nodes: [] },
+      mediators: [],
+      affirmations: { nodes: [] },
     } as unknown as Instruction;
 
     let result = middlewareInstructionToHistoricInstruction(instruction, context);
@@ -5551,6 +5560,107 @@ describe('middlewareInstructionToHistoricInstruction', () => {
 
     expect(result.tradeDate).toBeNull();
     expect(result.valueDate).toEqual(new Date('2024-03-06T12:30:00Z'));
+  });
+
+  it('should give the parties, affirmations, mediators and failure reason', () => {
+    const context = dsMockUtils.getContextInstance();
+    const instruction = {
+      id: '1',
+      createdEvent: {
+        block: { blockId: 1, hash: 'someHash', datetime: '2024-03-01T00:00:00' },
+      },
+      status: InstructionStatusEnum.Failed,
+      type: InstructionType.SettleOnAffirmation,
+      failureReason: { errorType: 'settlement.FailedToExecute', details: '' },
+      mediators: ['mediator1', 'mediator2', 'mediator3'],
+      legs: {
+        nodes: [
+          {
+            legType: LegTypeEnum.OffChain,
+            ticker: 'TICKER',
+            amount: '1000000',
+            fromId: 'sender',
+            toId: 'receiver',
+          },
+        ],
+      },
+      affirmations: {
+        nodes: [
+          {
+            identityId: 'sender',
+            portfolioId: 'sender/2',
+            status: AffirmStatusEnum.Affirmed,
+            isMediator: false,
+          },
+          {
+            identityId: 'owner',
+            accountId: DUMMY_ACCOUNT_ID,
+            status: AffirmStatusEnum.Pending,
+            isMediator: false,
+          },
+          // a claimed off-chain receipt
+          { identityId: 'claimer', status: AffirmStatusEnum.Affirmed, isMediator: false },
+          {
+            identityId: 'mediator1',
+            status: AffirmStatusEnum.Affirmed,
+            isMediator: true,
+            expiry: '2024-03-06T12:30:00',
+          },
+          { identityId: 'mediator2', status: AffirmStatusEnum.Pending, isMediator: true },
+        ],
+      },
+    } as unknown as Instruction;
+
+    const result = middlewareInstructionToHistoricInstruction(instruction, context);
+
+    expect(result.parties.map(({ did }) => did)).toEqual([
+      'sender',
+      'receiver',
+      'owner',
+      'claimer',
+    ]);
+    expect(result.affirmations).toEqual([
+      {
+        party: expect.objectContaining({ did: 'sender' }),
+        portfolio: expect.objectContaining({ id: new BigNumber(2) }),
+        status: AffirmationStatus.Affirmed,
+      },
+      {
+        party: expect.objectContaining({ address: DUMMY_ACCOUNT_ID }),
+        status: AffirmationStatus.Pending,
+      },
+      {
+        party: expect.objectContaining({ did: 'claimer' }),
+        status: AffirmationStatus.Affirmed,
+      },
+    ]);
+    expect(result.mediators).toEqual([
+      {
+        identity: expect.objectContaining({ did: 'mediator1' }),
+        status: AffirmationStatus.Affirmed,
+        expiry: new Date('2024-03-06T12:30:00Z'),
+      },
+      {
+        identity: expect.objectContaining({ did: 'mediator2' }),
+        status: AffirmationStatus.Pending,
+        expiry: undefined,
+      },
+      {
+        identity: expect.objectContaining({ did: 'mediator3' }),
+        status: AffirmationStatus.Pending,
+        expiry: undefined,
+      },
+    ]);
+    expect(result.failureReason).toEqual({
+      errorType: 'settlement.FailedToExecute',
+      details: null,
+    });
+    expect(
+      middlewareInstructionToHistoricInstruction(
+        { ...instruction, failureReason: null } as Instruction,
+        context
+      ).failureReason
+    ).toBeNull();
   });
 });
 

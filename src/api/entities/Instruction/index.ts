@@ -7,6 +7,7 @@ import BigNumber from 'bignumber.js';
 
 import {
   AffirmationStatus,
+  HistoricInstructionEvent,
   InstructionAffirmation,
   InstructionDetails,
   InstructionRelockStatus,
@@ -34,12 +35,14 @@ import {
 } from '~/internal';
 import {
   instructionAffirmationsQuery,
+  instructionEventsQuery,
   instructionsQuery,
   legsQuery,
 } from '~/middleware/queries/settlements';
 import {
   Instruction as MiddlewareInstruction,
-  InstructionAffirmation as MiddlewareInstructionAffirmation,
+  InstructionEventEnum,
+  InstructionEventsOrderBy,
   InstructionStatusEnum,
   Leg as MiddlewareLeg,
   LegTypeEnum,
@@ -83,15 +86,15 @@ import {
   meshLegStatusToLegStatus,
   meshNftToNftId,
   meshSettlementTypeToEndCondition,
-  middlewareAffirmStatusToAffirmationStatus,
+  middlewareAffirmationsToMediatorAffirmations,
+  middlewareAffirmationToInstructionAffirmation,
   middlewareDateToDate,
   middlewareEventToEventIdentifier,
+  middlewareInstructionEventToHistoricInstructionEvent,
   middlewareInstructionStatusToInstructionStatus,
   middlewareInstructionToInstructionEndCondition,
   middlewareLegToLeg,
-  middlewarePortfolioToPortfolio,
   momentToDate,
-  portfolioIdStringToPortfolio,
   stringToBytes,
   tickerToString,
   u32ToBigNumber,
@@ -734,29 +737,9 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
 
       const count = new BigNumber(totalCount);
 
-      const data = affirmations.map(affirmation => {
-        const { identityId, accountId, portfolioId, status } = affirmation;
-
-        if (accountId) {
-          return {
-            party: new Account({ address: accountId }, context),
-            status: middlewareAffirmStatusToAffirmationStatus(status),
-          };
-        }
-        // a claimed off-chain receipt is affirmed by an Identity, with no Account or portfolio
-        return {
-          party: new Identity({ did: identityId }, context),
-          ...(portfolioId
-            ? {
-                portfolio: middlewarePortfolioToPortfolio(
-                  portfolioIdStringToPortfolio(portfolioId),
-                  context
-                ),
-              }
-            : {}),
-          status: middlewareAffirmStatusToAffirmationStatus(status),
-        };
-      });
+      const data = affirmations.map(affirmation =>
+        middlewareAffirmationToInstructionAffirmation(affirmation, context)
+      );
 
       const next = calculateNextKey(count, data.length, start);
       return {
@@ -1206,30 +1189,11 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
         ),
       ]);
 
-      const getMediatorAffirmationStatus = (
-        mediatorAffirmation?: MiddlewareInstructionAffirmation
-      ): Omit<MediatorAffirmation, 'identity'> => {
-        if (mediatorAffirmation) {
-          const status = middlewareAffirmStatusToAffirmationStatus(mediatorAffirmation.status);
-          return {
-            status,
-            expiry: mediatorAffirmation.expiry
-              ? middlewareDateToDate(mediatorAffirmation.expiry)
-              : undefined,
-          };
-        }
-        return { status: AffirmationStatus.Pending };
-      };
-
-      return (mediators as string[]).map(mediator => {
-        const affirmation = mediatorAffirmations.find(
-          mediatorAffirmation => mediatorAffirmation.identityId === mediator
-        );
-        return {
-          identity: new Identity({ did: mediator }, context),
-          ...getMediatorAffirmationStatus(affirmation),
-        } as MediatorAffirmation;
-      });
+      return middlewareAffirmationsToMediatorAffirmations(
+        mediators as string[],
+        mediatorAffirmations,
+        context
+      );
     }
 
     const rawId = bigNumberToU64(id, context);
@@ -1245,6 +1209,56 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
 
       return { identity, status, expiry };
     });
+  }
+
+  /**
+   * Retrieve what has happened to this Instruction, such as it being created, affirmed, locked or
+   *   executed: one row per event, with who did it. Newest first unless `opts.orderBy` says otherwise
+   *
+   * @param opts.eventId - filters results by event
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
+   *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
+   *   that paging cannot repeat or skip a row
+   *
+   * @note naming the mediators gives one row for each of them
+   * @note uses the middleware V2
+   * @note supports pagination
+   */
+  public async getHistory(
+    opts: MiddlewarePaginationOptions & {
+      eventId?: InstructionEventEnum;
+      orderBy?: InstructionEventsOrderBy | InstructionEventsOrderBy[];
+    } = {}
+  ): Promise<ResultSet<HistoricInstructionEvent>> {
+    const { context, id } = this;
+    const { eventId, size, start, orderBy } = opts;
+
+    const {
+      data: {
+        instructionEvents: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'instructionEvents'>>(
+      instructionEventsQuery(
+        { instructionId: id, ...(eventId ? { event: eventId } : {}) },
+        size,
+        start,
+        orderBy
+      )
+    );
+
+    const data = nodes.map(node =>
+      middlewareInstructionEventToHistoricInstructionEvent(node, context)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data,
+      next: calculateNextKey(count, data.length, start),
+      count,
+    };
   }
 
   /**

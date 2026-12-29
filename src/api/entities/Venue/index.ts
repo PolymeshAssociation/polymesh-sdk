@@ -12,7 +12,7 @@ import {
   PolymeshError,
   updateVenueSigners,
 } from '~/internal';
-import { instructionsQuery, withAllLegs } from '~/middleware/queries/settlements';
+import { instructionsQuery, withAllLegsAndAffirmations } from '~/middleware/queries/settlements';
 import { InstructionsOrderBy, Query } from '~/middleware/types';
 import {
   AddInstructionParams,
@@ -281,7 +281,7 @@ export class Venue extends Entity<UniqueIdentifiers, string> {
       )
     );
 
-    const instructionsResult = await withAllLegs(nodes, context);
+    const instructionsResult = await withAllLegsAndAffirmations(nodes, context);
 
     const data = instructionsResult.map(middlewareInstruction =>
       middlewareInstructionToHistoricInstruction(middlewareInstruction, context)

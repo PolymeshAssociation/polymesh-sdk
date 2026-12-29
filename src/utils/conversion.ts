@@ -162,6 +162,8 @@ import {
   DistributionPayment as MiddlewareDistributionPayment,
   Event as MiddlewareEvent,
   Instruction as MiddlewareInstruction,
+  InstructionAffirmation as MiddlewareInstructionAffirmation,
+  InstructionEvent as MiddlewareInstructionEvent,
   InstructionStatusEnum,
   InstructionTypeEnum,
   Leg as MiddlewareLeg,
@@ -223,6 +225,7 @@ import {
   FungiblePortfolioMovement,
   HistoricHolderTransaction,
   HistoricInstruction,
+  HistoricInstructionEvent,
   IdentityCondition,
   IdentityWithClaims,
   InputCondition,
@@ -232,7 +235,9 @@ import {
   InputStatClaim,
   InputStatType,
   InputTrustedClaimIssuer,
+  InstructionAffirmation,
   InstructionEndCondition,
+  InstructionFailureReason,
   InstructionStatus,
   InstructionType,
   KnownAssetType,
@@ -5054,6 +5059,114 @@ export function middlewareInstructionToInstructionEndCondition(
 /**
  * @hidden
  */
+export function middlewareAffirmationToInstructionAffirmation(
+  affirmation: Pick<
+    MiddlewareInstructionAffirmation,
+    'identityId' | 'accountId' | 'portfolioId' | 'status'
+  >,
+  context: Context
+): InstructionAffirmation {
+  const { identityId, accountId, portfolioId } = affirmation;
+  const status = middlewareAffirmStatusToAffirmationStatus(affirmation.status);
+
+  if (accountId) {
+    return { party: new Account({ address: accountId }, context), status };
+  }
+
+  // a claimed off-chain receipt is affirmed by an Identity, with no Account or portfolio
+  return {
+    party: new Identity({ did: identityId }, context),
+    ...(portfolioId
+      ? {
+          portfolio: middlewarePortfolioToPortfolio(
+            portfolioIdStringToPortfolio(portfolioId),
+            context
+          ),
+        }
+      : {}),
+    status,
+  };
+}
+
+/**
+ * @hidden
+ *
+ * The affirmation of each of an Instruction's mediators. One with no affirmation in the middleware
+ *   has not affirmed
+ */
+export function middlewareAffirmationsToMediatorAffirmations(
+  mediators: string[],
+  affirmations: Pick<MiddlewareInstructionAffirmation, 'identityId' | 'status' | 'expiry'>[],
+  context: Context
+): MediatorAffirmation[] {
+  return mediators.map(did => {
+    const affirmation = affirmations.find(({ identityId }) => identityId === did);
+
+    return {
+      identity: new Identity({ did }, context),
+      status: affirmation
+        ? middlewareAffirmStatusToAffirmationStatus(affirmation.status)
+        : AffirmationStatus.Pending,
+      expiry: affirmation?.expiry ? middlewareDateToDate(affirmation.expiry) : undefined,
+    };
+  });
+}
+
+/**
+ * @hidden
+ */
+export function middlewareFailureReasonToInstructionFailureReason(
+  // the middleware's type for a JSON column is `any`
+  failureReason?: { errorType: string; details?: string | null } | null
+): InstructionFailureReason | null {
+  return failureReason
+    ? { errorType: failureReason.errorType, details: failureReason.details || null }
+    : null;
+}
+
+/**
+ * @hidden
+ */
+export function middlewareInstructionEventToHistoricInstructionEvent(
+  instructionEvent: MiddlewareInstructionEvent,
+  context: Context
+): HistoricInstructionEvent {
+  const {
+    event,
+    identityId,
+    signerId,
+    portfolioId,
+    accountId,
+    offChainReceipt,
+    failureReason,
+    createdEvent,
+  } = instructionEvent;
+
+  return {
+    eventId: event,
+    identity: identityId ? new Identity({ did: identityId }, context) : null,
+    signer: signerId ? new Account({ address: signerId }, context) : null,
+    holder:
+      portfolioId || accountId
+        ? middlewareSideToAssetHolder(portfolioId, accountId, context)
+        : null,
+    offChainReceipt: offChainReceipt
+      ? {
+          // a leg's id is `<instruction>/<leg index>`
+          legId: new BigNumber(offChainReceipt.legId!.split('/')[1]!),
+          uid: new BigNumber(offChainReceipt.uid),
+          signer: new Account({ address: offChainReceipt.signerId }, context),
+        }
+      : null,
+    failureReason: middlewareFailureReasonToInstructionFailureReason(failureReason),
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    event: middlewareEventToEventIdentifier(createdEvent!),
+  };
+}
+
+/**
+ * @hidden
+ */
 export function middlewareInstructionToHistoricInstruction(
   instruction: MiddlewareInstruction,
   context: Context
@@ -5068,8 +5181,18 @@ export function middlewareInstructionToHistoricInstruction(
     memo,
     createdEvent,
     venueId,
+    mediators,
+    affirmations: { nodes: affirmations },
+    failureReason,
   } = instruction;
   const { blockId, hash, datetime } = createdEvent!.block!;
+
+  const holderAffirmations = affirmations.filter(({ isMediator }) => !isMediator);
+  // the sides of an off-chain leg have no affirmation, and a receipt can be claimed by anyone
+  const parties = new Set([
+    ...legs.flatMap(({ fromId, toId }) => [fromId!, toId!]),
+    ...holderAffirmations.map(({ identityId }) => identityId),
+  ]);
 
   return {
     id: new BigNumber(instructionId),
@@ -5083,6 +5206,16 @@ export function middlewareInstructionToHistoricInstruction(
     venueId: venueId ? new BigNumber(venueId) : undefined,
     createdAt: middlewareDateToDate(datetime),
     legs: legs.map(leg => middlewareLegToLeg(leg, context)),
+    parties: [...parties].map(did => new Identity({ did }, context)),
+    affirmations: holderAffirmations.map(affirmation =>
+      middlewareAffirmationToInstructionAffirmation(affirmation, context)
+    ),
+    mediators: middlewareAffirmationsToMediatorAffirmations(
+      mediators as string[],
+      affirmations.filter(({ isMediator }) => isMediator),
+      context
+    ),
+    failureReason: middlewareFailureReasonToInstructionFailureReason(failureReason),
   };
   /* eslint-enable @typescript-eslint/no-non-null-assertion */
 }

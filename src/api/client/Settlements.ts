@@ -10,7 +10,10 @@ import {
   PolymeshError,
   Venue,
 } from '~/internal';
-import { historicalInstructionsQuery, withAllLegs } from '~/middleware/queries/settlements';
+import {
+  historicalInstructionsQuery,
+  withAllLegsAndAffirmations,
+} from '~/middleware/queries/settlements';
 import { Query } from '~/middleware/types';
 import {
   AddInstructionWithVenueIdParams,
@@ -153,7 +156,7 @@ export class Settlements {
       },
     } = await context.queryMiddleware<Ensured<Query, 'instructions'>>(query);
 
-    const instructionsResult = await withAllLegs(nodes, context);
+    const instructionsResult = await withAllLegsAndAffirmations(nodes, context);
 
     const data = instructionsResult.map(middlewareInstruction =>
       middlewareInstructionToHistoricInstruction(middlewareInstruction, context)

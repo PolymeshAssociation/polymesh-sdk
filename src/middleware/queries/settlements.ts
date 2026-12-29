@@ -17,15 +17,17 @@ import {
   InstructionEventsOrderBy,
   InstructionsOrderBy,
   InstructionStatusEnum,
+  InstructionTypeEnum,
   LegsOrderBy,
   LegTypeEnum,
 } from '~/middleware/types';
-import { AssetHolderLike, HistoricalInstructionFilters } from '~/types';
+import { AssetHolderLike, HistoricalInstructionFilters, InstructionReadiness } from '~/types';
 import { PaginatedQueryArgs } from '~/types/utils';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 import {
   assetHolderLikeToMiddlewareHolder,
   bigNumberToMiddlewareSequenceId,
+  u64ToBigNumber,
 } from '~/utils/conversion';
 import {
   allInOrder,
@@ -66,6 +68,18 @@ const instructionAttributes = `
           tradeDate
           valueDate
           mediators
+          failureReason
+          affirmations(orderBy: [${InstructionAffirmationsOrderBy.IdAsc}]) {
+            totalCount
+            nodes {
+              identityId
+              accountId
+              portfolioId
+              status
+              isMediator
+              expiry
+            }
+          }
           legs(orderBy: [${LegsOrderBy.LegIndexAsc}]) {
             totalCount
             nodes {
@@ -164,10 +178,17 @@ export interface LegsQueryFilters {
 type InstructionPartiesVariables = Partial<
   // `orderBy` is interpolated into the query, not sent as a variable, like `size` and `start`
   Record<
-    keyof Omit<HistoricalInstructionFilters, 'status' | 'size' | 'start' | 'orderBy'>,
+    | 'identity'
+    | 'asset'
+    | 'sender'
+    | 'receiver'
+    | 'senderHolder'
+    | 'receiverHolder'
+    | 'mediator'
+    | 'party',
     string
   > & {
-    status?: InstructionStatusEnum;
+    status?: InstructionStatusEnum | InstructionStatusEnum[];
     size?: number;
     start?: number;
   }
@@ -187,8 +208,13 @@ export function instructionEventsQuery(
     event: 'InstructionEventEnum',
   });
 
-  // `createdEventId` is `<block>/<event index>`, zero padded: block order, and unique
-  const ordering = orderByClause(orderBy, [InstructionEventsOrderBy.CreatedEventIdDesc]);
+  // the mediators of an instruction are one event with a row each, so `createdEventId` ties and
+  //   `id` decides
+  const ordering = orderByClause(
+    orderBy,
+    [InstructionEventsOrderBy.IdDesc],
+    [InstructionEventsOrderBy.CreatedEventIdDesc, InstructionEventsOrderBy.IdDesc]
+  );
 
   const query = gql`
     query InstructionEventsQuery
@@ -207,6 +233,8 @@ export function instructionEventsQuery(
           identityId
           accountId
           portfolioId
+          signerId
+          failureReason
           offChainReceiptId
           offChainReceipt {
             legId
@@ -372,31 +400,191 @@ export function legsQuery(
 /**
  * @hidden
  *
- * Give each instruction all of its legs. An instruction can have up to 120 legs (10 fungible,
- *   100 NFT and 10 off-chain), but the middleware returns at most 100 of them inside an
- *   instruction, so the legs of an instruction with more are read on their own
+ * Give each instruction all of its legs and affirmations. The middleware returns at most 100 of each
+ *   inside an instruction. An instruction can have up to 120 legs (10 fungible, 100 NFT and 10
+ *   off-chain) with a holder on each side, so those of an instruction with more are read on their own
  */
-export function withAllLegs<InstructionNode extends Pick<Instruction, 'id' | 'legs'>>(
-  instructions: InstructionNode[],
-  context: Context
-): Promise<InstructionNode[]> {
+export function withAllLegsAndAffirmations<
+  InstructionNode extends Pick<Instruction, 'id' | 'legs' | 'affirmations'>
+>(instructions: InstructionNode[], context: Context): Promise<InstructionNode[]> {
   return allInOrder(
     instructions.map(async instruction => {
-      const { id, legs } = instruction;
+      const { id, legs, affirmations } = instruction;
+      const instructionId = new BigNumber(id);
 
-      if (legs.totalCount <= legs.nodes.length) {
-        return instruction;
-      }
+      const [allLegs, allAffirmations] = await Promise.all([
+        legs.totalCount <= legs.nodes.length
+          ? legs.nodes
+          : queryAllMiddlewarePages(
+              context,
+              (size, start) => legsQuery({ instructionId }, size, start),
+              'legs'
+            ),
+        affirmations.totalCount <= affirmations.nodes.length
+          ? affirmations.nodes
+          : queryAllMiddlewarePages(
+              context,
+              (size, start) =>
+                instructionAffirmationsQuery(
+                  { instructionId },
+                  size,
+                  start,
+                  InstructionAffirmationsOrderBy.IdAsc
+                ),
+              'instructionAffirmations'
+            ),
+      ]);
 
-      const nodes = await queryAllMiddlewarePages(
-        context,
-        (size, start) => legsQuery({ instructionId: new BigNumber(id) }, size, start),
-        'legs'
-      );
-
-      return { ...instruction, legs: { ...legs, nodes } };
+      return {
+        ...instruction,
+        legs: { ...legs, nodes: allLegs },
+        affirmations: { ...affirmations, nodes: allAffirmations },
+      };
     })
   );
+}
+
+/**
+ * @hidden
+ *
+ * A condition on an instruction, with the variables it uses
+ */
+interface InstructionConditions {
+  clauses: string[];
+  /**
+   * the type and value of each variable, by name
+   */
+  variables: Record<string, { type: string; value: unknown }>;
+}
+
+/**
+ * The instructions that can still be affirmed. A rejected one keeps its pending affirmations in the
+ *   middleware
+ */
+const affirmableClause = `{ status: { in: [${InstructionStatusEnum.Created}, ${InstructionStatusEnum.Failed}] } }`;
+
+/**
+ * @hidden
+ *
+ * A moment, as the middleware compares its dates: in UTC with no zone marker
+ */
+function middlewareMoment(time: number): { type: string; value: string } {
+  return { type: 'Datetime!', value: new Date(time).toISOString().replace(/Z$/, '') };
+}
+
+/**
+ * @hidden
+ *
+ * The conditions for an affirmation that is still owed
+ */
+function pendingAffirmationConditions(
+  { pendingParty, pendingHolder, pendingMediator }: HistoricalInstructionFilters,
+  now: number,
+  context: Context
+): InstructionConditions {
+  const clauses: string[] = [];
+  const variables: InstructionConditions['variables'] = {};
+  const pendingStatus = `status: { equalTo: ${AffirmStatusEnum.Pending} }`;
+  const holderPending = `isMediator: { equalTo: false }, ${pendingStatus}`;
+
+  if (pendingParty) {
+    clauses.push(
+      `{ affirmations: { some: { ${holderPending}, identityId: { equalTo: $pendingParty } } } }`
+    );
+    variables.pendingParty = { type: 'String!', value: asDid(pendingParty) };
+  }
+
+  if (pendingHolder) {
+    const holders = (Array.isArray(pendingHolder) ? pendingHolder : [pendingHolder]).map(holder =>
+      assetHolderLikeToMiddlewareHolder(holder, context)
+    );
+
+    clauses.push(
+      `{ affirmations: { some: { ${holderPending}, or: [{ portfolioId: { in: $pendingPortfolios } }, { accountId: { in: $pendingAccounts } }] } } }`
+    );
+    variables.pendingPortfolios = {
+      type: '[String!]!',
+      value: holders.flatMap(holder => ('portfolioId' in holder ? [holder.portfolioId] : [])),
+    };
+    variables.pendingAccounts = {
+      type: '[String!]!',
+      value: holders.flatMap(holder => ('accountId' in holder ? [holder.accountId] : [])),
+    };
+  }
+
+  if (pendingMediator) {
+    clauses.push(
+      `{ affirmations: { some: { isMediator: { equalTo: true }, identityId: { equalTo: $pendingMediator }, or: [{ ${pendingStatus} }, { expiry: { lessThanOrEqualTo: $now } }] } } }`
+    );
+    variables.pendingMediator = { type: 'String!', value: asDid(pendingMediator) };
+    variables.now = middlewareMoment(now);
+  }
+
+  return { clauses: clauses.length ? [affirmableClause, ...clauses] : [], variables };
+}
+
+/**
+ * @hidden
+ *
+ * The conditions the chain checks before it executes or locks an instruction, as far as the
+ *   middleware holds what they need
+ */
+async function readinessConditions(
+  readyFor: InstructionReadiness,
+  now: number,
+  context: Context
+): Promise<InstructionConditions> {
+  const {
+    polymeshApi: {
+      consts: {
+        settlement: { maximumLockPeriod, relockCooldown },
+      },
+    },
+  } = context;
+  const lockPeriod = u64ToBigNumber(maximumLockPeriod).toNumber();
+
+  // an off-chain leg has no affirmation of its own: it is affirmed once its receipt is claimed
+  const allAffirmed = `{ affirmations: { none: { or: [{ status: { equalTo: ${AffirmStatusEnum.Pending} } }, { isMediator: { equalTo: true }, expiry: { lessThanOrEqualTo: $now } }] } } }, { legs: { none: { legType: { equalTo: ${LegTypeEnum.OffChain} }, offChainReceiptsExist: false } } }`;
+  // nothing updates a locked instruction until it is unlocked or executed, so its last update is
+  //   when it was locked
+  const locked = (moment: string): string =>
+    `{ status: { equalTo: ${InstructionStatusEnum.Locked} }, updatedEvent: { block: { datetime: ${moment} } } }`;
+
+  if (readyFor === InstructionReadiness.Execution) {
+    const latestBlock = await context.getLatestBlock();
+    const unlockedReady = `{ or: [{ status: { equalTo: ${InstructionStatusEnum.Failed} } }, { status: { equalTo: ${InstructionStatusEnum.Created} }, type: { equalTo: ${InstructionTypeEnum.SettleManual} }, endAfterBlock: { lessThanOrEqualTo: $latestBlock } }] }`;
+
+    return {
+      clauses: [
+        `{ or: [{ and: [${unlockedReady}, ${allAffirmed}] }, ${locked(
+          '{ greaterThan: $lockedAfter }'
+        )}] }`,
+      ],
+      variables: {
+        now: middlewareMoment(now),
+        latestBlock: { type: 'Int!', value: latestBlock.toNumber() },
+        lockedAfter: middlewareMoment(now - lockPeriod),
+      },
+    };
+  }
+
+  const cooldown = u64ToBigNumber(relockCooldown).toNumber();
+  const notCoolingDown = `events: { none: { event: { equalTo: ${InstructionEventEnum.InstructionUnlocked} }, createdEvent: { block: { datetime: { greaterThan: $unlockedAfter } } } } }`;
+
+  return {
+    clauses: [
+      `{ type: { equalTo: ${InstructionTypeEnum.SettleAfterLock} } }`,
+      `{ or: [{ status: { in: [${InstructionStatusEnum.Created}, ${
+        InstructionStatusEnum.Failed
+      }] }, ${notCoolingDown} }, ${locked('{ lessThanOrEqualTo: $lockedBefore }')}] }`,
+      allAffirmed,
+    ],
+    variables: {
+      now: middlewareMoment(now),
+      unlockedAfter: middlewareMoment(now - cooldown),
+      lockedBefore: middlewareMoment(now - lockPeriod - cooldown),
+    },
+  };
 }
 
 /**
@@ -421,19 +609,20 @@ export const buildHistoricalInstructionsQueryFilter = async (
     receiverHolder,
     mediator,
     party,
+    readyFor,
     size = new BigNumber(DEFAULT_GQL_PAGE_SIZE),
     start = new BigNumber(0),
   } = filters;
 
   const args = ['$start: Int', '$size: Int'];
   const baseFilter = [];
-  const partyFilters: string[] = [];
+  const clauses: string[] = [];
   const legsFilter = [];
   const variables: InstructionPartiesVariables = {};
 
   if (identity) {
     args.push('$identity: String!');
-    partyFilters.push('parties: { some: { identityId: { equalTo: $identity } } }');
+    clauses.push('{ parties: { some: { identityId: { equalTo: $identity } } } }');
     variables.identity = asDid(identity);
   }
 
@@ -444,14 +633,17 @@ export const buildHistoricalInstructionsQueryFilter = async (
   }
 
   if (status) {
-    args.push('$status: InstructionStatusEnum!');
-    baseFilter.push('status: { equalTo: $status }');
+    const [type, operator] = Array.isArray(status)
+      ? ['[InstructionStatusEnum!]!', 'in']
+      : ['InstructionStatusEnum!', 'equalTo'];
+    args.push(`$status: ${type}`);
+    baseFilter.push(`status: { ${operator}: $status }`);
     variables.status = status;
   }
 
   if (party) {
     args.push('$party: String!');
-    partyFilters.push('parties: { some: { identityId: { equalTo: $party } } }');
+    clauses.push('{ parties: { some: { identityId: { equalTo: $party } } } }');
     variables.party = asDid(party);
   }
 
@@ -497,18 +689,36 @@ export const buildHistoricalInstructionsQueryFilter = async (
     baseFilter.push(`legs: { some: { ${legsFilter.join(', ')} } }`);
   }
 
-  // an input object can name a field only once, so a second party is its own clause
-  if (partyFilters.length === 1) {
-    baseFilter.push(partyFilters[0]);
-  } else if (partyFilters.length) {
-    const clauses = partyFilters.map(partyFilter => '{ ' + partyFilter + ' }');
+  const now = Date.now();
+  const conditions = [
+    pendingAffirmationConditions(filters, now, context),
+    ...(readyFor ? [await readinessConditions(readyFor, now, context)] : []),
+  ];
+  // two filters can need the same variable, such as the time
+  const conditionVariables = Object.entries(
+    Object.assign(
+      {},
+      ...conditions.map(condition => condition.variables)
+    ) as InstructionConditions['variables']
+  );
+  clauses.push(...conditions.flatMap(condition => condition.clauses));
+  args.push(...conditionVariables.map(([name, { type }]) => `$${name}: ${type}`));
+
+  // an input object can name a field only once, so more than one of these are a clause each
+  if (clauses.length === 1 && !conditionVariables.length) {
+    baseFilter.push(clauses[0]!.slice(2, -2));
+  } else if (clauses.length) {
     baseFilter.push(`and: [${clauses.join(', ')}]`);
   }
 
   return {
     args: `(${args.join()})`,
     filter: baseFilter.length ? `filter: { ${baseFilter.join(', ')} }` : '',
-    variables: { ...variables, ...getSizeAndOffset(size, start) },
+    variables: {
+      ...variables,
+      ...Object.fromEntries(conditionVariables.map(([name, { value }]) => [name, value])),
+      ...getSizeAndOffset(size, start),
+    },
   };
 };
 

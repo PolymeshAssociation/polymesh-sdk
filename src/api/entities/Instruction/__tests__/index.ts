@@ -19,11 +19,14 @@ import {
 } from '~/internal';
 import {
   instructionAffirmationsQuery,
+  instructionEventsQuery,
   instructionsQuery,
   legsQuery,
 } from '~/middleware/queries/settlements';
 import {
   AffirmStatusEnum,
+  InstructionEventEnum,
+  InstructionEventsOrderBy,
   InstructionStatusEnum,
   InstructionTypeEnum,
   LegTypeEnum,
@@ -2087,6 +2090,102 @@ describe('Instruction class', () => {
 
       expect(result).toEqual([portfolio, portfolio]);
       expect(queryAllSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('method: getHistory', () => {
+    const createdEvent = {
+      eventIdx: 3,
+      block: { blockId: 10, hash: 'someHash', datetime: '2024-03-01T00:00:00' },
+    };
+    const event = {
+      blockNumber: new BigNumber(10),
+      blockHash: 'someHash',
+      blockDate: new Date('2024-03-01T00:00:00Z'),
+      eventIndex: new BigNumber(3),
+    };
+
+    it('should return what happened to the Instruction, and who did it', async () => {
+      dsMockUtils.createApolloQueryMock(instructionEventsQuery({ instructionId: id }), {
+        instructionEvents: {
+          totalCount: 4,
+          nodes: [
+            {
+              event: InstructionEventEnum.FailedToExecuteInstruction,
+              failureReason: { errorType: 'settlement.SomeError', details: 'why' },
+              createdEvent,
+            },
+            {
+              event: InstructionEventEnum.ReceiptClaimed,
+              identityId: 'someDid',
+              signerId: DUMMY_ACCOUNT_ID,
+              offChainReceipt: { legId: '0000000001/2', uid: 7, signerId: DUMMY_ACCOUNT_ID },
+              createdEvent,
+            },
+            {
+              event: InstructionEventEnum.InstructionAffirmed,
+              identityId: 'custodianDid',
+              portfolioId: 'someDid/1',
+              signerId: DUMMY_ACCOUNT_ID,
+              createdEvent,
+            },
+          ],
+        },
+      });
+
+      const result = await instruction.getHistory();
+
+      const nothing = {
+        identity: null,
+        signer: null,
+        holder: null,
+        offChainReceipt: null,
+        failureReason: null,
+        event,
+      };
+      const signer = expect.objectContaining({ address: DUMMY_ACCOUNT_ID });
+
+      expect(result).toEqual({
+        data: [
+          {
+            ...nothing,
+            eventId: InstructionEventEnum.FailedToExecuteInstruction,
+            failureReason: { errorType: 'settlement.SomeError', details: 'why' },
+          },
+          {
+            ...nothing,
+            eventId: InstructionEventEnum.ReceiptClaimed,
+            identity: expect.objectContaining({ did: 'someDid' }),
+            signer,
+            offChainReceipt: { legId: new BigNumber(2), uid: new BigNumber(7), signer },
+          },
+          {
+            ...nothing,
+            eventId: InstructionEventEnum.InstructionAffirmed,
+            identity: expect.objectContaining({ did: 'custodianDid' }),
+            signer,
+            holder: expect.objectContaining({ id: new BigNumber(1) }),
+          },
+        ],
+        next: new BigNumber(3),
+        count: new BigNumber(4),
+      });
+    });
+
+    it('should pass on the event, the page and the order asked for', async () => {
+      const eventId = InstructionEventEnum.InstructionLocked;
+      const size = new BigNumber(5);
+      const start = new BigNumber(10);
+      const orderBy = InstructionEventsOrderBy.CreatedEventIdAsc;
+
+      dsMockUtils.createApolloQueryMock(
+        instructionEventsQuery({ instructionId: id, event: eventId }, size, start, orderBy),
+        { instructionEvents: { totalCount: 10, nodes: [] } }
+      );
+
+      const result = await instruction.getHistory({ eventId, size, start, orderBy });
+
+      expect(result).toEqual({ data: [], next: null, count: new BigNumber(10) });
     });
   });
 

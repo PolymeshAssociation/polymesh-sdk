@@ -276,6 +276,23 @@ export type CustomClaimType = {
 export type CustomClaimTypeWithDid = CustomClaimType & { did?: string | undefined };
 
 /**
+ * What an Instruction is waiting for, once it has every affirmation
+ */
+export enum InstructionReadiness {
+  /**
+   * It can be executed with `executeManually`: it is of type `SettleManual` and its `endAfterBlock`
+   *   has been reached, its last execution failed, or it is locked and its lock has not run out. A
+   *   locked Instruction can only be executed by one of its mediators
+   */
+  Execution = 'Execution',
+  /**
+   * It is of type `SettleAfterLock`, and one of its mediators can lock it. After an unlock, or once a
+   *   lock has run out, that is only when the relock cooldown has passed
+   */
+  Lock = 'Lock',
+}
+
+/**
  * Filters for instructions
  *
  */
@@ -289,9 +306,9 @@ export interface HistoricalInstructionFilters extends MiddlewarePaginationOption
    */
   asset?: string | Asset;
   /**
-   * The status to filter by
+   * The status to filter by, or several to match any of them
    */
-  status?: InstructionStatusEnum;
+  status?: InstructionStatusEnum | InstructionStatusEnum[];
   /**
    * The sender did to filter by
    */
@@ -318,6 +335,36 @@ export interface HistoricalInstructionFilters extends MiddlewarePaginationOption
    * The party did to filter by
    */
   party?: string | Identity;
+  /**
+   * An Identity that still has to affirm, for at least one of its portfolios or Accounts. Only
+   *   Instructions that can still be affirmed are matched
+   *
+   * @note this goes by who owns the portfolio, not by its custodian. To find what a custodian has
+   *   to affirm, pass the portfolios in its custody as `pendingHolder`
+   * @note an off-chain leg is affirmed with a receipt and not by a holder, so an Instruction that
+   *   only waits for receipts is not matched
+   */
+  pendingParty?: string | Identity;
+  /**
+   * A portfolio or Account whose affirmation is still pending, or several to match any of them. Only
+   *   Instructions that can still be affirmed are matched. A hex string means that Identity's
+   *   default portfolio
+   */
+  pendingHolder?: AssetHolderLike | AssetHolderLike[];
+  /**
+   * A mediator that still has to affirm, or whose affirmation has expired. Only Instructions that
+   *   can still be affirmed are matched
+   */
+  pendingMediator?: string | Identity;
+  /**
+   * Only the Instructions with every affirmation, off-chain receipts included, that can now be
+   *   executed or locked
+   *
+   * @note this goes by what the middleware has processed. The chain can still refuse the
+   *   transaction, for example if a transfer does not meet the Asset's rules, or if an Instruction
+   *   has been relocked as many times as it can be (see `instruction.getRelockStatus`)
+   */
+  readyFor?: InstructionReadiness;
   /**
    * The ordering of the results. Defaults to newest first (`InstructionsOrderBy.CreatedEventIdDesc`)
    */
