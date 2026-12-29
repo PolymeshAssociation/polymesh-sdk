@@ -2431,8 +2431,9 @@ export async function getAccount(
   const { address } = args;
 
   const rawAddress = stringToAccountId(address, context);
-  const rawSigners = await multiSig.multiSigSigners.entries(rawAddress);
-  if (rawSigners.length > 0) {
+  // set when the MultiSig is created, while its signers are only stored as each of them accepts
+  const rawSignsRequired = await multiSig.multiSigSignsRequired(rawAddress);
+  if (!rawSignsRequired.isZero()) {
     return new MultiSig(args, context);
   }
 

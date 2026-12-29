@@ -155,6 +155,8 @@ describe('Subsidies Class', () => {
       const result = await subsidies.getPendingSubsidies();
 
       expect(result).toEqual(fakeResult);
+      // without the address, the Context falls back to the signing Account
+      expect(context.getPendingSubsidies).toHaveBeenCalledWith(address);
     });
   });
 });

@@ -3970,21 +3970,24 @@ describe('getAccount', () => {
     dsMockUtils.cleanup();
   });
 
-  it('should return Account when the address has no multiSig signers', async () => {
+  it('should return Account when the address requires no signatures', async () => {
     const context = dsMockUtils.getContextInstance();
     const address = '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY';
-    const multiSigSigners = dsMockUtils.createQueryMock('multiSig', 'multiSigSigners');
-    multiSigSigners.entries.mockResolvedValue([]);
+    dsMockUtils.createQueryMock('multiSig', 'multiSigSignsRequired', {
+      returnValue: dsMockUtils.createMockU64(new BigNumber(0)),
+    });
 
     const account = await getAccount({ address }, context);
     expect(account).toBeInstanceOf(Account);
   });
 
-  it('should return MultiSig when the address has signers', async () => {
+  it('should return MultiSig when no signer has accepted yet', async () => {
     const context = dsMockUtils.getContextInstance();
     const address = '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY';
-    const multiSigSigners = dsMockUtils.createQueryMock('multiSig', 'multiSigSigners');
-    multiSigSigners.entries.mockResolvedValue([{} as [unknown, unknown]]);
+    dsMockUtils.createQueryMock('multiSig', 'multiSigSignsRequired', {
+      returnValue: dsMockUtils.createMockU64(new BigNumber(2)),
+    });
+    dsMockUtils.createQueryMock('multiSig', 'multiSigSigners', { entries: [] });
 
     const account = await getAccount({ address }, context);
     expect(account).toBeInstanceOf(MultiSig);

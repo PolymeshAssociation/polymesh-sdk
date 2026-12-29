@@ -27,22 +27,23 @@ export async function prepareToggleEvmAccountMapping(
     },
   } = context;
 
-  const signingAddress = context.getSigningAddress();
+  // for a signer of a MultiSig the call is a proposal, so the mapping that changes is the MultiSig's
+  const { address } = await context.getActingAccount();
 
   /*
    * The chain resolves an Ethereum-derived Account by stripping its `0xEE` padding, so there is
    *   nothing to map. `revive.mapAccount` rejects an `Address20` origin outright
    */
-  if (isEthDerivedAddress(signingAddress, context.ss58Format)) {
+  if (isEthDerivedAddress(address, context.ss58Format)) {
     throw new PolymeshError({
       code: ErrorCode.ValidationError,
       message:
         'An Ethereum-derived Account cannot be mapped. The chain already resolves its Ethereum address by stripping the padding from the Account',
-      data: { signingAddress },
+      data: { address },
     });
   }
 
-  const evmAddress = evmAddressFromSs58(signingAddress, context.ss58Format);
+  const evmAddress = evmAddressFromSs58(address, context.ss58Format);
 
   const rawOriginalAccount = await reviveQuery.originalAccount(evmAddress);
 
@@ -50,8 +51,8 @@ export async function prepareToggleEvmAccountMapping(
     if (rawOriginalAccount.isSome) {
       throw new PolymeshError({
         code: ErrorCode.NoDataChange,
-        message: 'The signing Account is already mapped to its Ethereum address',
-        data: { signingAddress, evmAddress },
+        message: 'The Account is already mapped to its Ethereum address',
+        data: { address, evmAddress },
       });
     }
 
@@ -61,8 +62,8 @@ export async function prepareToggleEvmAccountMapping(
   if (rawOriginalAccount.isNone) {
     throw new PolymeshError({
       code: ErrorCode.NoDataChange,
-      message: 'The signing Account is not mapped to its Ethereum address',
-      data: { signingAddress, evmAddress },
+      message: 'The Account is not mapped to its Ethereum address',
+      data: { address, evmAddress },
     });
   }
 

@@ -427,8 +427,8 @@ describe('Account class', () => {
 
   describe('method: isFrozen', () => {
     beforeAll(() => {
-      dsMockUtils.createQueryMock('multiSig', 'multiSigSigners', {
-        returnValue: [],
+      dsMockUtils.createQueryMock('multiSig', 'multiSigSignsRequired', {
+        returnValue: dsMockUtils.createMockU64(new BigNumber(0)),
       });
     });
 

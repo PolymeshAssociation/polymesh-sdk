@@ -1,4 +1,5 @@
 import { hexAddPrefix, hexStripPrefix, stringToHex } from '@polkadot/util';
+import BigNumber from 'bignumber.js';
 
 import { MultiSig } from '~/api/entities/Account/MultiSig';
 import {
@@ -40,6 +41,7 @@ import {
 } from '~/types';
 import {
   accountIdToString,
+  balanceToBigNumber,
   bigNumberToU64,
   dateToMoment,
   stringToIdentityId,
@@ -52,6 +54,13 @@ import {
   createProcedureMethod,
   getAccount,
 } from '~/utils/internal';
+
+/**
+ * @hidden
+ *
+ * size of the entry the chain stores to map an Account: a 20 byte address and a 32 byte Account ID
+ */
+const EVM_MAPPING_BYTES = 52;
 
 /**
  * Handles functionality related to Account Management
@@ -225,7 +234,9 @@ export class AccountManagement {
    *   instead, and recovering it needs the chain's `revive.dispatchAsFallbackAccount`. Map the
    *   Account *before* advertising the address or receiving funds at it
    *
-   * @note this takes a deposit from the signing Account, released by {@link unmapEvmAccount}
+   * @note this takes a deposit from the signing Account. It can't be recovered while the chain
+   *   refuses to unmap Accounts, as Polymesh 8.2.1 does (see {@link unmapEvmAccount}). Its amount is
+   *   returned by {@link getEvmMappingDeposit}
    *
    * @throws if the signing Account is Ethereum-derived — the chain resolves its address by
    *   stripping the padding, so there is nothing to map
@@ -234,8 +245,11 @@ export class AccountManagement {
   public mapEvmAccount: NoArgsProcedureMethod<void>;
 
   /**
-   * Unregister the signing Account from its derived Ethereum address, releasing the deposit taken
-   *   by {@link mapEvmAccount}
+   * Unregister the signing Account from its derived Ethereum address
+   *
+   * @note Polymesh 8.2.1 does not support this: the chain refuses every call with
+   *   `UnmapAccountDisabled`, so the Account stays mapped and the deposit taken by
+   *   {@link mapEvmAccount} is not released
    *
    * @note after this, the chain can no longer resolve the derived address back to the Account, so
    *   anything sent to it is credited to the fallback Account instead. Only do this for an Account
@@ -385,6 +399,17 @@ export class AccountManagement {
       : fallbackAddress;
 
     return getAccount({ address }, context);
+  }
+
+  /**
+   * Return the POLYX deposit that {@link mapEvmAccount} takes from the Account it maps
+   */
+  public getEvmMappingDeposit(): BigNumber {
+    const { depositPerItem, depositPerByte } = this.context.polymeshApi.consts.revive;
+
+    return balanceToBigNumber(depositPerByte)
+      .multipliedBy(EVM_MAPPING_BYTES)
+      .plus(balanceToBigNumber(depositPerItem));
   }
 
   /**
