@@ -17,7 +17,7 @@ export type Params = SetStakingPayeeParams;
 /**
  * @hidden
  */
-export async function prepareSetStakingPayee(
+export function prepareSetStakingPayee(
   this: Procedure<Params, void, Storage>,
   args: Params
 ): Promise<TransactionSpec<void, ExtrinsicParams<'staking', 'setPayee'>>> {
@@ -46,18 +46,13 @@ export async function prepareSetStakingPayee(
     });
   }
 
-  const rawPayee = await calculateRawStakingPayee(
-    payee,
-    controllerLedger.stash,
-    autoStake,
-    context
-  );
+  const rawPayee = calculateRawStakingPayee(payee, controllerLedger.stash, autoStake, context);
 
-  return {
+  return Promise.resolve({
     transaction: setPayee,
     args: [rawPayee],
     resolver: undefined,
-  };
+  });
 }
 
 /**

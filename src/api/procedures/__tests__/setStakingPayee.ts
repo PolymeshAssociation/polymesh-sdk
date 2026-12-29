@@ -99,7 +99,7 @@ describe('setStakingPayee procedure', () => {
       message: 'The given payee is already set',
     });
 
-    return expect(prepareSetStakingPayee.call(proc, args)).rejects.toThrow(expectedError);
+    expect(() => prepareSetStakingPayee.call(proc, args)).toThrow(expectedError);
   });
 
   it('should allow the same payee if auto stake value differs', () => {

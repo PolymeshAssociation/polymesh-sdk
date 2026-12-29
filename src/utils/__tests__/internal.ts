@@ -4162,38 +4162,34 @@ describe('calculateRawStakingPayee', () => {
     dsMockUtils.cleanup();
   });
 
-  it('should throw when payee has no identity', async () => {
+  it('should accept a payee with no Identity', () => {
     const context = dsMockUtils.getContextInstance();
-    const payee = entityMockUtils.getAccountInstance({
-      getIdentity: jest.fn().mockResolvedValue(null),
-    });
-    const stash = entityMockUtils.getAccountInstance({});
+    const raw = dsMockUtils.createMockRewardDestination('None');
+    const payee = entityMockUtils.getAccountInstance({ getIdentity: null, isEqual: false });
+    const stash = entityMockUtils.getAccountInstance({ isEqual: false });
+    const stakingSpy = jest
+      .spyOn(utilsConversionModule, 'stakingRewardDestinationToRaw')
+      .mockReturnValue(raw);
 
-    await expect(calculateRawStakingPayee(payee, stash, false, context)).rejects.toThrow(
-      'The payee should have an identity'
-    );
+    expect(calculateRawStakingPayee(payee, stash, false, context)).toBe(raw);
+    expect(stakingSpy).toHaveBeenCalledWith({ account: payee }, context);
+    expect(payee.getIdentity).not.toHaveBeenCalled();
   });
 
-  it('should throw when autoStake is true but stash is not the payee', async () => {
+  it('should throw when autoStake is true but stash is not the payee', () => {
     const context = dsMockUtils.getContextInstance();
-    const payeeIdentity = entityMockUtils.getIdentityInstance({ did: 'payee' });
-    const payee = entityMockUtils.getAccountInstance({
-      getIdentity: jest.fn().mockResolvedValue(payeeIdentity),
-    });
+    const payee = entityMockUtils.getAccountInstance({});
     const stash = entityMockUtils.getAccountInstance({});
     payee.isEqual = jest.fn().mockReturnValue(false);
 
-    await expect(calculateRawStakingPayee(payee, stash, true, context)).rejects.toThrow(
+    expect(() => calculateRawStakingPayee(payee, stash, true, context)).toThrow(
       'autoStake requires the stash to be the payee'
     );
   });
 
-  it('should map staking reward destinations for each branch', async () => {
+  it('should map staking reward destinations for each branch', () => {
     const context = dsMockUtils.getContextInstance();
-    const payeeIdentity = entityMockUtils.getIdentityInstance({ did: 'payee' });
-    const payee = entityMockUtils.getAccountInstance({
-      getIdentity: jest.fn().mockResolvedValue(payeeIdentity),
-    });
+    const payee = entityMockUtils.getAccountInstance({});
     const stash = entityMockUtils.getAccountInstance({});
     const raw = {} as unknown as import('@polkadot/types/interfaces').RewardDestination;
     const stakingSpy = jest
@@ -4202,14 +4198,14 @@ describe('calculateRawStakingPayee', () => {
 
     payee.isEqual = jest.fn().mockImplementation((other: Account) => other === stash);
     stash.isEqual = jest.fn().mockImplementation((other: Account) => other === payee);
-    await calculateRawStakingPayee(payee, stash, true, context);
+    calculateRawStakingPayee(payee, stash, true, context);
     expect(stakingSpy).toHaveBeenCalledWith({ staked: true }, context);
 
-    await calculateRawStakingPayee(payee, stash, false, context);
+    calculateRawStakingPayee(payee, stash, false, context);
     expect(stakingSpy).toHaveBeenCalledWith({ stash: true }, context);
 
     stash.isEqual = jest.fn().mockReturnValue(false);
-    await calculateRawStakingPayee(payee, stash, false, context);
+    calculateRawStakingPayee(payee, stash, false, context);
     expect(stakingSpy).toHaveBeenCalledWith({ account: payee }, context);
   });
 });

@@ -101,9 +101,9 @@ describe('bondPolyx procedure', () => {
       message: 'The stash account is already bonded. Use bondExtra to add to the existing bond',
     });
 
-    return expect(
+    expect(() =>
       prepareBondPolyx.call(proc, { payee: actingAccount, autoStake: false, amount })
-    ).rejects.toThrow(expectedError);
+    ).toThrow(expectedError);
   });
 
   it('should throw an error if the account already controls another stash', () => {
@@ -120,16 +120,15 @@ describe('bondPolyx procedure', () => {
 
     const expectedError = new PolymeshError({
       code: ErrorCode.UnmetPrerequisite,
-      message:
-        'The account is a controller for another stash, so it cannot become a stash itself',
+      message: 'The account is a controller for another stash, so it cannot become a stash itself',
     });
 
-    return expect(
+    expect(() =>
       prepareBondPolyx.call(proc, { payee: actingAccount, autoStake: false, amount })
-    ).rejects.toThrow(expectedError);
+    ).toThrow(expectedError);
   });
 
-  it('should throw an error if there is insufficient free balance', async () => {
+  it('should throw an error if there is insufficient free balance', () => {
     const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, storage);
 
     const expectedError = new PolymeshError({
@@ -137,33 +136,34 @@ describe('bondPolyx procedure', () => {
       message: 'The stash account has insufficient POLYX to bond',
     });
 
-    await expect(
+    expect(() =>
       prepareBondPolyx.call(proc, {
         amount: new BigNumber(900),
         payee: actingAccount,
         autoStake: false,
       })
-    ).rejects.toThrow(expectedError);
+    ).toThrow(expectedError);
   });
 
-  it('should throw an error if the payee lacks an identity', async () => {
+  it('should accept a payee with no Identity', async () => {
     const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, storage);
+    const payee = entityMockUtils.getAccountInstance({ getIdentity: null });
 
-    const expectedError = new PolymeshError({
-      code: ErrorCode.UnmetPrerequisite,
-      message: 'The payee should have an identity',
+    when(stakingRewardDestinationToRawSpy)
+      .calledWith({ account: payee }, mockContext)
+      .mockReturnValue(rewardDestination);
+    jest.spyOn(actingAccount, 'isEqual').mockReturnValue(false);
+
+    const result = await prepareBondPolyx.call(proc, { amount, payee, autoStake: false });
+
+    expect(result).toEqual({
+      transaction: bondTx,
+      args: [rawAmount, rewardDestination],
+      resolver: undefined,
     });
-
-    await expect(
-      prepareBondPolyx.call(proc, {
-        amount: new BigNumber(3),
-        payee: entityMockUtils.getAccountInstance({ getIdentity: null }),
-        autoStake: false,
-      })
-    ).rejects.toThrow(expectedError);
   });
 
-  it('should throw an error auto staked is true with a non stash destination', async () => {
+  it('should throw an error auto staked is true with a non stash destination', () => {
     const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, storage);
 
     const payeeAccount = entityMockUtils.getAccountInstance({ isEqual: false });
@@ -173,13 +173,13 @@ describe('bondPolyx procedure', () => {
       message: 'autoStake requires the stash to be the payee',
     });
 
-    await expect(
+    expect(() =>
       prepareBondPolyx.call(proc, {
         amount: new BigNumber(3),
         payee: payeeAccount,
         autoStake: true,
       })
-    ).rejects.toThrow(expectedError);
+    ).toThrow(expectedError);
   });
 
   it('should return a bond transaction spec', async () => {

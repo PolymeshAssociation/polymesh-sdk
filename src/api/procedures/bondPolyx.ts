@@ -21,7 +21,7 @@ export type Params = BondPolyxParams;
 /**
  * @hidden
  */
-export async function prepareBondPolyx(
+export function prepareBondPolyx(
   this: Procedure<Params, void, Storage>,
   args: Params
 ): Promise<TransactionSpec<void, ExtrinsicParams<'staking', 'bond'>>> {
@@ -82,13 +82,13 @@ export async function prepareBondPolyx(
   }
 
   const rawAmount = bigNumberToBalance(amount, context);
-  const rawPayee = await calculateRawStakingPayee(payee, actingAccount, autoStake, context);
+  const rawPayee = calculateRawStakingPayee(payee, actingAccount, autoStake, context);
 
-  return {
+  return Promise.resolve({
     transaction: bond,
     args: [rawAmount, rawPayee],
     resolver: undefined,
-  };
+  });
 }
 
 /**

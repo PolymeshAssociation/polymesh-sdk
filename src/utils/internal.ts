@@ -2575,26 +2575,16 @@ export function isMiddlewareV6Extrinsic(
 /**
  * @hidden
  *
- * @throws if payee is not associated with an Identity
+ * @throws if `autoStake` is set and the payee is not the stash
  *
  * @returns raw payee for staking extrinsics
  */
-export async function calculateRawStakingPayee(
+export function calculateRawStakingPayee(
   payee: Account,
   stash: Account,
   autoStake: boolean,
   context: Context
-): Promise<RewardDestination> {
-  const payeeId = await payee.getIdentity();
-
-  if (!payeeId) {
-    throw new PolymeshError({
-      code: ErrorCode.UnmetPrerequisite,
-      message: 'The payee should have an identity',
-      data: { payee: payee.address },
-    });
-  }
-
+): RewardDestination {
   if (autoStake) {
     if (!payee.isEqual(stash)) {
       throw new PolymeshError({
