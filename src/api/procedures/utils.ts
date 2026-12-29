@@ -31,6 +31,7 @@ import {
   GenericAuthorizationData,
   InputCondition,
   InputTaxWithholding,
+  InstructionAffirmationOperation,
   InstructionDetails,
   InstructionStatus,
   InstructionType,
@@ -65,9 +66,13 @@ import {
 
 /**
  * @hidden
+ *
+ * Once its end block is reached, the chain no longer takes an affirmation of a `SettleOnBlock`
+ *   Instruction. It still takes a rejection, which is what releases the assets already affirmed
  */
 export async function assertInstructionValid(
   instruction: Instruction,
+  operation: InstructionAffirmationOperation,
   context: Context
 ): Promise<void> {
   const details = await instruction.detailsFromChain();
@@ -80,7 +85,11 @@ export async function assertInstructionValid(
     });
   }
 
-  if (type === InstructionType.SettleOnBlock) {
+  const isRejection =
+    operation === InstructionAffirmationOperation.Reject ||
+    operation === InstructionAffirmationOperation.RejectAsMediator;
+
+  if (type === InstructionType.SettleOnBlock && !isRejection) {
     const latestBlock = await context.getLatestBlock();
     const { endBlock } = details;
 

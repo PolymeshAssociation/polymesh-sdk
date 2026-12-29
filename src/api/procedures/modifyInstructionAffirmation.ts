@@ -400,7 +400,7 @@ export async function prepareModifyInstructionAffirmation(
 
   const instruction = new Instruction({ id }, context);
 
-  await assertInstructionValid(instruction, context);
+  await assertInstructionValid(instruction, operation, context);
 
   if (!('receipts' in args)) {
     assertAssetHoldersAreValid(assetHolderParams, allowedAssetHolders, operation);

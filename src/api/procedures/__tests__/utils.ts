@@ -48,6 +48,7 @@ import {
   ConditionTarget,
   ConditionType,
   ErrorCode,
+  InstructionAffirmationOperation,
   InstructionDetails,
   InstructionStatus,
   InstructionType,
@@ -150,9 +151,9 @@ describe('assertInstructionValid', () => {
 
     instruction = entityMockUtils.getInstructionInstance();
 
-    return expect(assertInstructionValid(instruction, mockContext)).rejects.toThrow(
-      'The Instruction has already been executed'
-    );
+    return expect(
+      assertInstructionValid(instruction, InstructionAffirmationOperation.Affirm, mockContext)
+    ).rejects.toThrow('The Instruction has already been executed');
   });
 
   it('should throw an error if the instruction can not be modified', async () => {
@@ -174,7 +175,11 @@ describe('assertInstructionValid', () => {
     let error;
 
     try {
-      await assertInstructionValid(instruction, mockContext);
+      await assertInstructionValid(
+        instruction,
+        InstructionAffirmationOperation.Affirm,
+        mockContext
+      );
     } catch (err) {
       error = err;
     }
@@ -198,7 +203,11 @@ describe('assertInstructionValid', () => {
 
     instruction = entityMockUtils.getInstructionInstance();
 
-    let result = await assertInstructionValid(instruction, mockContext);
+    let result = await assertInstructionValid(
+      instruction,
+      InstructionAffirmationOperation.Affirm,
+      mockContext
+    );
 
     expect(result).toBeUndefined();
 
@@ -213,7 +222,11 @@ describe('assertInstructionValid', () => {
 
     instruction = entityMockUtils.getInstructionInstance();
 
-    result = await assertInstructionValid(instruction, mockContext);
+    result = await assertInstructionValid(
+      instruction,
+      InstructionAffirmationOperation.Affirm,
+      mockContext
+    );
 
     expect(result).toBeUndefined();
 
@@ -229,7 +242,11 @@ describe('assertInstructionValid', () => {
 
     instruction = entityMockUtils.getInstructionInstance();
 
-    result = await assertInstructionValid(instruction, mockContext);
+    result = await assertInstructionValid(
+      instruction,
+      InstructionAffirmationOperation.Affirm,
+      mockContext
+    );
 
     expect(result).toBeUndefined();
   });

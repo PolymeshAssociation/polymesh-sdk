@@ -33,6 +33,9 @@ import {
   ErrorCode,
   Identity,
   InstructionAffirmationOperation,
+  InstructionDetails,
+  InstructionStatus,
+  InstructionType,
   ModifyInstructionAffirmationParams,
   NumberedPortfolio,
   OffChainAffirmationReceipt,
@@ -91,6 +94,8 @@ describe('modifyInstructionAffirmation procedure', () => {
   let rawPortfolioIds: BTreeSet<PolymeshPrimitivesIdentityIdPortfolioId>;
 
   let assertHoldersNotFrozenSpy: jest.SpyInstance;
+  let assertInstructionValidSpy: jest.SpyInstance;
+  const { assertInstructionValid } = procedureUtilsModule;
 
   beforeAll(() => {
     dsMockUtils.initMocks({
@@ -136,7 +141,9 @@ describe('modifyInstructionAffirmation procedure', () => {
       'mediatorAffirmationStatusToStatus'
     );
 
-    jest.spyOn(procedureUtilsModule, 'assertInstructionValid').mockImplementation();
+    assertInstructionValidSpy = jest
+      .spyOn(procedureUtilsModule, 'assertInstructionValid')
+      .mockImplementation();
 
     assetHolderIdsToBtreeSetSpy = jest.spyOn(utilsConversionModule, 'assetHolderIdsToBtreeSet');
   });
@@ -905,6 +912,100 @@ describe('modifyInstructionAffirmation procedure', () => {
       args: [rawInstructionId, mockAssetCount],
       resolver: expect.objectContaining({ id }),
     });
+  });
+
+  describe('answering a SettleOnBlock Instruction once its end block is reached', () => {
+    const endBlock = latestBlock;
+
+    const prepare = (
+      operation: InstructionAffirmationOperation,
+      status: InstructionStatus
+    ): ReturnType<typeof prepareModifyInstructionAffirmation> => {
+      assertInstructionValidSpy.mockImplementationOnce(assertInstructionValid);
+      entityMockUtils.configureMocks({
+        instructionOptions: {
+          detailsFromChain: {
+            status,
+            type: InstructionType.SettleOnBlock,
+            endBlock,
+          } as InstructionDetails,
+          getLockedInfo: { isLocked: false, lockedAt: null, unlocksAt: null, expiry: null },
+        },
+      });
+      const rawAffirmationStatus = dsMockUtils.createMockAffirmationStatus('Pending');
+      dsMockUtils.createQueryMock('settlement', 'instructionMediatorsAffirmations', {
+        returnValue: rawAffirmationStatus,
+      });
+      when(mediatorAffirmationStatusToStatusSpy)
+        .calledWith(rawAffirmationStatus)
+        .mockReturnValue({ status: AffirmationStatus.Pending });
+
+      const proc = procedureMockUtils.getInstance<
+        ModifyInstructionAffirmationParams,
+        Instruction,
+        Storage
+      >(mockContext, {
+        allowedAssetHolders: [portfolio],
+        assetHolderParams: [],
+        senderLegCount: legAmount,
+        totalLegCount: legAmount,
+        signer,
+        offChainLegIndices: [],
+        instructionInfo: mockExecuteInfo,
+        senderLegs: [],
+      });
+
+      return prepareModifyInstructionAffirmation.call(proc, { id, operation });
+    };
+
+    it.each([InstructionStatus.Pending, InstructionStatus.Failed])(
+      'should let a party reject a %s one',
+      async status => {
+        const transaction = dsMockUtils.createTxMock('settlement', 'rejectInstructionWithCount');
+
+        const result = await prepare(InstructionAffirmationOperation.Reject, status);
+
+        expect(result).toEqual(
+          expect.objectContaining({
+            transaction,
+            args: [rawInstructionId, rawPortfolioId, mockAssetCount],
+          })
+        );
+      }
+    );
+
+    it.each([InstructionStatus.Pending, InstructionStatus.Failed])(
+      'should let a mediator reject a %s one',
+      async status => {
+        const transaction = dsMockUtils.createTxMock('settlement', 'rejectInstructionAsMediator');
+
+        const result = await prepare(InstructionAffirmationOperation.RejectAsMediator, status);
+
+        expect(result).toEqual(
+          expect.objectContaining({ transaction, args: [rawInstructionId, mockAssetCount] })
+        );
+      }
+    );
+
+    it.each([
+      InstructionAffirmationOperation.Affirm,
+      InstructionAffirmationOperation.AffirmAsMediator,
+    ])('should refuse to %s', operation =>
+      expect(prepare(operation, InstructionStatus.Failed)).rejects.toThrow(
+        'The Instruction cannot be modified; it has already reached its end block'
+      )
+    );
+
+    it.each(
+      Object.values(InstructionAffirmationOperation).flatMap(operation => [
+        { operation, status: InstructionStatus.Success },
+        { operation, status: InstructionStatus.Rejected },
+      ])
+    )('should refuse to $operation one in $status status', ({ operation, status }) =>
+      expect(prepare(operation, status)).rejects.toThrow(
+        'The Instruction has already been executed'
+      )
+    );
   });
 
   describe('getAuthorization', () => {
