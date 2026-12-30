@@ -222,6 +222,21 @@ export interface IdentityHoldingPart extends AssetHolding {
 }
 
 /**
+ * A portfolio or an Account holding NFTs of a collection
+ */
+export interface CollectionHolding
+  extends Pick<AssetHolding, 'holder' | 'identity' | 'frozenSince'> {
+  nftCount: BigNumber;
+}
+
+/**
+ * An NFT of a collection, with what holds it
+ */
+export interface NftWithHolder extends Pick<AssetHolding, 'holder' | 'identity' | 'frozenSince'> {
+  nft: Nft;
+}
+
+/**
  * An Identity holding NFTs of a collection
  */
 export interface IdentityHeldNfts {
@@ -659,6 +674,71 @@ export interface NftOperatorApproval {
    */
   operator: Account;
 }
+
+/**
+ * An NFT an Account has approved another to transfer
+ */
+export interface NftApproval {
+  nft: Nft;
+  /**
+   * the Account that may transfer the NFT
+   */
+  spender: Account;
+  /**
+   * when `spender` was approved
+   */
+  approvedAt: EventIdentifier;
+}
+
+export enum ReceivedApprovalType {
+  /**
+   * an amount of a fungible Asset
+   */
+  Allowance = 'Allowance',
+  /**
+   * a single NFT
+   */
+  Token = 'Token',
+  /**
+   * any NFT its owner holds in a collection
+   */
+  Operator = 'Operator',
+}
+
+/**
+ * What an Account has been approved to transfer on behalf of another, by `type`
+ */
+export type ReceivedApproval = {
+  /**
+   * the Account whose Assets may be transferred
+   */
+  owner: Account;
+  /**
+   * when the approval was given. For an `Allowance`, when `owner` first gave this Account one for
+   *   the Asset
+   */
+  approvedAt: EventIdentifier;
+} & (
+  | {
+      type: ReceivedApprovalType.Allowance;
+      asset: FungibleAsset;
+      /**
+       * the most that may still be transferred
+       *
+       * @note where `unlimited` is true this is the chain's maximum balance, which is not a useful
+       *   figure to display. Check `unlimited` first
+       */
+      amount: BigNumber;
+      unlimited: boolean;
+      /**
+       * everything this Account has transferred from `owner` under an allowance for the Asset,
+       *   those before this one included
+       */
+      totalSpent: BigNumber;
+    }
+  | { type: ReceivedApprovalType.Token; nft: Nft }
+  | { type: ReceivedApprovalType.Operator; collection: NftCollection }
+);
 
 /**
  * For all claim types except Jurisdiction - tracks holders with and without the claim

@@ -78,6 +78,11 @@ function isOneToManyConnectionFilter(typeName: string): boolean {
 }
 
 function isUnwantedOrderByEnum(name: string): boolean {
+  // the holding tables have a column of their own that ends like an aggregate
+  if (/^NftCount(Asc|Desc)$/.test(name)) {
+    return false;
+  }
+
   const regexString = `[A-z][a-zA-Z]*(${excludedOrderByEnumValues.join('|')})(.*)?(Asc|Desc)$`;
 
   const regex = new RegExp(regexString);

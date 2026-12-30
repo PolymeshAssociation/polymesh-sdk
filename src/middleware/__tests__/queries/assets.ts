@@ -6,6 +6,8 @@ import {
   assetQuery,
   assetsQuery,
   assetTransactionQuery,
+  collectionNftsQuery,
+  fungibleHoldersQuery,
   heldNftsQuery,
   holdingsQuery,
   identityHoldingsQuery,
@@ -412,5 +414,54 @@ describe('holder queries', () => {
     expect(print(query)).toContain('nftCount: {greaterThan: 0}');
     expect(variables).toEqual({ identityId, size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
     expect(print(nftHoldersQuery({ identityId }).query)).not.toContain('nftCount: {');
+  });
+});
+
+describe('fungibleHoldersQuery', () => {
+  it('should read the Identities that hold something, the largest first', () => {
+    const { query, variables } = fungibleHoldersQuery('0x01', new BigNumber(1), new BigNumber(2));
+    const text = print(query);
+
+    expect(text).toContain('amount: {greaterThan: "0"}');
+    expect(text).toContain('orderBy: [AMOUNT_DESC, IDENTITY_ID_DESC]');
+    expect(variables).toEqual({ assetId: '0x01', size: 1, start: 2 });
+  });
+});
+
+describe('holdingsQuery', () => {
+  it('should read the holders of NFTs too', () => {
+    expect(print(holdingsQuery({ assetId: '0x01' }).query)).toContain('nftCount: {greaterThan: 0}');
+  });
+
+  it('should read the frozen holders alone', () => {
+    const { query, variables } = holdingsQuery({ assetId: '0x01', frozenOnly: true });
+
+    expect(print(query)).toContain(
+      'or: [{frozen: {greaterThan: "0"}}, {frozenSince: {isNull: false}}]'
+    );
+    expect(variables).not.toHaveProperty('frozenOnly');
+  });
+});
+
+describe('collectionNftsQuery', () => {
+  it('should leave out the redeemed NFTs', () => {
+    const text = print(collectionNftsQuery({ assetId: '0x01' }).query);
+
+    expect(text).toContain('burnedEventId: {isNull: true}');
+    expect(text).toContain('orderBy: [NFT_ID_ASC]');
+    expect(text).not.toContain('holding: {');
+  });
+
+  it('should filter by the holder and its Identity', () => {
+    const filters = { assetId: '0x01', identityId: 'did', accountId: 'address' };
+    const { query, variables } = collectionNftsQuery(filters);
+
+    expect(print(query)).toContain(
+      'holding: {identityId: {equalTo: $identityId}, accountId: {equalTo: $accountId}}'
+    );
+    expect(variables).toEqual(expect.objectContaining(filters));
+    expect(print(collectionNftsQuery({ assetId: '0x01', portfolioId: 'did/1' }).query)).toContain(
+      'holding: {portfolioId: {equalTo: $portfolioId}}'
+    );
   });
 });

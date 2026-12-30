@@ -3,7 +3,8 @@ import { when } from 'jest-when';
 
 import { AssetHolders } from '~/api/entities/Asset/NonFungible/AssetHolders';
 import { Context, Namespace } from '~/internal';
-import { nftCollectionHolders } from '~/middleware/queries/assets';
+import { holdingsQuery, nftCollectionHolders } from '~/middleware/queries/assets';
+import { HolderKind, HoldingsOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
 import { NftCollection } from '~/types';
 import * as utilsInternalModule from '~/utils/internal';
@@ -125,6 +126,69 @@ describe('AssetHolder class', () => {
 
       await expect(assetHolders.getFreezeStatus({ holder })).resolves.toEqual({ isFrozen: true });
       expect(getHolderFreezeStatusSpy).toHaveBeenCalledWith(holder, collection, context);
+    });
+  });
+
+  describe('method: getHoldings', () => {
+    const assetId = '0x12341234123412341234123412341234';
+    const node = {
+      holderKind: HolderKind.Portfolio,
+      portfolioId: 'someDid/2',
+      accountId: null,
+      identityId: 'someDid',
+      amount: '0',
+      frozen: '0',
+      nftCount: 3,
+    };
+
+    it('should list each portfolio and Account with how many NFTs it holds', async () => {
+      const context = dsMockUtils.getContextInstance();
+      const assetHolders = new AssetHolders(
+        entityMockUtils.getNftCollectionInstance({ assetId }),
+        context
+      );
+      const getAssetIdForMiddlewareSpy = jest
+        .spyOn(utilsInternalModule, 'getAssetIdForMiddleware')
+        .mockResolvedValue(assetId);
+
+      dsMockUtils.createApolloQueryMock(
+        holdingsQuery({ assetId }, undefined, undefined, HoldingsOrderBy.NftCountDesc),
+        { holdings: { totalCount: 1, nodes: [{ ...node, frozenSince: null }] } }
+      );
+
+      const { data, next, count } = await assetHolders.getHoldings();
+
+      expect(data).toEqual([
+        {
+          holder: expect.objectContaining({ id: new BigNumber(2) }),
+          identity: expect.objectContaining({ did: 'someDid' }),
+          nftCount: new BigNumber(3),
+          frozenSince: null,
+        },
+      ]);
+      expect(next).toBeNull();
+      expect(count).toEqual(new BigNumber(1));
+
+      dsMockUtils.createApolloQueryMock(
+        holdingsQuery(
+          { assetId, frozenOnly: true },
+          undefined,
+          undefined,
+          HoldingsOrderBy.FrozenSinceAsc
+        ),
+        {
+          holdings: { totalCount: 1, nodes: [{ ...node, frozenSince: '2024-01-02T03:04:05' }] },
+        }
+      );
+
+      const frozen = await assetHolders.getHoldings({
+        frozenOnly: true,
+        orderBy: HoldingsOrderBy.FrozenSinceAsc,
+      });
+
+      expect(frozen.data[0]!.frozenSince).toEqual(new Date('2024-01-02T03:04:05Z'));
+
+      getAssetIdForMiddlewareSpy.mockRestore();
     });
   });
 });

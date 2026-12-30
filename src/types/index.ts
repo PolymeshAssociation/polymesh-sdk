@@ -47,6 +47,7 @@ export {
   MultiSigProposalsOrderBy,
   MultiSigProposalVoteActionEnum,
   MultiSigsOrderBy,
+  NftApprovalsOrderBy,
   NftsOrderBy,
   PolyxEntriesOrderBy,
   PolyxPool,

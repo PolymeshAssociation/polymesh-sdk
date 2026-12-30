@@ -1,8 +1,8 @@
 import BigNumber from 'bignumber.js';
 
 import { FungibleAsset, Identity, Namespace } from '~/internal';
-import { holdingsQuery } from '~/middleware/queries/assets';
-import { HoldingsOrderBy, Query } from '~/middleware/types';
+import { fungibleHoldersQuery, holdingsQuery } from '~/middleware/queries/assets';
+import { AssetHoldersOrderBy, HoldingsOrderBy, Query } from '~/middleware/types';
 import {
   AssetHolderLike,
   AssetHolding,
@@ -64,11 +64,54 @@ export class AssetHolders extends Namespace<FungibleAsset> {
   }
 
   /**
+   * Retrieve the Identities that hold this Asset with the total each holds, ordered and counted.
+   *   `get` reads the same totals from the chain, in no useful order
+   *
+   * @param opts.orderBy - how to order the results. Defaults to the largest balance first. The
+   *   read's own unique key is appended to whatever is passed, so paging cannot repeat or skip a row
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   * @note what an Account with no known Identity holds is only in {@link getHoldings}
+   */
+  public async getPage(
+    opts: MiddlewarePaginationOptions & {
+      orderBy?: AssetHoldersOrderBy | AssetHoldersOrderBy[];
+    } = {}
+  ): Promise<ResultSet<IdentityBalance>> {
+    const { context, parent } = this;
+    const { size, start, orderBy } = opts;
+
+    const assetId = await getAssetIdForMiddleware(parent, context);
+
+    const {
+      data: {
+        assetHolders: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'assetHolders'>>(
+      fungibleHoldersQuery(assetId, size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(({ identityId, amount }) => ({
+        identity: new Identity({ did: identityId }, context),
+        balance: new BigNumber(amount).shiftedBy(-6),
+      })),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
+  }
+
+  /**
    * Retrieve, a page at a time, each portfolio and Account that holds this Asset, with its balance
    *   and the part of it that is frozen. `get` gives each Identity's total instead
    *
    * @param opts.orderBy - how to order the results. Defaults to the largest balance first. The
    *   read's own unique key is appended to whatever is passed, so paging cannot repeat or skip a row
+   * @param opts.frozenOnly - only the holders that are frozen outright or have part of their balance
+   *   frozen
    *
    * @note uses the middlewareV2
    * @note supports pagination
@@ -77,10 +120,11 @@ export class AssetHolders extends Namespace<FungibleAsset> {
   public async getHoldings(
     opts: MiddlewarePaginationOptions & {
       orderBy?: HoldingsOrderBy | HoldingsOrderBy[];
+      frozenOnly?: boolean;
     } = {}
   ): Promise<ResultSet<AssetHolding>> {
     const { context, parent } = this;
-    const { size, start, orderBy } = opts;
+    const { size, start, orderBy, frozenOnly } = opts;
 
     const assetId = await getAssetIdForMiddleware(parent, context);
 
@@ -89,7 +133,7 @@ export class AssetHolders extends Namespace<FungibleAsset> {
         holdings: { nodes, totalCount },
       },
     } = await context.queryMiddleware<Ensured<Query, 'holdings'>>(
-      holdingsQuery({ assetId }, size, start, orderBy)
+      holdingsQuery({ assetId, frozenOnly }, size, start, orderBy)
     );
 
     const data = nodes.map(node => middlewareHoldingToAssetHolding(node, context));

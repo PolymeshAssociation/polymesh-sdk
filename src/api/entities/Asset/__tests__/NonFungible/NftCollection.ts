@@ -13,8 +13,12 @@ import {
   PolymeshError,
   PolymeshTransaction,
 } from '~/internal';
-import { assetQuery, assetTransactionQuery } from '~/middleware/queries/assets';
-import { AssetTransactionsOrderBy } from '~/middleware/types';
+import {
+  assetQuery,
+  assetTransactionQuery,
+  collectionNftsQuery,
+} from '~/middleware/queries/assets';
+import { AssetTransactionsOrderBy, HolderKind, NftsOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import {
   ErrorCode,
@@ -970,6 +974,70 @@ describe('NftCollection class', () => {
       );
 
       expect(nftCollection.toHuman()).toBe('12341234-1234-1234-1234123412341234');
+    });
+  });
+
+  describe('method: getNfts', () => {
+    const assetId = '12341234-1234-1234-1234-123412341234';
+    const middlewareId = '0x12341234123412341234123412341234';
+    const holding = {
+      holderKind: HolderKind.Portfolio,
+      portfolioId: 'someDid/2',
+      accountId: null,
+      identityId: 'someDid',
+      amount: '0',
+      frozen: '0',
+      frozenSince: null,
+    };
+
+    beforeEach(() => {
+      getAssetIdForMiddlewareSpy.mockResolvedValue(middlewareId);
+    });
+
+    it('should list the NFTs with what holds each', async () => {
+      const collection = new NftCollection({ assetId }, dsMockUtils.getContextInstance());
+
+      dsMockUtils.createApolloQueryMock(collectionNftsQuery({ assetId: middlewareId }), {
+        nfts: { totalCount: 1, nodes: [{ nftId: '1', holding }] },
+      });
+
+      const { data, next, count } = await collection.getNfts();
+
+      expect(data[0]!.nft.id).toEqual(new BigNumber(1));
+      expect(data[0]!.holder).toEqual(expect.objectContaining({ id: new BigNumber(2) }));
+      expect(data[0]!.identity!.did).toBe('someDid');
+      expect(data[0]!.frozenSince).toBeNull();
+      expect(next).toBeNull();
+      expect(count).toEqual(new BigNumber(1));
+    });
+
+    it('should filter by holder and Identity', async () => {
+      const collection = new NftCollection({ assetId }, dsMockUtils.getContextInstance());
+      const holderSpy = jest
+        .spyOn(utilsConversionModule, 'assetHolderLikeToMiddlewareHolder')
+        .mockReturnValue({ portfolioId: 'someDid/2' });
+
+      dsMockUtils.createApolloQueryMock(
+        collectionNftsQuery(
+          { assetId: middlewareId, identityId: 'someDid', portfolioId: 'someDid/2' },
+          new BigNumber(1),
+          new BigNumber(0),
+          NftsOrderBy.NftIdDesc
+        ),
+        { nfts: { totalCount: 2, nodes: [{ nftId: '7', holding }] } }
+      );
+
+      const { next } = await collection.getNfts({
+        identity: 'someDid',
+        holder: { identity: 'someDid', id: new BigNumber(2) },
+        orderBy: NftsOrderBy.NftIdDesc,
+        size: new BigNumber(1),
+        start: new BigNumber(0),
+      });
+
+      expect(next).toEqual(new BigNumber(1));
+
+      holderSpy.mockRestore();
     });
   });
 

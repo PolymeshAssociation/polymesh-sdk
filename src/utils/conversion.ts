@@ -155,6 +155,7 @@ import {
 import {
   AffirmStatusEnum,
   Asset as MiddlewareAsset,
+  AssetAllowance as MiddlewareAssetAllowance,
   AssetTransaction as MiddlewareAssetTransaction,
   AuthTypeEnum,
   CallIdEnum,
@@ -287,6 +288,8 @@ import {
   PortfolioLike,
   PortfolioSummary,
   ProposalStatus,
+  ReceivedApproval,
+  ReceivedApprovalType,
   ReceivedDistributionPayment,
   ReceiverAffirmationRequirement,
   Requirement,
@@ -358,6 +361,7 @@ import {
   MAX_TICKER_LENGTH,
   MODULE_NAMES,
   TX_TAG_VALUES,
+  UNLIMITED_ALLOWANCE,
 } from '~/utils/constants';
 import {
   allInOrder,
@@ -5457,6 +5461,42 @@ export function middlewareHoldingToAssetHolding(
     amount: new BigNumber(amount).shiftedBy(-6),
     frozen: new BigNumber(frozen).shiftedBy(-6),
     frozenSince: frozenSince ? middlewareDateToDate(frozenSince) : null,
+  };
+}
+
+/**
+ * @hidden
+ *
+ * The NFT an approval row is for: its id is `<asset id>/<nft id>`, the NFT's padded with zeros
+ */
+export function middlewareApprovalToNft(id: string, assetId: string, context: Context): Nft {
+  return new Nft(
+    {
+      id: new BigNumber(id.slice(id.indexOf('/') + 1)),
+      assetId: getAssetIdFromMiddleware(assetId),
+    },
+    context
+  );
+}
+
+/**
+ * @hidden
+ */
+export function middlewareAllowanceToReceivedApproval(
+  { assetId, ownerId, amount, totalSpent, createdEvent }: MiddlewareAssetAllowance,
+  context: Context
+): ReceivedApproval {
+  const rawAmount = new BigNumber(amount);
+
+  return {
+    type: ReceivedApprovalType.Allowance,
+    asset: new FungibleAsset({ assetId: getAssetIdFromMiddleware(assetId) }, context),
+    owner: new Account({ address: ownerId }, context),
+    amount: rawAmount.shiftedBy(-6),
+    unlimited: rawAmount.eq(UNLIMITED_ALLOWANCE),
+    totalSpent: new BigNumber(totalSpent).shiftedBy(-6),
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    approvedAt: middlewareEventToEventIdentifier(createdEvent!),
   };
 }
 

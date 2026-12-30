@@ -13,6 +13,11 @@ import {
 } from '~/api/entities/Account/types';
 import * as holderHistoryModule from '~/api/entities/common/holderTransactionHistory';
 import { Account, Context, Entity, PolymeshError } from '~/internal';
+import {
+  nftApprovalsQuery,
+  receivedApprovalCountsQuery,
+  receivedApprovalsQuery,
+} from '~/middleware/queries/approvals';
 import { extrinsicsByArgs } from '~/middleware/queries/extrinsics';
 import {
   AssetTransactionsOrderBy,
@@ -38,6 +43,7 @@ import {
   NftOwnerStatus,
   Permissions,
   PermissionType,
+  ReceivedApprovalType,
   ResultSet,
   TxTags,
   UnsubCallback,
@@ -1776,6 +1782,144 @@ describe('Account class', () => {
         [[1], [2], 2],
         [[1], [], 1],
       ]);
+    });
+  });
+
+  describe('method: getNftApprovals & getReceivedApprovals', () => {
+    const assetId = '0x12341234123412341234123412341234';
+    const event = (blockId: number): unknown => ({
+      eventIdx: 1,
+      block: { blockId, hash: '0x05', datetime: '2026-01-01T00:00:00' },
+    });
+    const token = (id: number): Record<string, unknown> => ({
+      id: `${assetId}/000000000${id}`,
+      assetId,
+      ownerId: 'owner',
+      spenderId: 'spender',
+      updatedEvent: event(id),
+    });
+
+    it('should list the NFTs approved, with when and to whom', async () => {
+      dsMockUtils.createApolloQueryMock(nftApprovalsQuery(address), {
+        nftApprovals: { totalCount: 1, nodes: [token(7)] },
+      });
+
+      const { data, next, count } = await account.getNftApprovals();
+
+      expect(data[0]!.nft.id).toEqual(new BigNumber(7));
+      expect(data[0]!.nft.collection.id).toBe('12341234-1234-1234-1234-123412341234');
+      expect(data[0]!.spender.address).toBe('spender');
+      expect(data[0]!.approvedAt.blockNumber).toEqual(new BigNumber(7));
+      expect(next).toBeNull();
+      expect(count).toEqual(new BigNumber(1));
+    });
+
+    it('should list a page across the three kinds of approval', async () => {
+      const page = {
+        spenderId: address,
+        allowanceSize: 1,
+        allowanceStart: 1,
+        nftSize: 2,
+        nftStart: 0,
+        operatorSize: 1,
+        operatorStart: 0,
+      };
+      const counts = dsMockUtils.createApolloQueryMock(receivedApprovalCountsQuery(address), {
+        assetAllowances: { totalCount: 2 },
+        nftApprovals: { totalCount: 2 },
+        nftOperatorApprovals: { totalCount: 3 },
+      });
+      const allowance = { assetId, ownerId: 'owner', createdEvent: event(1) };
+
+      when(counts)
+        .calledWith(receivedApprovalsQuery(page))
+        .mockResolvedValue({
+          data: {
+            assetAllowances: {
+              nodes: [{ ...allowance, amount: '5000000', totalSpent: '1000000' }],
+            },
+            nftApprovals: { nodes: [token(4), token(3)] },
+            nftOperatorApprovals: { nodes: [allowance] },
+          },
+        });
+
+      const { data, next, count } = await account.getReceivedApprovals({
+        size: new BigNumber(4),
+        start: new BigNumber(1),
+      });
+
+      expect(data.map(({ type, owner }) => [type, owner.address])).toEqual([
+        [ReceivedApprovalType.Allowance, 'owner'],
+        [ReceivedApprovalType.Token, 'owner'],
+        [ReceivedApprovalType.Token, 'owner'],
+        [ReceivedApprovalType.Operator, 'owner'],
+      ]);
+      expect(data[0]).toEqual(
+        expect.objectContaining({
+          amount: new BigNumber(5),
+          totalSpent: new BigNumber(1),
+          unlimited: false,
+        })
+      );
+      expect(next).toEqual(new BigNumber(5));
+      expect(count).toEqual(new BigNumber(7));
+    });
+
+    it('should leave out a kind of approval that the page does not reach', async () => {
+      const allowance = { assetId, ownerId: 'owner', createdEvent: event(1) };
+      const counts = dsMockUtils.createApolloQueryMock(receivedApprovalCountsQuery(address), {
+        assetAllowances: { totalCount: 1 },
+        nftApprovals: { totalCount: 1 },
+        nftOperatorApprovals: { totalCount: 1 },
+      });
+
+      // the middleware takes a size of 0 as no limit
+      when(counts)
+        .calledWith(
+          receivedApprovalsQuery({
+            spenderId: address,
+            allowanceSize: 1,
+            allowanceStart: 1,
+            nftSize: 1,
+            nftStart: 0,
+            operatorSize: 1,
+            operatorStart: 0,
+          })
+        )
+        .mockResolvedValue({
+          data: {
+            assetAllowances: { nodes: [] },
+            nftApprovals: { nodes: [token(4)] },
+            nftOperatorApprovals: { nodes: [allowance] },
+          },
+        });
+
+      const { data, next } = await account.getReceivedApprovals({
+        size: new BigNumber(1),
+        start: new BigNumber(1),
+      });
+
+      expect(data.map(({ type }) => type)).toEqual([ReceivedApprovalType.Token]);
+      expect(next).toEqual(new BigNumber(2));
+    });
+
+    it('should return an empty page when nothing was approved', async () => {
+      const none = { totalCount: 0, nodes: [] };
+      const mock = dsMockUtils.createApolloQueryMock(receivedApprovalCountsQuery(address), {
+        assetAllowances: none,
+        nftApprovals: none,
+        nftOperatorApprovals: none,
+      });
+
+      mock.mockResolvedValue({
+        data: { assetAllowances: none, nftApprovals: none, nftOperatorApprovals: none },
+      });
+
+      expect(await account.getReceivedApprovals()).toEqual({
+        data: [],
+        next: null,
+        count: new BigNumber(0),
+      });
     });
   });
 });

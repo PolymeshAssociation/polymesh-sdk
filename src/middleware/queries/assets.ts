@@ -549,14 +549,19 @@ export function nftCollectionHolders(
  *   its frozen part
  *
  * @param filters.identityId - only the portfolios and Accounts of this DID
+ * @param filters.frozenOnly - only those that are frozen, outright or in part
  */
 export function holdingsQuery(
-  filters: { assetId: string; identityId?: string },
+  filters: {
+    assetId: string;
+    identityId?: string | undefined;
+    frozenOnly?: boolean | undefined;
+  },
   size?: BigNumber,
   start?: BigNumber,
   orderBy?: HoldingsOrderBy | HoldingsOrderBy[]
 ): QueryOptions<PaginatedQueryArgs<{ assetId: string; identityId?: string }>> {
-  const { identityId } = filters;
+  const { assetId, identityId, frozenOnly } = filters;
 
   // `id` is `<asset id>/<portfolio id or address>`, unique per holder of the Asset. The default
   // breaks ties in the direction of its first key, as an explicit `AmountDesc` does
@@ -578,8 +583,13 @@ export function holdingsQuery(
           assetId: { equalTo: $assetId }
           ${identityId ? 'identityId: { equalTo: $identityId }' : ''}
           or: [
+            ${
+              frozenOnly
+                ? ''
+                : `
             { amount: { greaterThan: "0" } }
-            { nftCount: { greaterThan: 0 } }
+            { nftCount: { greaterThan: 0 } }`
+            }
             { frozen: { greaterThan: "0" } }
             { frozenSince: { isNull: false } }
           ]
@@ -605,6 +615,100 @@ export function holdingsQuery(
 
   return {
     query,
-    variables: { ...filters, ...getSizeAndOffset(size, start) },
+    variables: { assetId, ...(identityId && { identityId }), ...getSizeAndOffset(size, start) },
   };
+}
+
+/**
+ * @hidden
+ *
+ * Get the Identities holding a fungible Asset, with the total each holds
+ */
+export function fungibleHoldersQuery(
+  assetId: string,
+  size?: BigNumber,
+  start?: BigNumber,
+  orderBy?: AssetHoldersOrderBy | AssetHoldersOrderBy[]
+): QueryOptions<PaginatedQueryArgs<{ assetId: string }>> {
+  // an Identity appears once per Asset, which this always filters by
+  const ordering = orderByClause(
+    orderBy,
+    [AssetHoldersOrderBy.IdentityIdAsc],
+    [AssetHoldersOrderBy.AmountDesc, AssetHoldersOrderBy.IdentityIdDesc]
+  );
+
+  const query = gql`
+    query FungibleHoldersQuery($assetId: String!, $size: Int, $start: Int) {
+      assetHolders(
+        filter: { assetId: { equalTo: $assetId }, amount: { greaterThan: "0" } }
+        first: $size
+        offset: $start
+        orderBy: [${ordering}]
+      ) {
+        totalCount
+        nodes {
+          identityId
+          amount
+        }
+      }
+    }
+  `;
+
+  return { query, variables: { assetId, ...getSizeAndOffset(size, start) } };
+}
+
+/**
+ * @hidden
+ *
+ * Get the NFTs of a collection that have not been redeemed, with what holds each
+ *
+ * @param filters.identityId - only the NFTs of this DID's portfolios and Accounts
+ * @param filters.portfolioId - only the NFTs in this portfolio
+ * @param filters.accountId - only the NFTs in this Account
+ */
+export function collectionNftsQuery(
+  filters: { assetId: string; identityId?: string; portfolioId?: string; accountId?: string },
+  size?: BigNumber,
+  start?: BigNumber,
+  orderBy?: NftsOrderBy | NftsOrderBy[]
+): QueryOptions<PaginatedQueryArgs<{ assetId: string }>> {
+  // `nftId` is unique within the collection this always filters by
+  const ordering = orderByClause(orderBy, [NftsOrderBy.NftIdAsc]);
+
+  const holderKeys = (['identityId', 'portfolioId', 'accountId'] as const).filter(
+    key => filters[key]
+  );
+  const holderArgs = holderKeys.map(key => `, $${key}: String!`).join('');
+  const holderFilter = holderKeys.map(key => `${key}: { equalTo: $${key} }`).join(', ');
+
+  const query = gql`
+    query CollectionNftsQuery($assetId: String!, $size: Int, $start: Int${holderArgs}) {
+      nfts(
+        filter: {
+          assetId: { equalTo: $assetId }
+          burnedEventId: { isNull: true }
+          ${holderKeys.length ? `holding: { ${holderFilter} }` : ''}
+        }
+        first: $size
+        offset: $start
+        orderBy: [${ordering}]
+      ) {
+        totalCount
+        nodes {
+          nftId
+          holding {
+            holderKind
+            portfolioId
+            accountId
+            identityId
+            amount
+            frozen
+            frozenSince
+          }
+        }
+      }
+    }
+  `;
+
+  return { query, variables: { ...filters, ...getSizeAndOffset(size, start) } };
 }

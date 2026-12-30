@@ -10,7 +10,7 @@ import { when } from 'jest-when';
 
 import { AssetHolders } from '~/api/entities/Asset/Fungible/AssetHolders';
 import { Context, Namespace } from '~/internal';
-import { holdingsQuery } from '~/middleware/queries/assets';
+import { fungibleHoldersQuery, holdingsQuery } from '~/middleware/queries/assets';
 import { HolderKind, HoldingsOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
@@ -389,6 +389,38 @@ describe('AssetHolder class', () => {
       await expect(
         assetHolders.getFreezeStatus({ holder: { identity: did, id: new BigNumber(1) } })
       ).resolves.toEqual({ isFrozen: false, frozen: new BigNumber(0) });
+    });
+  });
+
+  describe('method: getPage', () => {
+    it('should list the Identities with their totals', async () => {
+      const context = dsMockUtils.getContextInstance();
+      const asset = entityMockUtils.getFungibleAssetInstance({ assetId });
+      const getAssetIdForMiddlewareSpy = jest
+        .spyOn(utilsInternalModule, 'getAssetIdForMiddleware')
+        .mockResolvedValue(assetId);
+      const assetHolders = new AssetHolders(asset, context);
+
+      dsMockUtils.createApolloQueryMock(fungibleHoldersQuery(assetId), {
+        assetHolders: {
+          totalCount: 2,
+          nodes: [
+            { identityId: 'someDid', amount: '5000000' },
+            { identityId: 'otherDid', amount: '1500000' },
+          ],
+        },
+      });
+
+      const { data, next, count } = await assetHolders.getPage();
+
+      expect(data.map(({ identity, balance }) => [identity.did, balance])).toEqual([
+        ['someDid', new BigNumber(5)],
+        ['otherDid', new BigNumber(1.5)],
+      ]);
+      expect(next).toBeNull();
+      expect(count).toEqual(new BigNumber(2));
+
+      getAssetIdForMiddlewareSpy.mockRestore();
     });
   });
 });
