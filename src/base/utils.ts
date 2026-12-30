@@ -261,16 +261,31 @@ const ETH_USER_REJECTED_CODE = 4001;
 /**
  * @hidden
  *
+ * WalletConnect's own code for a request the user rejected in the connected wallet
+ */
+const WALLET_CONNECT_USER_REJECTED_CODE = 5000;
+
+/**
+ * @hidden
+ */
+const userRejectedCodes = new Set<unknown>([
+  ETH_USER_REJECTED_CODE,
+  WALLET_CONNECT_USER_REJECTED_CODE,
+]);
+
+/**
+ * @hidden
+ *
  * Whether the error reports that the user declined to sign.
  *
  * Two signals, because the two signing paths report rejection differently. Polkadot signers throw
  *   a message containing `Cancelled`, while an {@link base/types!EthSigner} is specified to throw
  *   the EIP-1193 `code`. Checking the code as well means a third-party Ethereum signer that simply
  *   re-throws its provider's error is understood, rather than having to format its message to suit
- *   the SDK
+ *   the SDK. A signer connected over WalletConnect, on either path, reports a code of its own
  */
 const isRejectedByUser = (err: Error): boolean =>
-  (err as Error & { code?: unknown }).code === ETH_USER_REJECTED_CODE ||
+  userRejectedCodes.has((err as Error & { code?: unknown }).code) ||
   err.message.includes('Cancelled');
 
 export const handleTransactionSubmissionError = (err: Error): PolymeshError => {
@@ -278,10 +293,10 @@ export const handleTransactionSubmissionError = (err: Error): PolymeshError => {
 
   if (isRejectedByUser(err)) {
     // tx rejected by signer
-    error = { code: ErrorCode.TransactionRejectedByUser };
+    error = { code: ErrorCode.TransactionRejectedByUser, data: { error: err } };
   } else {
     // unexpected error
-    error = { code: ErrorCode.UnexpectedError, message: err.message };
+    error = { code: ErrorCode.UnexpectedError, message: err.message, data: { error: err } };
   }
 
   return new PolymeshError(error);

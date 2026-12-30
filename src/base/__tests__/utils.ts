@@ -144,6 +144,15 @@ describe('handleTransactionSubmissionError', () => {
     expect(error.code).toBe(ErrorCode.TransactionRejectedByUser);
   });
 
+  it('should map a WalletConnect rejection, which reports it as code 5000', () => {
+    const rejection = Object.assign(new Error('User rejected.'), { code: 5000 });
+
+    const error = handleTransactionSubmissionError(rejection);
+
+    expect(error.code).toBe(ErrorCode.TransactionRejectedByUser);
+    expect(error.data).toEqual({ error: rejection });
+  });
+
   it('should not treat another provider error code as a rejection', () => {
     const disconnected = Object.assign(new Error('The wallet is disconnected'), { code: 4900 });
 
@@ -151,6 +160,7 @@ describe('handleTransactionSubmissionError', () => {
 
     expect(error.code).toBe(ErrorCode.UnexpectedError);
     expect(error.message).toBe('The wallet is disconnected');
+    expect(error.data).toEqual({ error: disconnected });
   });
 
   it('should report anything else as an unexpected error', () => {
