@@ -1,3 +1,4 @@
+import { ApolloQueryResult } from '@apollo/client/core';
 import { Option, StorageKey, u64, Vec } from '@polkadot/types';
 import { AccountId32 } from '@polkadot/types/interfaces';
 import {
@@ -15,7 +16,9 @@ import { assertAssetHolderExists } from '~/api/procedures/utils';
 import {
   Account,
   BaseAsset,
+  Checkpoint,
   Context,
+  CorporateBallot,
   Entity,
   FungibleAsset,
   Instruction,
@@ -35,6 +38,7 @@ import {
   nftHoldersQuery,
 } from '~/middleware/queries/assets';
 import { trustingAssetsQuery } from '~/middleware/queries/claims';
+import { openBallotsQuery } from '~/middleware/queries/corporateActions';
 import { distributionPaymentsQuery } from '~/middleware/queries/distributions';
 import {
   historicalInstructionsQuery,
@@ -43,6 +47,7 @@ import {
 import {
   AssetHoldersOrderBy,
   AssetsOrderBy,
+  CorporateBallot as MiddlewareCorporateBallot,
   DistributionPaymentsOrderBy,
   HoldingsOrderBy,
   Query,
@@ -65,6 +70,7 @@ import {
   MiddlewarePaginationOptions,
   MultiSigSigners,
   NumberedPortfolio,
+  OpenBallot,
   PaginationOptions,
   PermissionedAccount,
   ProcedureMethod,
@@ -76,6 +82,7 @@ import {
   StakingReward,
   StakingRewardsOptions,
   SubCallback,
+  TargetTreatment,
   UnsubCallback,
 } from '~/types';
 import { Ensured } from '~/types/utils';
@@ -97,6 +104,8 @@ import {
   boolToBoolean,
   identityIdToString,
   middlewareAssetToAssetSummary,
+  middlewareBallotToCorporateBallotDetails,
+  middlewareCorporateActionToCorporateActionParams,
   middlewareDistributionPaymentToReceivedDistributionPayment,
   middlewareHoldingToAssetHolding,
   middlewareInstructionToHistoricInstruction,
@@ -117,6 +126,7 @@ import {
   getSecondaryAccountPermissions,
   queryAllMiddlewarePages,
   requestPaginated,
+  xor,
 } from '~/utils/internal';
 
 /**
@@ -1114,6 +1124,94 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
       })
     );
     return distributions.filter((_, i) => distributionChecks[i]);
+  }
+
+  /**
+   * Retrieve every Ballot that is open and that this Identity can vote in but has not, the first to
+   *   close first. Those it is not targeted by, or has no voting power in, are left out
+   *
+   * @param opts.includeVoted - also the ones it has voted in, since a vote can be changed for as long
+   *   as the Ballot is open. Defaults to false
+   *
+   * @note uses the middleware V2, and reads the voting power from the chain
+   */
+  public async getPendingBallots(opts: { includeVoted?: boolean } = {}): Promise<OpenBallot[]> {
+    const { context, did } = this;
+    const { includeVoted } = opts;
+    const now = new Date().toISOString();
+
+    const nodes: MiddlewareCorporateBallot[] = [];
+    let start: BigNumber | null = new BigNumber(0);
+
+    while (start) {
+      const page: Promise<ApolloQueryResult<Ensured<Query, 'corporateBallots'>>> =
+        context.queryMiddleware(
+          openBallotsQuery({ identityId: did, now, includeVoted }, MAX_PAGE_SIZE, start)
+        );
+      // each page starts where the one before ended
+      const { data } = await page; // NOSONAR
+      const { corporateBallots } = data;
+
+      nodes.push(...corporateBallots.nodes);
+      const next = calculateNextKey(
+        new BigNumber(corporateBallots.totalCount),
+        corporateBallots.nodes.length,
+        start
+      );
+      start = next ? new BigNumber(next) : null;
+    }
+
+    const ballots = nodes
+      // the middleware has no Corporate Action for a Ballot when it did not index its creation
+      .filter(({ corporateAction }) => corporateAction)
+      .map(node => {
+        const { asset, corporateAction } = node as Ensured<
+          MiddlewareCorporateBallot,
+          'asset' | 'corporateAction'
+        >;
+        const { localId } = corporateAction;
+        const assetSummary = middlewareAssetToAssetSummary(asset, context);
+
+        return {
+          ballot: new CorporateBallot(
+            {
+              id: new BigNumber(localId),
+              assetId: assetSummary.asset.id,
+              ...middlewareCorporateActionToCorporateActionParams(corporateAction, context),
+            },
+            context
+          ),
+          details: middlewareBallotToCorporateBallotDetails(node),
+          assetSummary,
+          hasVoted: node.votes.totalCount > 0,
+        };
+      })
+      .filter(({ ballot: { targets } }) =>
+        xor(
+          targets.identities.some(identity => identity.isEqual(this)),
+          targets.treatment === TargetTreatment.Exclude
+        )
+      );
+
+    const powers = await Promise.all(ballots.map(({ ballot }) => this.getVotingPower(ballot)));
+
+    return ballots
+      .map((row, index) => ({ ...row, votingPower: powers[index]! }))
+      .filter(({ votingPower }) => votingPower.gt(0));
+  }
+
+  /**
+   * @hidden
+   *
+   * What this Identity can vote with in a Ballot. The chain uses the balance at the record date, or
+   *   the current one for as long as its Checkpoint does not exist
+   */
+  private async getVotingPower(ballot: CorporateBallot): Promise<BigNumber> {
+    const checkpoint = await ballot.checkpoint();
+
+    return checkpoint instanceof Checkpoint
+      ? checkpoint.balance({ identity: this })
+      : this.getAssetBalance({ assetId: ballot.asset.id });
   }
 
   /**

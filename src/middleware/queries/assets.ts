@@ -52,7 +52,7 @@ export function assetQuery(
  *
  * What is read of an Asset for its summary
  */
-const assetSummaryAttributes = `
+export const assetSummaryAttributes = `
   id
   name
   ticker

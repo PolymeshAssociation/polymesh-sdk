@@ -159,6 +159,8 @@ import {
   CallIdEnum,
   Claim as MiddlewareClaim,
   ClaimTypeEnum,
+  CorporateAction as MiddlewareCorporateAction,
+  CorporateBallot as MiddlewareCorporateBallot,
   CustomClaimType as MiddlewareCustomClaimType,
   DistributionPayment as MiddlewareDistributionPayment,
   Event as MiddlewareEvent,
@@ -3983,6 +3985,60 @@ export function fundraiserToOfferingDetails(
     minInvestment,
     totalAmount,
     totalRemaining,
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareCorporateActionToCorporateActionParams(
+  {
+    kind,
+    declarationDate,
+    details,
+    targetIdentities,
+    targetTreatment,
+    defaultWithholdingTax,
+    didWithholdingTax,
+  }: MiddlewareCorporateAction,
+  context: Context
+): CorporateActionParams {
+  // the chain counts taxes in parts per million
+  const toPercentage = (tax: string | number): BigNumber => new BigNumber(tax).shiftedBy(-4);
+
+  return {
+    kind: CorporateActionKind[kind],
+    declarationDate: middlewareDateToDate(declarationDate),
+    description: details ?? '',
+    targets: {
+      identities: ((targetIdentities ?? []) as string[]).map(did => new Identity({ did }, context)),
+      // the default of the chain: every holder but the ones listed
+      treatment: targetTreatment ? TargetTreatment[targetTreatment] : TargetTreatment.Exclude,
+    },
+    defaultTaxWithholding: toPercentage(defaultWithholdingTax ?? 0),
+    taxWithholdings: ((didWithholdingTax ?? []) as { did: string; tax: string }[]).map(
+      ({ did, tax }) => ({
+        identity: new Identity({ did }, context),
+        percentage: toPercentage(tax),
+      })
+    ),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareBallotToCorporateBallotDetails({
+  startDate,
+  endDate,
+  meta,
+  rcv,
+}: MiddlewareCorporateBallot): CorporateBallotDetails {
+  return {
+    startDate: middlewareDateToDate(startDate),
+    endDate: middlewareDateToDate(endDate),
+    meta: meta ? (JSON.parse(meta) as BallotMeta) : { title: '', motions: [] },
+    rcv,
   };
 }
 

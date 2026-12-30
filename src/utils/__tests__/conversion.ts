@@ -128,6 +128,7 @@ import {
   CallIdEnum,
   Claim as MiddlewareClaim,
   ClaimTypeEnum,
+  CorporateBallot as MiddlewareCorporateBallot,
   CustomClaimType as MiddlewareCustomClaimType,
   DistributionPayment as MiddlewareDistributionPayment,
   EventIdEnum,
@@ -360,6 +361,7 @@ import {
   middlewareAssetTransactionToHistoricHolderTransaction,
   middlewareAssetTransactionToHistoricTransaction,
   middlewareAuthorizationDataToAuthorization,
+  middlewareBallotToCorporateBallotDetails,
   middlewareClaimToClaimData,
   middlewareDateToDate,
   middlewareDistributionPaymentToReceivedDistributionPayment,
@@ -14495,5 +14497,18 @@ describe('middlewareStakingEventToStakingReward', () => {
         context
       )
     ).toThrow(message);
+  });
+});
+
+describe('middlewareBallotToCorporateBallotDetails', () => {
+  it('should give an empty title and no motions when the middleware has none', () => {
+    const { meta } = middlewareBallotToCorporateBallotDetails({
+      startDate: '2026-05-01T00:00:00',
+      endDate: '2026-07-01T00:00:00',
+      meta: null,
+      rcv: false,
+    } as unknown as MiddlewareCorporateBallot);
+
+    expect(meta).toEqual({ title: '', motions: [] });
   });
 });

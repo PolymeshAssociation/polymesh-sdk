@@ -28,6 +28,7 @@ export {
   AuthorizationStatusEnum,
   AuthTypeEnum,
   CallIdEnum,
+  CorporateActionsOrderBy,
   CustomClaimTypesOrderBy,
   DistributionPaymentsOrderBy,
   EntryDirection,
