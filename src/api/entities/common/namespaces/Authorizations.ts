@@ -35,7 +35,7 @@ import {
   signerValueToSigner,
   u64ToBigNumber,
 } from '~/utils/conversion';
-import { calculateNextKey } from '~/utils/internal';
+import { calculateNextKey, isAuthorizationOutdated } from '~/utils/internal';
 
 /**
  * Handles all Authorization related functionality
@@ -47,15 +47,19 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
    * @param opts.type - fetch only authorizations of this type. Fetches all types if not passed
    * @param opts.includeExpired - whether to include expired authorizations. Defaults to false.
    *   The chain applies this filter, against the timestamp of the last block
+   * @param opts.includeOutdated - whether to include the authorizations that the chain has voided because this Account
+   *   has been removed from an Identity or a MultiSig since. Defaults to false
    *
    * @note an expired Authorization Request can't be accepted, but stays on chain until it is removed.
-   *   When included, it can be told apart with {@link api/entities/AuthorizationRequest!AuthorizationRequest.isExpired | isExpired}
+   *   When included, it can be told apart with {@link api/entities/AuthorizationRequest!AuthorizationRequest.isExpired | isExpired}.
+   *   The same goes for an outdated one, with {@link api/entities/AuthorizationRequest!AuthorizationRequest.isOutdated | isOutdated}
    * @note `isExpired()` and `accept()` compare the expiry with this machine's clock, not the last block's
    *   timestamp. Within a few seconds of its expiry, a request listed here can still be refused by `accept()`
    */
   public async getReceived(opts?: {
     type?: AuthorizationType;
     includeExpired?: boolean;
+    includeOutdated?: boolean;
   }): Promise<AuthorizationRequest[]> {
     const {
       context,
@@ -83,7 +87,11 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
       result = await identityApi.getFilteredAuthorizations(signatory, rawBoolean, null);
     }
 
-    return this.createAuthorizationRequests(result.map(auth => ({ auth, target: signerValue })));
+    const requests = this.createAuthorizationRequests(
+      result.map(auth => ({ auth, target: signerValue }))
+    );
+
+    return opts?.includeOutdated ? requests : this.excludeOutdated(requests);
   }
 
   /**
@@ -92,7 +100,8 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
    * @throws if there is no Authorization Request with the passed ID targeting this Signer
    *
    * @note an expired Authorization Request is still returned — it exists on chain until it is
-   *   consumed or removed. Check {@link api/entities/AuthorizationRequest!AuthorizationRequest.isExpired | isExpired} before acting on it
+   *   consumed or removed. Check {@link api/entities/AuthorizationRequest!AuthorizationRequest.isExpired | isExpired} before acting on it.
+   *   The same goes for an {@link api/entities/AuthorizationRequest!AuthorizationRequest.isOutdated | outdated} one
    */
   public async getOne(args: { id: BigNumber }): Promise<AuthorizationRequest> {
     const {
@@ -154,6 +163,47 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
       .map(args => {
         return new AuthorizationRequest(args, context);
       });
+  }
+
+  /**
+   * @hidden
+   *
+   * Leave out the requests that the chain has voided. It only does so for those made to an Account
+   */
+  protected async excludeOutdated(
+    requests: AuthorizationRequest[]
+  ): Promise<AuthorizationRequest[]> {
+    const {
+      context,
+      context: {
+        polymeshApi: {
+          query: { identity },
+        },
+      },
+    } = this;
+
+    const addressOf = ({ target }: AuthorizationRequest): string[] => {
+      const { type, value } = signerToSignerValue(target);
+
+      return type === SignerType.Account ? [value] : [];
+    };
+
+    const addresses = [...new Set(requests.flatMap(addressOf))];
+
+    if (!addresses.length) {
+      return requests;
+    }
+
+    const rawOutdatedIds = await identity.outdatedAuthorizations.multi(
+      addresses.map(value => signerValueToSignatory({ type: SignerType.Account, value }, context))
+    );
+
+    return requests.filter(request => {
+      const [address] = addressOf(request);
+      const rawOutdatedId = address && rawOutdatedIds[addresses.indexOf(address)];
+
+      return !rawOutdatedId || !isAuthorizationOutdated(request.authId, rawOutdatedId);
+    });
   }
 
   /**

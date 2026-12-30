@@ -231,6 +231,7 @@ interface AuthorizationRequestOptions extends EntityOptions {
   expiry?: Date | null;
   data?: Authorization;
   isExpired?: EntityGetter<boolean>;
+  isOutdated?: EntityGetter<boolean>;
 }
 
 interface AccountOptions extends EntityOptions {
@@ -1360,6 +1361,7 @@ const MockAuthorizationRequestClass = createMockEntityClass<AuthorizationRequest
     expiry!: Date | null;
     data!: Authorization;
     isExpired!: jest.Mock;
+    isOutdated!: jest.Mock;
 
     /**
      * @hidden
@@ -1379,11 +1381,13 @@ const MockAuthorizationRequestClass = createMockEntityClass<AuthorizationRequest
       this.expiry = opts.expiry;
       this.data = opts.data;
       this.isExpired = createEntityGetterMock(opts.isExpired, false);
+      this.isOutdated = createEntityGetterMock(opts.isOutdated);
     }
   },
   () => ({
     authId: new BigNumber(1),
     isExpired: false,
+    isOutdated: false,
     target: getIdentityInstance({ did: 'targetDid' }),
     issuer: getIdentityInstance({ did: 'issuerDid' }),
     data: { type: AuthorizationType.TransferAssetOwnership, value: '0x9090' },

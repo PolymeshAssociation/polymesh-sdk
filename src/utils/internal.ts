@@ -2344,6 +2344,17 @@ export function areSameClaims(
 
 /**
  * @hidden
+ *
+ * Whether the chain has voided a request made to an Account
+ *
+ * @param rawOutdatedId - the last request the chain has voided for that Account. It voids all those made so far at once
+ */
+export function isAuthorizationOutdated(authId: BigNumber, rawOutdatedId: Option<u64>): boolean {
+  return rawOutdatedId.isSome && authId.lte(u64ToBigNumber(rawOutdatedId.unwrap()));
+}
+
+/**
+ * @hidden
  */
 export function assertNoPendingAuthorizationExists(params: {
   authorizationRequests: AuthorizationRequest[];

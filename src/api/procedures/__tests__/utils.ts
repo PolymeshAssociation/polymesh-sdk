@@ -1109,6 +1109,9 @@ describe('authorization request validations', () => {
     issuer = entityMockUtils.getIdentityInstance();
     target = entityMockUtils.getIdentityInstance();
     expiry = new Date(Date.now() + 10000000);
+    dsMockUtils.createQueryMock('identity', 'outdatedAuthorizations', {
+      returnValue: dsMockUtils.createMockOption(),
+    });
     dsMockUtils.createQueryMock('identity', 'authorizations', {
       returnValue: dsMockUtils.createMockOption(
         dsMockUtils.createMockAuthorization({
@@ -1145,6 +1148,20 @@ describe('authorization request validations', () => {
       return expect(assertAuthorizationRequestValid(auth, mockContext)).rejects.toThrow(
         expectedError
       );
+    });
+
+    it('should throw with an outdated request', () => {
+      const auth = entityMockUtils.getAuthorizationRequestInstance({
+        isExpired: false,
+        isOutdated: true,
+        exists: true,
+      });
+
+      return expect(assertAuthorizationRequestValid(auth, mockContext)).rejects.toMatchObject({
+        code: ErrorCode.UnmetPrerequisite,
+        message:
+          'The Authorization Request can no longer be accepted, because its target has been removed from an Identity or a MultiSig since it was made. A new one is needed',
+      });
     });
 
     it('should throw with an Authorization that does not exist', () => {
@@ -1802,6 +1819,7 @@ describe('authorization request validations', () => {
           {
             data: { type: 'FAKE_TYPE' },
             isExpired: () => false,
+            isOutdated: () => false,
             exists: () => true,
           } as never,
           mockContext

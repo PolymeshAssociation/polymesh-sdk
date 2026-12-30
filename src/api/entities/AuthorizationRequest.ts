@@ -18,11 +18,12 @@ import {
   ErrorCode,
   NoArgsProcedureMethod,
   Signer,
+  SignerType,
   SignerValue,
 } from '~/types';
 import { HumanReadableType } from '~/types/utils';
 import { bigNumberToU64, signerToSignerValue, signerValueToSignatory } from '~/utils/conversion';
-import { createProcedureMethod, toHumanReadable } from '~/utils/internal';
+import { createProcedureMethod, isAuthorizationOutdated, toHumanReadable } from '~/utils/internal';
 
 export interface UniqueIdentifiers {
   authId: BigNumber;
@@ -183,7 +184,7 @@ export class AuthorizationRequest extends Entity<UniqueIdentifiers, HumanReadabl
   /**
    * Accept the Authorization Request. You must be the target of the Request to be able to accept it
    *
-   * @throws if the Authorization Request has expired
+   * @throws if the Authorization Request has expired, or is {@link isOutdated | outdated}
    */
   public accept: NoArgsProcedureMethod<void>;
 
@@ -197,9 +198,8 @@ export class AuthorizationRequest extends Entity<UniqueIdentifiers, HumanReadabl
    *   its issuer can have open
    * @note when the target Account rejects a `JoinIdentity`, `RotatePrimaryKey`,
    *   `RotatePrimaryKeyToSecondary` or `AddMultiSigSigner` Request, its issuer pays the fee, unless
-   *   the Request can no longer be accepted because it has expired, or because the Account has been
-   *   removed from an Identity or a MultiSig since it was made. The chain makes the target pay to
-   *   remove one of those
+   *   the Request can no longer be accepted because it has expired or is {@link isOutdated | outdated}.
+   *   The chain makes the target pay to remove one of those
    */
   public remove: NoArgsProcedureMethod<void>;
 
@@ -210,6 +210,29 @@ export class AuthorizationRequest extends Entity<UniqueIdentifiers, HumanReadabl
     const { expiry } = this;
 
     return expiry !== null && expiry < new Date();
+  }
+
+  /**
+   * Returns whether the chain has voided the Authorization Request. When an Account is removed from an Identity or a MultiSig,
+   *   every Request made to it so far can no longer be accepted, but stays on chain until it is removed
+   *
+   * @note only a Request made to an Account can be outdated
+   * @note this is about Requests that are still on chain. It can be true of one that was accepted before the Account was removed
+   */
+  public async isOutdated(): Promise<boolean> {
+    const { authId, target, context } = this;
+
+    const targetValue = signerToSignerValue(target);
+
+    if (targetValue.type === SignerType.Identity) {
+      return false;
+    }
+
+    const rawOutdatedId = await context.polymeshApi.query.identity.outdatedAuthorizations(
+      signerValueToSignatory(targetValue, context)
+    );
+
+    return isAuthorizationOutdated(authId, rawOutdatedId);
   }
 
   /**
