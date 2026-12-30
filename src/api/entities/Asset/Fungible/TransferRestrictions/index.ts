@@ -25,7 +25,6 @@ import {
   ActiveTransferRestrictions,
   AssetStat,
   ClaimType,
-  CountryCode,
   JurisdictionValue,
   ProcedureMethod,
   SetTransferRestrictionStatParams,
@@ -52,7 +51,11 @@ import {
   toExemptKey,
   u128ToStatValue,
 } from '~/utils/conversion';
-import { createProcedureMethod, requestMulti } from '~/utils/internal';
+import {
+  createProcedureMethod,
+  meshCountryCodeToCountryCode,
+  requestMulti,
+} from '~/utils/internal';
 
 /**
  * Handles all Transfer Restriction related functionality.
@@ -325,10 +328,12 @@ export class TransferRestrictions extends Namespace<FungibleAsset> {
           value: u128ToStatValue(rawValue, statType),
         });
       } else if (secondKey.isClaim && secondKey.asClaim.isJurisdiction) {
-        // Specific jurisdiction
-        const countryCode = secondKey.asClaim.asJurisdiction.toString() as CountryCode;
+        // Specific jurisdiction, or none
+        const { asJurisdiction: rawCountryCode } = secondKey.asClaim;
         jurisdictionValues.push({
-          countryCode,
+          countryCode: rawCountryCode.isSome
+            ? meshCountryCodeToCountryCode(rawCountryCode.unwrap())
+            : null,
           value: u128ToStatValue(rawValue, statType),
         });
       }
