@@ -533,13 +533,14 @@ export type AffirmingPartyEnumFilter = {
 export type AgentGroup = Node & {
   asset?: Maybe<Asset>;
   assetId: Scalars['String']['output'];
+  assetsByAssetAgentCustomGroupIdAndAssetId: Connection<Asset>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
-  eventsByAgentGroupMembershipGroupIdAndCreatedEventId: Connection<Event>;
-  eventsByAgentGroupMembershipGroupIdAndUpdatedEventId: Connection<Event>;
+  eventsByAssetAgentCustomGroupIdAndCreatedEventId: Connection<Event>;
+  eventsByAssetAgentCustomGroupIdAndUpdatedEventId: Connection<Event>;
   id: Scalars['String']['output'];
-  identitiesByAgentGroupMembershipGroupIdAndMemberId: Connection<Identity>;
-  members: Connection<AgentGroupMembership>;
+  identitiesByAssetAgentCustomGroupIdAndIdentityId: Connection<Identity>;
+  members: Connection<AssetAgent>;
   nodeId: Scalars['ID']['output'];
   permissions: Scalars['String']['output'];
   updatedEvent?: Maybe<Event>;
@@ -552,56 +553,33 @@ export type AgentGroupFilter = {
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
   id?: InputMaybe<StringFilter>;
-  members?: InputMaybe<OneToManyFilter<AgentGroupMembershipFilter>>;
+  members?: InputMaybe<OneToManyFilter<AssetAgentFilter>>;
   not?: InputMaybe<AgentGroupFilter>;
   or?: InputMaybe<Array<AgentGroupFilter>>;
   permissions?: InputMaybe<StringFilter>;
   updatedEvent?: InputMaybe<EventFilter>;
   updatedEventId?: InputMaybe<StringFilter>;
 };
-export type AgentGroupMembership = Node & {
-  createdEvent?: Maybe<Event>;
-  createdEventId: Scalars['String']['output'];
-  group?: Maybe<AgentGroup>;
-  groupId: Scalars['String']['output'];
-  id: Scalars['String']['output'];
-  member?: Maybe<Identity>;
-  memberId: Scalars['String']['output'];
-  nodeId: Scalars['ID']['output'];
-  updatedEvent?: Maybe<Event>;
-  updatedEventId: Scalars['String']['output'];
-};
-export type AgentGroupMembershipFilter = {
-  and?: InputMaybe<Array<AgentGroupMembershipFilter>>;
-  createdEvent?: InputMaybe<EventFilter>;
-  createdEventId?: InputMaybe<StringFilter>;
-  group?: InputMaybe<AgentGroupFilter>;
-  groupId?: InputMaybe<StringFilter>;
-  id?: InputMaybe<StringFilter>;
-  member?: InputMaybe<IdentityFilter>;
-  memberId?: InputMaybe<StringFilter>;
-  not?: InputMaybe<AgentGroupMembershipFilter>;
-  or?: InputMaybe<Array<AgentGroupMembershipFilter>>;
-  updatedEvent?: InputMaybe<EventFilter>;
-  updatedEventId?: InputMaybe<StringFilter>;
-};
-export enum AgentGroupMembershipsOrderBy {
-  CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
-  CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
-  GroupIdAsc = 'GROUP_ID_ASC',
-  GroupIdDesc = 'GROUP_ID_DESC',
-  IdAsc = 'ID_ASC',
-  IdDesc = 'ID_DESC',
-  MemberIdAsc = 'MEMBER_ID_ASC',
-  MemberIdDesc = 'MEMBER_ID_DESC',
-  Natural = 'NATURAL',
-  PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
-  PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
-  UpdatedEventIdAsc = 'UPDATED_EVENT_ID_ASC',
-  UpdatedEventIdDesc = 'UPDATED_EVENT_ID_DESC',
-  CreatedAtAsc = 'CREATED_AT_ASC',
-  CreatedAtDesc = 'CREATED_AT_DESC',
+export enum AgentGroupType {
+  Custom = 'Custom',
+  ExceptMeta = 'ExceptMeta',
+  Full = 'Full',
+  PolymeshV1Caa = 'PolymeshV1CAA',
+  PolymeshV1Pia = 'PolymeshV1PIA',
 }
+export type AgentGroupTypeFilter = {
+  distinctFrom?: InputMaybe<AgentGroupType>;
+  equalTo?: InputMaybe<AgentGroupType>;
+  greaterThan?: InputMaybe<AgentGroupType>;
+  greaterThanOrEqualTo?: InputMaybe<AgentGroupType>;
+  in?: InputMaybe<Array<AgentGroupType>>;
+  isNull?: InputMaybe<Scalars['Boolean']['input']>;
+  lessThan?: InputMaybe<AgentGroupType>;
+  lessThanOrEqualTo?: InputMaybe<AgentGroupType>;
+  notDistinctFrom?: InputMaybe<AgentGroupType>;
+  notEqualTo?: InputMaybe<AgentGroupType>;
+  notIn?: InputMaybe<Array<AgentGroupType>>;
+};
 export enum AgentGroupsOrderBy {
   AssetIdAsc = 'ASSET_ID_ASC',
   AssetIdDesc = 'ASSET_ID_DESC',
@@ -675,6 +653,7 @@ export type Asset = Node & {
   accountsByNftOperatorApprovalAssetIdAndOwnerId: Connection<Account>;
   agentActions: Connection<AssetAgentAction>;
   agentGroups: Connection<AgentGroup>;
+  agentGroupsByAssetAgentAssetIdAndCustomGroupId: Connection<AgentGroup>;
   agentHistory: Connection<AssetAgentHistory>;
   agents: Connection<AssetAgent>;
   allowances: Connection<AssetAllowance>;
@@ -690,6 +669,7 @@ export type Asset = Node & {
   checkpointSchedules: Connection<CheckpointSchedule>;
   checkpoints: Connection<Checkpoint>;
   checkpointsByCorporateActionAssetIdAndCheckpointId: Connection<Checkpoint>;
+  collectionKeys: Connection<NftCollectionKey>;
   compliance: Connection<Compliance>;
   corporateActions: Connection<CorporateAction>;
   corporateActionsByCorporateBallotAssetIdAndCorporateActionId: Connection<CorporateAction>;
@@ -698,6 +678,8 @@ export type Asset = Node & {
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
   customClaimTypesByStatTypeAssetIdAndCustomClaimTypeId: Connection<CustomClaimType>;
+  customType?: Maybe<CustomAssetType>;
+  customTypeId?: Maybe<Scalars['String']['output']>;
   distributions: Connection<Distribution>;
   distributionsByCurrencyId: Connection<Distribution>;
   documents: Connection<AssetDocument>;
@@ -741,11 +723,17 @@ export type Asset = Node & {
   eventsByInvestmentRaisingAssetIdAndUpdatedEventId: Connection<Event>;
   eventsByLegAssetIdAndCreatedEventId: Connection<Event>;
   eventsByLegAssetIdAndUpdatedEventId: Connection<Event>;
+  eventsByMetadataKeyAssetIdAndCreatedEventId: Connection<Event>;
+  eventsByMetadataKeyAssetIdAndUpdatedEventId: Connection<Event>;
   eventsByNftApprovalAssetIdAndCreatedEventId: Connection<Event>;
   eventsByNftApprovalAssetIdAndUpdatedEventId: Connection<Event>;
   eventsByNftAssetIdAndBurnedEventId: Connection<Event>;
   eventsByNftAssetIdAndCreatedEventId: Connection<Event>;
   eventsByNftAssetIdAndUpdatedEventId: Connection<Event>;
+  eventsByNftCollectionKeyAssetIdAndCreatedEventId: Connection<Event>;
+  eventsByNftCollectionKeyAssetIdAndUpdatedEventId: Connection<Event>;
+  eventsByNftMetadatumAssetIdAndCreatedEventId: Connection<Event>;
+  eventsByNftMetadatumAssetIdAndUpdatedEventId: Connection<Event>;
   eventsByNftOperatorApprovalAssetIdAndCreatedEventId: Connection<Event>;
   eventsByStatTypeAssetIdAndCreatedEventId: Connection<Event>;
   eventsByStatTypeAssetIdAndUpdatedEventId: Connection<Event>;
@@ -802,11 +790,18 @@ export type Asset = Node & {
   legs: Connection<Leg>;
   mandatoryMediators: Connection<AssetMandatoryMediator>;
   metadata: Connection<AssetMetadatum>;
+  metadataKeys: Connection<MetadataKey>;
+  metadataKeysByAssetMetadatumAssetIdAndKeyId: Connection<MetadataKey>;
+  metadataKeysByNftCollectionKeyAssetIdAndKeyId: Connection<MetadataKey>;
+  metadataKeysByNftMetadatumAssetIdAndKeyId: Connection<MetadataKey>;
   name?: Maybe<Scalars['String']['output']>;
   nftApprovals: Connection<NftApproval>;
+  nftCollectionId?: Maybe<Scalars['BigFloat']['output']>;
+  nftMetadata: Connection<NftMetadatum>;
   nftOperatorApprovals: Connection<NftOperatorApproval>;
   nfts: Connection<Nft>;
   nftsByNftApprovalAssetIdAndNftId: Connection<Nft>;
+  nftsByNftMetadatumAssetIdAndNftId: Connection<Nft>;
   nodeId: Scalars['ID']['output'];
   offerings: Connection<Sto>;
   owner?: Maybe<Identity>;
@@ -846,6 +841,9 @@ export type AssetAgent = Node & {
   assetId: Scalars['String']['output'];
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
+  customGroup?: Maybe<AgentGroup>;
+  customGroupId?: Maybe<Scalars['String']['output']>;
+  groupType: AgentGroupType;
   id: Scalars['String']['output'];
   identity?: Maybe<Identity>;
   identityId: Scalars['String']['output'];
@@ -911,6 +909,10 @@ export type AssetAgentFilter = {
   assetId?: InputMaybe<StringFilter>;
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
+  customGroup?: InputMaybe<AgentGroupFilter>;
+  customGroupExists?: InputMaybe<Scalars['Boolean']['input']>;
+  customGroupId?: InputMaybe<StringFilter>;
+  groupType?: InputMaybe<AgentGroupTypeFilter>;
   id?: InputMaybe<StringFilter>;
   identity?: InputMaybe<IdentityFilter>;
   identityId?: InputMaybe<StringFilter>;
@@ -969,6 +971,10 @@ export enum AssetAgentsOrderBy {
   AssetIdDesc = 'ASSET_ID_DESC',
   CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
   CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
+  CustomGroupIdAsc = 'CUSTOM_GROUP_ID_ASC',
+  CustomGroupIdDesc = 'CUSTOM_GROUP_ID_DESC',
+  GroupTypeAsc = 'GROUP_TYPE_ASC',
+  GroupTypeDesc = 'GROUP_TYPE_DESC',
   IdentityIdAsc = 'IDENTITY_ID_ASC',
   IdentityIdDesc = 'IDENTITY_ID_DESC',
   IdAsc = 'ID_ASC',
@@ -1110,10 +1116,14 @@ export type AssetFilter = {
   ballots?: InputMaybe<OneToManyFilter<CorporateBallotFilter>>;
   checkpointSchedules?: InputMaybe<OneToManyFilter<CheckpointScheduleFilter>>;
   checkpoints?: InputMaybe<OneToManyFilter<CheckpointFilter>>;
+  collectionKeys?: InputMaybe<OneToManyFilter<NftCollectionKeyFilter>>;
   compliance?: InputMaybe<OneToManyFilter<ComplianceFilter>>;
   corporateActions?: InputMaybe<OneToManyFilter<CorporateActionFilter>>;
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
+  customType?: InputMaybe<CustomAssetTypeFilter>;
+  customTypeExists?: InputMaybe<Scalars['Boolean']['input']>;
+  customTypeId?: InputMaybe<StringFilter>;
   distributions?: InputMaybe<OneToManyFilter<DistributionFilter>>;
   distributionsByCurrencyId?: InputMaybe<OneToManyFilter<DistributionFilter>>;
   documents?: InputMaybe<OneToManyFilter<AssetDocumentFilter>>;
@@ -1133,8 +1143,11 @@ export type AssetFilter = {
   legs?: InputMaybe<OneToManyFilter<LegFilter>>;
   mandatoryMediators?: InputMaybe<OneToManyFilter<AssetMandatoryMediatorFilter>>;
   metadata?: InputMaybe<OneToManyFilter<AssetMetadatumFilter>>;
+  metadataKeys?: InputMaybe<OneToManyFilter<MetadataKeyFilter>>;
   name?: InputMaybe<StringFilter>;
   nftApprovals?: InputMaybe<OneToManyFilter<NftApprovalFilter>>;
+  nftCollectionId?: InputMaybe<BigFloatFilter>;
+  nftMetadata?: InputMaybe<OneToManyFilter<NftMetadatumFilter>>;
   nftOperatorApprovals?: InputMaybe<OneToManyFilter<NftOperatorApprovalFilter>>;
   nfts?: InputMaybe<OneToManyFilter<NftFilter>>;
   not?: InputMaybe<AssetFilter>;
@@ -1277,13 +1290,9 @@ export enum AssetMetadataOrderBy {
   KeyIdDesc = 'KEY_ID_DESC',
   LockedUntilAsc = 'LOCKED_UNTIL_ASC',
   LockedUntilDesc = 'LOCKED_UNTIL_DESC',
-  NameAsc = 'NAME_ASC',
-  NameDesc = 'NAME_DESC',
   Natural = 'NATURAL',
   PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
   PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
-  ScopeAsc = 'SCOPE_ASC',
-  ScopeDesc = 'SCOPE_DESC',
   UpdatedEventIdAsc = 'UPDATED_EVENT_ID_ASC',
   UpdatedEventIdDesc = 'UPDATED_EVENT_ID_DESC',
   ValueAsc = 'VALUE_ASC',
@@ -1299,11 +1308,10 @@ export type AssetMetadatum = Node & {
   expiry?: Maybe<Scalars['Datetime']['output']>;
   id: Scalars['String']['output'];
   isLocked: Scalars['Boolean']['output'];
+  key?: Maybe<MetadataKey>;
   keyId: Scalars['String']['output'];
   lockedUntil?: Maybe<Scalars['Datetime']['output']>;
-  name?: Maybe<Scalars['String']['output']>;
   nodeId: Scalars['ID']['output'];
-  scope: MetadataScope;
   updatedEvent?: Maybe<Event>;
   updatedEventId: Scalars['String']['output'];
   value?: Maybe<Scalars['String']['output']>;
@@ -1317,12 +1325,11 @@ export type AssetMetadatumFilter = {
   expiry?: InputMaybe<DatetimeFilter>;
   id?: InputMaybe<StringFilter>;
   isLocked?: InputMaybe<BooleanFilter>;
+  key?: InputMaybe<MetadataKeyFilter>;
   keyId?: InputMaybe<StringFilter>;
   lockedUntil?: InputMaybe<DatetimeFilter>;
-  name?: InputMaybe<StringFilter>;
   not?: InputMaybe<AssetMetadatumFilter>;
   or?: InputMaybe<Array<AssetMetadatumFilter>>;
-  scope?: InputMaybe<MetadataScopeFilter>;
   updatedEvent?: InputMaybe<EventFilter>;
   updatedEventId?: InputMaybe<StringFilter>;
   value?: InputMaybe<StringFilter>;
@@ -1444,6 +1451,8 @@ export enum AssetsOrderBy {
   AssetIdDesc = 'ASSET_ID_DESC',
   CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
   CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
+  CustomTypeIdAsc = 'CUSTOM_TYPE_ID_ASC',
+  CustomTypeIdDesc = 'CUSTOM_TYPE_ID_DESC',
   FundingRoundAsc = 'FUNDING_ROUND_ASC',
   FundingRoundDesc = 'FUNDING_ROUND_DESC',
   IdentifiersAsc = 'IDENTIFIERS_ASC',
@@ -1461,6 +1470,8 @@ export enum AssetsOrderBy {
   NameAsc = 'NAME_ASC',
   NameDesc = 'NAME_DESC',
   Natural = 'NATURAL',
+  NftCollectionIdAsc = 'NFT_COLLECTION_ID_ASC',
+  NftCollectionIdDesc = 'NFT_COLLECTION_ID_DESC',
   OwnerIdAsc = 'OWNER_ID_ASC',
   OwnerIdDesc = 'OWNER_ID_DESC',
   PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
@@ -3770,9 +3781,13 @@ export enum CorporateBallotsOrderBy {
   CreatedAtDesc = 'CREATED_AT_DESC',
 }
 export type CustomAssetType = Node & {
+  assetsByCustomTypeId: Connection<Asset>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
+  eventsByAssetCustomTypeIdAndCreatedEventId: Connection<Event>;
+  eventsByAssetCustomTypeIdAndUpdatedEventId: Connection<Event>;
   id: Scalars['String']['output'];
+  identitiesByAssetCustomTypeIdAndOwnerId: Connection<Identity>;
   name: Scalars['String']['output'];
   nodeId: Scalars['ID']['output'];
   updatedEvent?: Maybe<Event>;
@@ -3780,6 +3795,7 @@ export type CustomAssetType = Node & {
 };
 export type CustomAssetTypeFilter = {
   and?: InputMaybe<Array<CustomAssetTypeFilter>>;
+  assetsByCustomTypeId?: InputMaybe<OneToManyFilter<AssetFilter>>;
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
   id?: InputMaybe<StringFilter>;
@@ -4157,10 +4173,8 @@ export type Event = Node & {
   accountsByUpdatedEventId: Connection<Account>;
   accountsByValidatorEraCreatedEventIdAndValidatorId: Connection<Account>;
   accountsByValidatorEraUpdatedEventIdAndValidatorId: Connection<Account>;
-  agentGroupMembershipsByCreatedEventId: Connection<AgentGroupMembership>;
-  agentGroupMembershipsByUpdatedEventId: Connection<AgentGroupMembership>;
-  agentGroupsByAgentGroupMembershipCreatedEventIdAndGroupId: Connection<AgentGroup>;
-  agentGroupsByAgentGroupMembershipUpdatedEventIdAndGroupId: Connection<AgentGroup>;
+  agentGroupsByAssetAgentCreatedEventIdAndCustomGroupId: Connection<AgentGroup>;
+  agentGroupsByAssetAgentUpdatedEventIdAndCustomGroupId: Connection<AgentGroup>;
   agentGroupsByCreatedEventId: Connection<AgentGroup>;
   agentGroupsByUpdatedEventId: Connection<AgentGroup>;
   args?: Maybe<Scalars['JSON']['output']>;
@@ -4223,10 +4237,16 @@ export type Event = Node & {
   assetsByInvestmentUpdatedEventIdAndRaisingAssetId: Connection<Asset>;
   assetsByLegCreatedEventIdAndAssetId: Connection<Asset>;
   assetsByLegUpdatedEventIdAndAssetId: Connection<Asset>;
+  assetsByMetadataKeyCreatedEventIdAndAssetId: Connection<Asset>;
+  assetsByMetadataKeyUpdatedEventIdAndAssetId: Connection<Asset>;
   assetsByNftApprovalCreatedEventIdAndAssetId: Connection<Asset>;
   assetsByNftApprovalUpdatedEventIdAndAssetId: Connection<Asset>;
   assetsByNftBurnedEventIdAndAssetId: Connection<Asset>;
+  assetsByNftCollectionKeyCreatedEventIdAndAssetId: Connection<Asset>;
+  assetsByNftCollectionKeyUpdatedEventIdAndAssetId: Connection<Asset>;
   assetsByNftCreatedEventIdAndAssetId: Connection<Asset>;
+  assetsByNftMetadatumCreatedEventIdAndAssetId: Connection<Asset>;
+  assetsByNftMetadatumUpdatedEventIdAndAssetId: Connection<Asset>;
   assetsByNftOperatorApprovalCreatedEventIdAndAssetId: Connection<Asset>;
   assetsByNftUpdatedEventIdAndAssetId: Connection<Asset>;
   assetsByStatTypeCreatedEventIdAndAssetId: Connection<Asset>;
@@ -4318,6 +4338,8 @@ export type Event = Node & {
   corporateBallotsByCorporateBallotVoteUpdatedEventIdAndBallotId: Connection<CorporateBallot>;
   corporateBallotsByCreatedEventId: Connection<CorporateBallot>;
   corporateBallotsByUpdatedEventId: Connection<CorporateBallot>;
+  customAssetTypesByAssetCreatedEventIdAndCustomTypeId: Connection<CustomAssetType>;
+  customAssetTypesByAssetUpdatedEventIdAndCustomTypeId: Connection<CustomAssetType>;
   customAssetTypesByCreatedEventId: Connection<CustomAssetType>;
   customAssetTypesByUpdatedEventId: Connection<CustomAssetType>;
   customClaimTypesByClaimCreatedEventIdAndCustomClaimTypeId: Connection<CustomClaimType>;
@@ -4340,8 +4362,6 @@ export type Event = Node & {
   eventsByAccountCreatedEventIdAndUpdatedEventId: Connection<Event>;
   eventsByAccountUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByAgentGroupCreatedEventIdAndUpdatedEventId: Connection<Event>;
-  eventsByAgentGroupMembershipCreatedEventIdAndUpdatedEventId: Connection<Event>;
-  eventsByAgentGroupMembershipUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByAgentGroupUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByAssetAgentActionCreatedEventIdAndUpdatedEventId: Connection<Event>;
   eventsByAssetAgentActionUpdatedEventIdAndCreatedEventId: Connection<Event>;
@@ -4397,8 +4417,6 @@ export type Event = Node & {
   eventsByDistributionUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByEraEndEventIdAndStartEventId: Connection<Event>;
   eventsByEraStartEventIdAndEndEventId: Connection<Event>;
-  eventsByGlobalMetadataKeyCreatedEventIdAndUpdatedEventId: Connection<Event>;
-  eventsByGlobalMetadataKeyUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByHoldingCreatedEventIdAndUpdatedEventId: Connection<Event>;
   eventsByHoldingUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByIdentityCreatedEventIdAndUpdatedEventId: Connection<Event>;
@@ -4415,6 +4433,8 @@ export type Event = Node & {
   eventsByInvestmentUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByLegCreatedEventIdAndUpdatedEventId: Connection<Event>;
   eventsByLegUpdatedEventIdAndCreatedEventId: Connection<Event>;
+  eventsByMetadataKeyCreatedEventIdAndUpdatedEventId: Connection<Event>;
+  eventsByMetadataKeyUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByMultiSigAdminCreatedEventIdAndUpdatedEventId: Connection<Event>;
   eventsByMultiSigAdminUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByMultiSigCreatedEventIdAndUpdatedEventId: Connection<Event>;
@@ -4429,8 +4449,12 @@ export type Event = Node & {
   eventsByNftApprovalUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByNftBurnedEventIdAndCreatedEventId: Connection<Event>;
   eventsByNftBurnedEventIdAndUpdatedEventId: Connection<Event>;
+  eventsByNftCollectionKeyCreatedEventIdAndUpdatedEventId: Connection<Event>;
+  eventsByNftCollectionKeyUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByNftCreatedEventIdAndBurnedEventId: Connection<Event>;
   eventsByNftCreatedEventIdAndUpdatedEventId: Connection<Event>;
+  eventsByNftMetadatumCreatedEventIdAndUpdatedEventId: Connection<Event>;
+  eventsByNftMetadatumUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByNftUpdatedEventIdAndBurnedEventId: Connection<Event>;
   eventsByNftUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByOffChainReceiptCreatedEventIdAndUpdatedEventId: Connection<Event>;
@@ -4470,8 +4494,6 @@ export type Event = Node & {
   extrinsicsByMultiSigProposalUpdatedEventIdAndExtrinsicId: Connection<Extrinsic>;
   extrinsicsByPolyxEntryCreatedEventIdAndExtrinsicId: Connection<Extrinsic>;
   fundingsByCreatedEventId: Connection<Funding>;
-  globalMetadataKeysByCreatedEventId: Connection<GlobalMetadataKey>;
-  globalMetadataKeysByUpdatedEventId: Connection<GlobalMetadataKey>;
   holdingsByCreatedEventId: Connection<Holding>;
   holdingsByNftBurnedEventIdAndHoldingId: Connection<Holding>;
   holdingsByNftCreatedEventIdAndHoldingId: Connection<Holding>;
@@ -4481,8 +4503,6 @@ export type Event = Node & {
   identitiesByAccountBalanceUpdatedEventIdAndIdentityId: Connection<Identity>;
   identitiesByAccountCreatedEventIdAndIdentityId: Connection<Identity>;
   identitiesByAccountUpdatedEventIdAndIdentityId: Connection<Identity>;
-  identitiesByAgentGroupMembershipCreatedEventIdAndMemberId: Connection<Identity>;
-  identitiesByAgentGroupMembershipUpdatedEventIdAndMemberId: Connection<Identity>;
   identitiesByAssetAgentActionCreatedEventIdAndCallerId: Connection<Identity>;
   identitiesByAssetAgentActionUpdatedEventIdAndCallerId: Connection<Identity>;
   identitiesByAssetAgentCreatedEventIdAndIdentityId: Connection<Identity>;
@@ -4600,6 +4620,14 @@ export type Event = Node & {
   legsByOffChainReceiptCreatedEventIdAndLegId: Connection<Leg>;
   legsByOffChainReceiptUpdatedEventIdAndLegId: Connection<Leg>;
   legsByUpdatedEventId: Connection<Leg>;
+  metadataKeysByAssetMetadatumCreatedEventIdAndKeyId: Connection<MetadataKey>;
+  metadataKeysByAssetMetadatumUpdatedEventIdAndKeyId: Connection<MetadataKey>;
+  metadataKeysByCreatedEventId: Connection<MetadataKey>;
+  metadataKeysByNftCollectionKeyCreatedEventIdAndKeyId: Connection<MetadataKey>;
+  metadataKeysByNftCollectionKeyUpdatedEventIdAndKeyId: Connection<MetadataKey>;
+  metadataKeysByNftMetadatumCreatedEventIdAndKeyId: Connection<MetadataKey>;
+  metadataKeysByNftMetadatumUpdatedEventIdAndKeyId: Connection<MetadataKey>;
+  metadataKeysByUpdatedEventId: Connection<MetadataKey>;
   moduleId: ModuleIdEnum;
   moduleIdText: Scalars['String']['output'];
   multiSigAdminsByCreatedEventId: Connection<MultiSigAdmin>;
@@ -4624,11 +4652,17 @@ export type Event = Node & {
   multiSigsByUpdatedEventId: Connection<MultiSig>;
   nftApprovalsByCreatedEventId: Connection<NftApproval>;
   nftApprovalsByUpdatedEventId: Connection<NftApproval>;
+  nftCollectionKeysByCreatedEventId: Connection<NftCollectionKey>;
+  nftCollectionKeysByUpdatedEventId: Connection<NftCollectionKey>;
+  nftMetadataByCreatedEventId: Connection<NftMetadatum>;
+  nftMetadataByUpdatedEventId: Connection<NftMetadatum>;
   nftOperatorApprovalsByCreatedEventId: Connection<NftOperatorApproval>;
   nftsByBurnedEventId: Connection<Nft>;
   nftsByCreatedEventId: Connection<Nft>;
   nftsByNftApprovalCreatedEventIdAndNftId: Connection<Nft>;
   nftsByNftApprovalUpdatedEventIdAndNftId: Connection<Nft>;
+  nftsByNftMetadatumCreatedEventIdAndNftId: Connection<Nft>;
+  nftsByNftMetadatumUpdatedEventIdAndNftId: Connection<Nft>;
   nftsByUpdatedEventId: Connection<Nft>;
   nodeId: Scalars['ID']['output'];
   offChainReceiptsByCreatedEventId: Connection<OffChainReceipt>;
@@ -4698,8 +4732,6 @@ export type EventFilter = {
   accountBalancesByUpdatedEventId?: InputMaybe<OneToManyFilter<AccountBalanceFilter>>;
   accountsByCreatedEventId?: InputMaybe<OneToManyFilter<AccountFilter>>;
   accountsByUpdatedEventId?: InputMaybe<OneToManyFilter<AccountFilter>>;
-  agentGroupMembershipsByCreatedEventId?: InputMaybe<OneToManyFilter<AgentGroupMembershipFilter>>;
-  agentGroupMembershipsByUpdatedEventId?: InputMaybe<OneToManyFilter<AgentGroupMembershipFilter>>;
   agentGroupsByCreatedEventId?: InputMaybe<OneToManyFilter<AgentGroupFilter>>;
   agentGroupsByUpdatedEventId?: InputMaybe<OneToManyFilter<AgentGroupFilter>>;
   and?: InputMaybe<Array<EventFilter>>;
@@ -4809,8 +4841,6 @@ export type EventFilter = {
   extrinsicId?: InputMaybe<StringFilter>;
   extrinsicIdx?: InputMaybe<IntFilter>;
   fundingsByCreatedEventId?: InputMaybe<OneToManyFilter<FundingFilter>>;
-  globalMetadataKeysByCreatedEventId?: InputMaybe<OneToManyFilter<GlobalMetadataKeyFilter>>;
-  globalMetadataKeysByUpdatedEventId?: InputMaybe<OneToManyFilter<GlobalMetadataKeyFilter>>;
   holdingsByCreatedEventId?: InputMaybe<OneToManyFilter<HoldingFilter>>;
   holdingsByUpdatedEventId?: InputMaybe<OneToManyFilter<HoldingFilter>>;
   id?: InputMaybe<StringFilter>;
@@ -4833,6 +4863,8 @@ export type EventFilter = {
   investmentsByUpdatedEventId?: InputMaybe<OneToManyFilter<InvestmentFilter>>;
   legsByCreatedEventId?: InputMaybe<OneToManyFilter<LegFilter>>;
   legsByUpdatedEventId?: InputMaybe<OneToManyFilter<LegFilter>>;
+  metadataKeysByCreatedEventId?: InputMaybe<OneToManyFilter<MetadataKeyFilter>>;
+  metadataKeysByUpdatedEventId?: InputMaybe<OneToManyFilter<MetadataKeyFilter>>;
   moduleId?: InputMaybe<ModuleIdEnumFilter>;
   moduleIdText?: InputMaybe<StringFilter>;
   multiSigAdminsByCreatedEventId?: InputMaybe<OneToManyFilter<MultiSigAdminFilter>>;
@@ -4847,6 +4879,10 @@ export type EventFilter = {
   multiSigsByUpdatedEventId?: InputMaybe<OneToManyFilter<MultiSigFilter>>;
   nftApprovalsByCreatedEventId?: InputMaybe<OneToManyFilter<NftApprovalFilter>>;
   nftApprovalsByUpdatedEventId?: InputMaybe<OneToManyFilter<NftApprovalFilter>>;
+  nftCollectionKeysByCreatedEventId?: InputMaybe<OneToManyFilter<NftCollectionKeyFilter>>;
+  nftCollectionKeysByUpdatedEventId?: InputMaybe<OneToManyFilter<NftCollectionKeyFilter>>;
+  nftMetadataByCreatedEventId?: InputMaybe<OneToManyFilter<NftMetadatumFilter>>;
+  nftMetadataByUpdatedEventId?: InputMaybe<OneToManyFilter<NftMetadatumFilter>>;
   nftOperatorApprovalsByCreatedEventId?: InputMaybe<OneToManyFilter<NftOperatorApprovalFilter>>;
   nftsByBurnedEventId?: InputMaybe<OneToManyFilter<NftFilter>>;
   nftsByCreatedEventId?: InputMaybe<OneToManyFilter<NftFilter>>;
@@ -5736,45 +5772,6 @@ export enum FundingsOrderBy {
   CreatedAtAsc = 'CREATED_AT_ASC',
   CreatedAtDesc = 'CREATED_AT_DESC',
 }
-export type GlobalMetadataKey = Node & {
-  createdEvent?: Maybe<Event>;
-  createdEventId: Scalars['String']['output'];
-  id: Scalars['String']['output'];
-  name: Scalars['String']['output'];
-  nodeId: Scalars['ID']['output'];
-  spec?: Maybe<Scalars['String']['output']>;
-  updatedEvent?: Maybe<Event>;
-  updatedEventId: Scalars['String']['output'];
-};
-export type GlobalMetadataKeyFilter = {
-  and?: InputMaybe<Array<GlobalMetadataKeyFilter>>;
-  createdEvent?: InputMaybe<EventFilter>;
-  createdEventId?: InputMaybe<StringFilter>;
-  id?: InputMaybe<StringFilter>;
-  name?: InputMaybe<StringFilter>;
-  not?: InputMaybe<GlobalMetadataKeyFilter>;
-  or?: InputMaybe<Array<GlobalMetadataKeyFilter>>;
-  spec?: InputMaybe<StringFilter>;
-  updatedEvent?: InputMaybe<EventFilter>;
-  updatedEventId?: InputMaybe<StringFilter>;
-};
-export enum GlobalMetadataKeysOrderBy {
-  CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
-  CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
-  IdAsc = 'ID_ASC',
-  IdDesc = 'ID_DESC',
-  NameAsc = 'NAME_ASC',
-  NameDesc = 'NAME_DESC',
-  Natural = 'NATURAL',
-  PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
-  PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
-  SpecAsc = 'SPEC_ASC',
-  SpecDesc = 'SPEC_DESC',
-  UpdatedEventIdAsc = 'UPDATED_EVENT_ID_ASC',
-  UpdatedEventIdDesc = 'UPDATED_EVENT_ID_DESC',
-  CreatedAtAsc = 'CREATED_AT_ASC',
-  CreatedAtDesc = 'CREATED_AT_DESC',
-}
 export type HavingBigfloatFilter = {
   equalTo?: InputMaybe<Scalars['BigFloat']['input']>;
   greaterThan?: InputMaybe<Scalars['BigFloat']['input']>;
@@ -5977,8 +5974,7 @@ export type Identity = Node & {
   accountsByStakingEventIdentityIdAndStashId: Connection<Account>;
   accountsByStakingEventIdentityIdAndValidatorId: Connection<Account>;
   accountsByValidatorEraIdentityIdAndValidatorId: Connection<Account>;
-  agentGroups: Connection<AgentGroupMembership>;
-  agentGroupsByAgentGroupMembershipMemberIdAndGroupId: Connection<AgentGroup>;
+  agentGroupsByAssetAgentIdentityIdAndCustomGroupId: Connection<AgentGroup>;
   agentOf: Connection<AssetAgent>;
   assetAgentActionsByCallerId: Connection<AssetAgentAction>;
   assetAgentHistories: Connection<AssetAgentHistory>;
@@ -6029,6 +6025,7 @@ export type Identity = Node & {
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
   custodiedPortfolios: Connection<Portfolio>;
+  customAssetTypesByAssetOwnerIdAndCustomTypeId: Connection<CustomAssetType>;
   customClaimTypes: Connection<CustomClaimType>;
   customClaimTypesByClaimIssuerIdAndCustomClaimTypeId: Connection<CustomClaimType>;
   customClaimTypesByClaimTargetIdAndCustomClaimTypeId: Connection<CustomClaimType>;
@@ -6041,8 +6038,6 @@ export type Identity = Node & {
   eventsByAccountBalanceIdentityIdAndUpdatedEventId: Connection<Event>;
   eventsByAccountIdentityIdAndCreatedEventId: Connection<Event>;
   eventsByAccountIdentityIdAndUpdatedEventId: Connection<Event>;
-  eventsByAgentGroupMembershipMemberIdAndCreatedEventId: Connection<Event>;
-  eventsByAgentGroupMembershipMemberIdAndUpdatedEventId: Connection<Event>;
   eventsByAssetAgentActionCallerIdAndCreatedEventId: Connection<Event>;
   eventsByAssetAgentActionCallerIdAndUpdatedEventId: Connection<Event>;
   eventsByAssetAgentHistoryIdentityIdAndCreatedEventId: Connection<Event>;
@@ -6226,7 +6221,6 @@ export type Identity = Node & {
 export type IdentityFilter = {
   accountBalances?: InputMaybe<OneToManyFilter<AccountBalanceFilter>>;
   accounts?: InputMaybe<OneToManyFilter<AccountFilter>>;
-  agentGroups?: InputMaybe<OneToManyFilter<AgentGroupMembershipFilter>>;
   agentOf?: InputMaybe<OneToManyFilter<AssetAgentFilter>>;
   and?: InputMaybe<Array<IdentityFilter>>;
   assetAgentActionsByCallerId?: InputMaybe<OneToManyFilter<AssetAgentActionFilter>>;
@@ -6483,8 +6477,8 @@ export type Instruction = Node & {
   assetsByLegInstructionIdAndAssetId: Connection<Asset>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
-  endAfterBlock?: Maybe<Scalars['Int']['output']>;
-  endBlock?: Maybe<Scalars['Int']['output']>;
+  endAfterBlock?: Maybe<Scalars['BigFloat']['output']>;
+  endBlock?: Maybe<Scalars['BigFloat']['output']>;
   events: Connection<InstructionEvent>;
   eventsByAssetTransactionInstructionIdAndCreatedEventId: Connection<Event>;
   eventsByInstructionAffirmationInstructionIdAndCreatedEventId: Connection<Event>;
@@ -6751,8 +6745,8 @@ export type InstructionFilter = {
   and?: InputMaybe<Array<InstructionFilter>>;
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
-  endAfterBlock?: InputMaybe<IntFilter>;
-  endBlock?: InputMaybe<IntFilter>;
+  endAfterBlock?: InputMaybe<BigFloatFilter>;
+  endBlock?: InputMaybe<BigFloatFilter>;
   events?: InputMaybe<OneToManyFilter<InstructionEventFilter>>;
   failureReason?: InputMaybe<JsonFilter>;
   id?: InputMaybe<StringFilter>;
@@ -7147,6 +7141,84 @@ export enum LegsOrderBy {
   ToPortfolioIdDesc = 'TO_PORTFOLIO_ID_DESC',
   UpdatedEventIdAsc = 'UPDATED_EVENT_ID_ASC',
   UpdatedEventIdDesc = 'UPDATED_EVENT_ID_DESC',
+  CreatedAtAsc = 'CREATED_AT_ASC',
+  CreatedAtDesc = 'CREATED_AT_DESC',
+}
+export type MetadataKey = Node & {
+  asset?: Maybe<Asset>;
+  assetId?: Maybe<Scalars['String']['output']>;
+  assetValues: Connection<AssetMetadatum>;
+  assetsByAssetMetadatumKeyIdAndAssetId: Connection<Asset>;
+  assetsByNftCollectionKeyKeyIdAndAssetId: Connection<Asset>;
+  assetsByNftMetadatumKeyIdAndAssetId: Connection<Asset>;
+  collectionKeys: Connection<NftCollectionKey>;
+  createdEvent?: Maybe<Event>;
+  createdEventId: Scalars['String']['output'];
+  description?: Maybe<Scalars['String']['output']>;
+  eventsByAssetMetadatumKeyIdAndCreatedEventId: Connection<Event>;
+  eventsByAssetMetadatumKeyIdAndUpdatedEventId: Connection<Event>;
+  eventsByNftCollectionKeyKeyIdAndCreatedEventId: Connection<Event>;
+  eventsByNftCollectionKeyKeyIdAndUpdatedEventId: Connection<Event>;
+  eventsByNftMetadatumKeyIdAndCreatedEventId: Connection<Event>;
+  eventsByNftMetadatumKeyIdAndUpdatedEventId: Connection<Event>;
+  id: Scalars['String']['output'];
+  keyId: Scalars['BigFloat']['output'];
+  name: Scalars['String']['output'];
+  nftValues: Connection<NftMetadatum>;
+  nftsByNftMetadatumKeyIdAndNftId: Connection<Nft>;
+  nodeId: Scalars['ID']['output'];
+  scope: MetadataScope;
+  typeDef?: Maybe<Scalars['String']['output']>;
+  updatedEvent?: Maybe<Event>;
+  updatedEventId: Scalars['String']['output'];
+  url?: Maybe<Scalars['String']['output']>;
+};
+export type MetadataKeyFilter = {
+  and?: InputMaybe<Array<MetadataKeyFilter>>;
+  asset?: InputMaybe<AssetFilter>;
+  assetExists?: InputMaybe<Scalars['Boolean']['input']>;
+  assetId?: InputMaybe<StringFilter>;
+  assetValues?: InputMaybe<OneToManyFilter<AssetMetadatumFilter>>;
+  collectionKeys?: InputMaybe<OneToManyFilter<NftCollectionKeyFilter>>;
+  createdEvent?: InputMaybe<EventFilter>;
+  createdEventId?: InputMaybe<StringFilter>;
+  description?: InputMaybe<StringFilter>;
+  id?: InputMaybe<StringFilter>;
+  keyId?: InputMaybe<BigFloatFilter>;
+  name?: InputMaybe<StringFilter>;
+  nftValues?: InputMaybe<OneToManyFilter<NftMetadatumFilter>>;
+  not?: InputMaybe<MetadataKeyFilter>;
+  or?: InputMaybe<Array<MetadataKeyFilter>>;
+  scope?: InputMaybe<MetadataScopeFilter>;
+  typeDef?: InputMaybe<StringFilter>;
+  updatedEvent?: InputMaybe<EventFilter>;
+  updatedEventId?: InputMaybe<StringFilter>;
+  url?: InputMaybe<StringFilter>;
+};
+export enum MetadataKeysOrderBy {
+  AssetIdAsc = 'ASSET_ID_ASC',
+  AssetIdDesc = 'ASSET_ID_DESC',
+  CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
+  CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
+  DescriptionAsc = 'DESCRIPTION_ASC',
+  DescriptionDesc = 'DESCRIPTION_DESC',
+  IdAsc = 'ID_ASC',
+  IdDesc = 'ID_DESC',
+  KeyIdAsc = 'KEY_ID_ASC',
+  KeyIdDesc = 'KEY_ID_DESC',
+  NameAsc = 'NAME_ASC',
+  NameDesc = 'NAME_DESC',
+  Natural = 'NATURAL',
+  PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
+  PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
+  ScopeAsc = 'SCOPE_ASC',
+  ScopeDesc = 'SCOPE_DESC',
+  TypeDefAsc = 'TYPE_DEF_ASC',
+  TypeDefDesc = 'TYPE_DEF_DESC',
+  UpdatedEventIdAsc = 'UPDATED_EVENT_ID_ASC',
+  UpdatedEventIdDesc = 'UPDATED_EVENT_ID_DESC',
+  UrlAsc = 'URL_ASC',
+  UrlDesc = 'URL_DESC',
   CreatedAtAsc = 'CREATED_AT_ASC',
   CreatedAtDesc = 'CREATED_AT_DESC',
 }
@@ -7692,15 +7764,20 @@ export type Nft = Node & {
   asset?: Maybe<Asset>;
   assetId: Scalars['String']['output'];
   assetsByNftApprovalNftIdAndAssetId: Connection<Asset>;
+  assetsByNftMetadatumNftIdAndAssetId: Connection<Asset>;
   burnedEvent?: Maybe<Event>;
   burnedEventId?: Maybe<Scalars['String']['output']>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
   eventsByNftApprovalNftIdAndCreatedEventId: Connection<Event>;
   eventsByNftApprovalNftIdAndUpdatedEventId: Connection<Event>;
+  eventsByNftMetadatumNftIdAndCreatedEventId: Connection<Event>;
+  eventsByNftMetadatumNftIdAndUpdatedEventId: Connection<Event>;
   holding?: Maybe<Holding>;
   holdingId?: Maybe<Scalars['String']['output']>;
   id: Scalars['String']['output'];
+  metadata: Connection<NftMetadatum>;
+  metadataKeysByNftMetadatumNftIdAndKeyId: Connection<MetadataKey>;
   nftId: Scalars['BigFloat']['output'];
   nodeId: Scalars['ID']['output'];
   updatedEvent?: Maybe<Event>;
@@ -7762,6 +7839,49 @@ export enum NftApprovalsOrderBy {
   CreatedAtAsc = 'CREATED_AT_ASC',
   CreatedAtDesc = 'CREATED_AT_DESC',
 }
+export type NftCollectionKey = Node & {
+  asset?: Maybe<Asset>;
+  assetId: Scalars['String']['output'];
+  createdEvent?: Maybe<Event>;
+  createdEventId: Scalars['String']['output'];
+  id: Scalars['String']['output'];
+  key?: Maybe<MetadataKey>;
+  keyId: Scalars['String']['output'];
+  nodeId: Scalars['ID']['output'];
+  updatedEvent?: Maybe<Event>;
+  updatedEventId: Scalars['String']['output'];
+};
+export type NftCollectionKeyFilter = {
+  and?: InputMaybe<Array<NftCollectionKeyFilter>>;
+  asset?: InputMaybe<AssetFilter>;
+  assetId?: InputMaybe<StringFilter>;
+  createdEvent?: InputMaybe<EventFilter>;
+  createdEventId?: InputMaybe<StringFilter>;
+  id?: InputMaybe<StringFilter>;
+  key?: InputMaybe<MetadataKeyFilter>;
+  keyId?: InputMaybe<StringFilter>;
+  not?: InputMaybe<NftCollectionKeyFilter>;
+  or?: InputMaybe<Array<NftCollectionKeyFilter>>;
+  updatedEvent?: InputMaybe<EventFilter>;
+  updatedEventId?: InputMaybe<StringFilter>;
+};
+export enum NftCollectionKeysOrderBy {
+  AssetIdAsc = 'ASSET_ID_ASC',
+  AssetIdDesc = 'ASSET_ID_DESC',
+  CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
+  CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
+  IdAsc = 'ID_ASC',
+  IdDesc = 'ID_DESC',
+  KeyIdAsc = 'KEY_ID_ASC',
+  KeyIdDesc = 'KEY_ID_DESC',
+  Natural = 'NATURAL',
+  PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
+  PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
+  UpdatedEventIdAsc = 'UPDATED_EVENT_ID_ASC',
+  UpdatedEventIdDesc = 'UPDATED_EVENT_ID_DESC',
+  CreatedAtAsc = 'CREATED_AT_ASC',
+  CreatedAtDesc = 'CREATED_AT_DESC',
+}
 export type NftFilter = {
   and?: InputMaybe<Array<NftFilter>>;
   approvals?: InputMaybe<OneToManyFilter<NftApprovalFilter>>;
@@ -7776,11 +7896,65 @@ export type NftFilter = {
   holdingExists?: InputMaybe<Scalars['Boolean']['input']>;
   holdingId?: InputMaybe<StringFilter>;
   id?: InputMaybe<StringFilter>;
+  metadata?: InputMaybe<OneToManyFilter<NftMetadatumFilter>>;
   nftId?: InputMaybe<BigFloatFilter>;
   not?: InputMaybe<NftFilter>;
   or?: InputMaybe<Array<NftFilter>>;
   updatedEvent?: InputMaybe<EventFilter>;
   updatedEventId?: InputMaybe<StringFilter>;
+};
+export enum NftMetadataOrderBy {
+  AssetIdAsc = 'ASSET_ID_ASC',
+  AssetIdDesc = 'ASSET_ID_DESC',
+  CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
+  CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
+  IdAsc = 'ID_ASC',
+  IdDesc = 'ID_DESC',
+  KeyIdAsc = 'KEY_ID_ASC',
+  KeyIdDesc = 'KEY_ID_DESC',
+  Natural = 'NATURAL',
+  NftIdAsc = 'NFT_ID_ASC',
+  NftIdDesc = 'NFT_ID_DESC',
+  PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
+  PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
+  UpdatedEventIdAsc = 'UPDATED_EVENT_ID_ASC',
+  UpdatedEventIdDesc = 'UPDATED_EVENT_ID_DESC',
+  ValueAsc = 'VALUE_ASC',
+  ValueDesc = 'VALUE_DESC',
+  CreatedAtAsc = 'CREATED_AT_ASC',
+  CreatedAtDesc = 'CREATED_AT_DESC',
+}
+export type NftMetadatum = Node & {
+  asset?: Maybe<Asset>;
+  assetId: Scalars['String']['output'];
+  createdEvent?: Maybe<Event>;
+  createdEventId: Scalars['String']['output'];
+  id: Scalars['String']['output'];
+  key?: Maybe<MetadataKey>;
+  keyId: Scalars['String']['output'];
+  nft?: Maybe<Nft>;
+  nftId: Scalars['String']['output'];
+  nodeId: Scalars['ID']['output'];
+  updatedEvent?: Maybe<Event>;
+  updatedEventId: Scalars['String']['output'];
+  value: Scalars['String']['output'];
+};
+export type NftMetadatumFilter = {
+  and?: InputMaybe<Array<NftMetadatumFilter>>;
+  asset?: InputMaybe<AssetFilter>;
+  assetId?: InputMaybe<StringFilter>;
+  createdEvent?: InputMaybe<EventFilter>;
+  createdEventId?: InputMaybe<StringFilter>;
+  id?: InputMaybe<StringFilter>;
+  key?: InputMaybe<MetadataKeyFilter>;
+  keyId?: InputMaybe<StringFilter>;
+  nft?: InputMaybe<NftFilter>;
+  nftId?: InputMaybe<StringFilter>;
+  not?: InputMaybe<NftMetadatumFilter>;
+  or?: InputMaybe<Array<NftMetadatumFilter>>;
+  updatedEvent?: InputMaybe<EventFilter>;
+  updatedEventId?: InputMaybe<StringFilter>;
+  value?: InputMaybe<StringFilter>;
 };
 export type NftOperatorApproval = Node & {
   asset?: Maybe<Asset>;
@@ -7880,7 +8054,7 @@ export type OffChainReceipt = Node & {
   portfoliosByInstructionEventOffChainReceiptIdAndPortfolioId: Connection<Portfolio>;
   signer?: Maybe<Account>;
   signerId: Scalars['String']['output'];
-  uid: Scalars['Int']['output'];
+  uid: Scalars['BigFloat']['output'];
   updatedEvent?: Maybe<Event>;
   updatedEventId: Scalars['String']['output'];
 };
@@ -7899,7 +8073,7 @@ export type OffChainReceiptFilter = {
   or?: InputMaybe<Array<OffChainReceiptFilter>>;
   signer?: InputMaybe<AccountFilter>;
   signerId?: InputMaybe<StringFilter>;
-  uid?: InputMaybe<IntFilter>;
+  uid?: InputMaybe<BigFloatFilter>;
   updatedEvent?: InputMaybe<EventFilter>;
   updatedEventId?: InputMaybe<StringFilter>;
 };
@@ -8235,8 +8409,8 @@ export type Proposal = Node & {
   description?: Maybe<Scalars['String']['output']>;
   eventsByProposalVoteProposalIdAndCreatedEventId: Connection<Event>;
   eventsByProposalVoteProposalIdAndUpdatedEventId: Connection<Event>;
-  executionScheduledAt?: Maybe<Scalars['Int']['output']>;
-  expiresAt?: Maybe<Scalars['Int']['output']>;
+  executionScheduledAt?: Maybe<Scalars['BigFloat']['output']>;
+  expiresAt?: Maybe<Scalars['BigFloat']['output']>;
   id: Scalars['String']['output'];
   nodeId: Scalars['ID']['output'];
   owner?: Maybe<Identity>;
@@ -8261,8 +8435,8 @@ export type ProposalFilter = {
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
   description?: InputMaybe<StringFilter>;
-  executionScheduledAt?: InputMaybe<IntFilter>;
-  expiresAt?: InputMaybe<IntFilter>;
+  executionScheduledAt?: InputMaybe<BigFloatFilter>;
+  expiresAt?: InputMaybe<BigFloatFilter>;
   id?: InputMaybe<StringFilter>;
   not?: InputMaybe<ProposalFilter>;
   or?: InputMaybe<Array<ProposalFilter>>;
@@ -8402,9 +8576,6 @@ export type Query = Node & {
   accounts?: Maybe<Connection<Account>>;
   agentGroup?: Maybe<AgentGroup>;
   agentGroupByNodeId?: Maybe<AgentGroup>;
-  agentGroupMembership?: Maybe<AgentGroupMembership>;
-  agentGroupMembershipByNodeId?: Maybe<AgentGroupMembership>;
-  agentGroupMemberships?: Maybe<Connection<AgentGroupMembership>>;
   agentGroups?: Maybe<Connection<AgentGroup>>;
   asset?: Maybe<Asset>;
   assetAgent?: Maybe<AssetAgent>;
@@ -8532,9 +8703,6 @@ export type Query = Node & {
   funding?: Maybe<Funding>;
   fundingByNodeId?: Maybe<Funding>;
   fundings?: Maybe<Connection<Funding>>;
-  globalMetadataKey?: Maybe<GlobalMetadataKey>;
-  globalMetadataKeyByNodeId?: Maybe<GlobalMetadataKey>;
-  globalMetadataKeys?: Maybe<Connection<GlobalMetadataKey>>;
   holding?: Maybe<Holding>;
   holdingByNodeId?: Maybe<Holding>;
   holdings?: Maybe<Connection<Holding>>;
@@ -8568,6 +8736,9 @@ export type Query = Node & {
   leg?: Maybe<Leg>;
   legByNodeId?: Maybe<Leg>;
   legs?: Maybe<Connection<Leg>>;
+  metadataKey?: Maybe<MetadataKey>;
+  metadataKeyByNodeId?: Maybe<MetadataKey>;
+  metadataKeys?: Maybe<Connection<MetadataKey>>;
   migration?: Maybe<Migration>;
   migrationByNodeId?: Maybe<Migration>;
   migrations?: Maybe<Connection<Migration>>;
@@ -8591,6 +8762,12 @@ export type Query = Node & {
   nftApprovalByNodeId?: Maybe<NftApproval>;
   nftApprovals?: Maybe<Connection<NftApproval>>;
   nftByNodeId?: Maybe<Nft>;
+  nftCollectionKey?: Maybe<NftCollectionKey>;
+  nftCollectionKeyByNodeId?: Maybe<NftCollectionKey>;
+  nftCollectionKeys?: Maybe<Connection<NftCollectionKey>>;
+  nftMetadata?: Maybe<Connection<NftMetadatum>>;
+  nftMetadatum?: Maybe<NftMetadatum>;
+  nftMetadatumByNodeId?: Maybe<NftMetadatum>;
   nftOperatorApproval?: Maybe<NftOperatorApproval>;
   nftOperatorApprovalByNodeId?: Maybe<NftOperatorApproval>;
   nftOperatorApprovals?: Maybe<Connection<NftOperatorApproval>>;
@@ -8599,7 +8776,6 @@ export type Query = Node & {
     | Account
     | AccountBalance
     | AgentGroup
-    | AgentGroupMembership
     | Asset
     | AssetAgent
     | AssetAgentAction
@@ -8642,7 +8818,6 @@ export type Query = Node & {
     | EvmTransaction
     | Extrinsic
     | Funding
-    | GlobalMetadataKey
     | Holding
     | Identity
     | IdentityKey
@@ -8654,6 +8829,7 @@ export type Query = Node & {
     | InstructionParty
     | Investment
     | Leg
+    | MetadataKey
     | Migration
     | MultiSig
     | MultiSigAdmin
@@ -8662,6 +8838,8 @@ export type Query = Node & {
     | MultiSigSigner
     | Nft
     | NftApproval
+    | NftCollectionKey
+    | NftMetadatum
     | NftOperatorApproval
     | OffChainReceipt
     | PolyxEntry
@@ -8824,6 +9002,7 @@ export type StakingEvent = Node & {
   amount?: Maybe<Scalars['BigFloat']['output']>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
+  datetime: Scalars['Datetime']['output'];
   eraIndex?: Maybe<Scalars['Int']['output']>;
   eventId: EventIdEnum;
   id: Scalars['String']['output'];
@@ -8845,6 +9024,7 @@ export type StakingEventFilter = {
   and?: InputMaybe<Array<StakingEventFilter>>;
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
+  datetime?: InputMaybe<DatetimeFilter>;
   eraIndex?: InputMaybe<IntFilter>;
   eventId?: InputMaybe<EventIdEnumFilter>;
   id?: InputMaybe<StringFilter>;
@@ -8871,6 +9051,8 @@ export enum StakingEventsOrderBy {
   AmountDesc = 'AMOUNT_DESC',
   CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
   CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
+  DatetimeAsc = 'DATETIME_ASC',
+  DatetimeDesc = 'DATETIME_DESC',
   EraIndexAsc = 'ERA_INDEX_ASC',
   EraIndexDesc = 'ERA_INDEX_DESC',
   EventIdAsc = 'EVENT_ID_ASC',
@@ -9460,6 +9642,7 @@ export type TrustedClaimIssuer = Node & {
   issuer?: Maybe<Identity>;
   issuerId: Scalars['String']['output'];
   nodeId: Scalars['ID']['output'];
+  trustedFor: Scalars['String']['output'];
   updatedEvent?: Maybe<Event>;
   updatedEventId: Scalars['String']['output'];
 };
@@ -9474,6 +9657,7 @@ export type TrustedClaimIssuerFilter = {
   issuerId?: InputMaybe<StringFilter>;
   not?: InputMaybe<TrustedClaimIssuerFilter>;
   or?: InputMaybe<Array<TrustedClaimIssuerFilter>>;
+  trustedFor?: InputMaybe<StringFilter>;
   updatedEvent?: InputMaybe<EventFilter>;
   updatedEventId?: InputMaybe<StringFilter>;
 };
@@ -9489,6 +9673,8 @@ export enum TrustedClaimIssuersOrderBy {
   Natural = 'NATURAL',
   PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
   PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
+  TrustedForAsc = 'TRUSTED_FOR_ASC',
+  TrustedForDesc = 'TRUSTED_FOR_DESC',
   UpdatedEventIdAsc = 'UPDATED_EVENT_ID_ASC',
   UpdatedEventIdDesc = 'UPDATED_EVENT_ID_DESC',
   CreatedAtAsc = 'CREATED_AT_ASC',
