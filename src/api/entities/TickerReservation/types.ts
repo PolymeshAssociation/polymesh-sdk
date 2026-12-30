@@ -17,7 +17,8 @@ export enum TickerReservationStatus {
 
 export type TickerReservationDetails = {
   /**
-   * Identity ID of the owner of the ticker, null if it hasn't been reserved
+   * Identity the ticker is registered to, null if it hasn't been reserved. For a ticker linked to an Asset, this is the only one
+   *   that can unlink it. It is not the Asset's owner if an agent of the Asset linked a ticker of its own
    */
   owner: Identity | null;
   /**
@@ -34,5 +35,9 @@ export type TickerReservationDetails = {
        * Asset ID to which this ticker is linked.
        */
       assetId: string;
+      /**
+       * owner of the Asset to which this ticker is linked
+       */
+      assetOwner: Identity;
     }
 );
