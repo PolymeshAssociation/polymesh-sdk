@@ -368,14 +368,10 @@ export class DividendDistribution extends CorporateActionBase {
     identity: string | Identity;
   }): Promise<DistributionParticipant | null> {
     const {
-      id: localId,
       asset,
       targets: { identities: targetIdentities, treatment },
       paymentDate,
       context,
-      context: {
-        polymeshApi: { query },
-      },
     } = this;
 
     const holding = await this.readAsOfRecordDate(async source => {
@@ -410,12 +406,28 @@ export class DividendDistribution extends CorporateActionBase {
       return participant;
     }
 
+    return { ...participant, paid: await this.isPaidTo(identity) };
+  }
+
+  /**
+   * @hidden
+   *
+   * Whether the Identity has already been paid
+   */
+  public async isPaidTo(identity: Identity): Promise<boolean> {
+    const {
+      id: localId,
+      asset,
+      context,
+      context: {
+        polymeshApi: { query },
+      },
+    } = this;
+
     const rawDid = stringToIdentityId(identity.did, context);
     const rawCaId = corporateActionIdentifierToCaId({ asset, localId }, context);
-    const holderPaid = await query.capitalDistribution.holderPaid([rawCaId, rawDid]);
-    const paid = boolToBoolean(holderPaid);
 
-    return { ...participant, paid };
+    return boolToBoolean(await query.capitalDistribution.holderPaid([rawCaId, rawDid]));
   }
 
   /**

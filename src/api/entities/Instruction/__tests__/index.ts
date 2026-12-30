@@ -1830,6 +1830,9 @@ describe('Instruction class', () => {
       async (chainStatus, middlewareStatus, expected) => {
         mockChainStatus(chainStatus);
         mockMiddlewareInstruction(middlewareStatus);
+        dsMockUtils.createQueryMock('settlement', 'lockedTimestamp', {
+          returnValue: dsMockUtils.createMockOption(),
+        });
 
         const result = await instruction.getStatus();
 
@@ -1839,6 +1842,24 @@ describe('Instruction class', () => {
         });
       }
     );
+
+    it.each([
+      ['no event for a lock newer than the one the middleware has', 1, null],
+      ['the event of the lock the chain has', 0, { blockNumber, blockHash, blockDate, eventIndex }],
+    ])('should return %s', async (_, secondsLater, eventIdentifier) => {
+      mockChainStatus('LockedForExecution');
+      mockMiddlewareInstruction(InstructionStatusEnum.Locked);
+      dsMockUtils.createQueryMock('settlement', 'lockedTimestamp', {
+        returnValue: dsMockUtils.createMockOption(
+          dsMockUtils.createMockMoment(new BigNumber(blockDate.getTime() + secondsLater * 1000))
+        ),
+      });
+
+      await expect(instruction.getStatus()).resolves.toEqual({
+        status: InstructionStatus.LockedForExecution,
+        eventIdentifier,
+      });
+    });
 
     it('should throw if the Instruction does not exist', async () => {
       mockChainStatus('Unknown');
@@ -2179,11 +2200,37 @@ describe('Instruction class', () => {
           { legId, status: AffirmationStatus.Affirmed },
         ]);
       });
+
+      it('should throw if the middleware has not processed the Instruction', async () => {
+        dsMockUtils.createApolloQueryMock(
+          legsQuery({ instructionId: id, legType: LegTypeEnum.OffChain }),
+          {
+            legs: { nodes: [] },
+          }
+        );
+        // the same mock answers both queries, so the Instruction is looked for by its own method
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        jest.spyOn(instruction as any, 'findInstructionInMiddleware').mockResolvedValue(undefined);
+
+        await expect(instruction.getOffChainAffirmations()).rejects.toThrow(
+          'Instruction is not yet processed by the middleware'
+        );
+      });
     });
 
     describe('querying the chain', () => {
+      it('should throw if the Instruction was settled and pruned', async () => {
+        dsMockUtils.configureMocks({ contextOptions: { middlewareAvailable: false } });
+        jest.spyOn(instruction, 'isExecuted').mockResolvedValue(true);
+
+        await expect(instruction.getOffChainAffirmations()).rejects.toThrow(
+          'Instruction has already been executed/rejected and it was purged from chain'
+        );
+      });
+
       it('should return the affirmation status of offchain legs', async () => {
         dsMockUtils.configureMocks({ contextOptions: { middlewareAvailable: false } });
+        jest.spyOn(instruction, 'isExecuted').mockResolvedValue(false);
         dsMockUtils.createQueryMock('settlement', 'offChainAffirmations', {
           entries: [
             tuple(
@@ -2273,15 +2320,48 @@ describe('Instruction class', () => {
             },
           }
         );
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        jest.spyOn(instruction as any, 'findInstructionInMiddleware').mockResolvedValue({});
+
         return expect(instruction.getOffChainAffirmationForLeg({ legId })).rejects.toThrow(
           'The given leg ID is not an off-chain leg'
+        );
+      });
+
+      it('should throw if the middleware has not processed the Instruction', async () => {
+        dsMockUtils.createApolloQueryMock(
+          legsQuery({
+            instructionId: id,
+            legIndex: legId.toNumber(),
+            legType: LegTypeEnum.OffChain,
+          }),
+          {
+            legs: { nodes: [] },
+          }
+        );
+        // the same mock answers both queries, so the Instruction is looked for by its own method
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        jest.spyOn(instruction as any, 'findInstructionInMiddleware').mockResolvedValue(undefined);
+
+        await expect(instruction.getOffChainAffirmationForLeg({ legId })).rejects.toThrow(
+          'Instruction is not yet processed by the middleware'
         );
       });
     });
 
     describe('querying the chain', () => {
+      it('should throw if the Instruction was settled and pruned', async () => {
+        dsMockUtils.configureMocks({ contextOptions: { middlewareAvailable: false } });
+        jest.spyOn(instruction, 'isExecuted').mockResolvedValue(true);
+
+        await expect(instruction.getOffChainAffirmationForLeg({ legId })).rejects.toThrow(
+          'Instruction has already been executed/rejected and it was purged from chain'
+        );
+      });
+
       it('should return the affirmation status for a specific leg', async () => {
         dsMockUtils.configureMocks({ contextOptions: { middlewareAvailable: false } });
+        jest.spyOn(instruction, 'isExecuted').mockResolvedValue(false);
 
         dsMockUtils.createQueryMock('settlement', 'offChainAffirmations', {
           returnValue: dsMockUtils.createMockAffirmationStatus('Pending'),

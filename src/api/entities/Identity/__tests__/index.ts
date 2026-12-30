@@ -1443,13 +1443,7 @@ describe('Identity class', () => {
             ...distributionTemplate,
             id: new BigNumber(5),
             assetId: '0x9999',
-            getParticipant: {
-              identity: entityMockUtils.getIdentityInstance({ did: 'someDid' }),
-              amount: new BigNumber(100),
-              amountAfterTax: new BigNumber(100),
-              taxWithholdingPercentage: new BigNumber(0),
-              paid: true,
-            },
+            isPaidTo: true,
           }),
           details: detailsTemplate,
         },
@@ -1492,6 +1486,8 @@ describe('Identity class', () => {
       const result = await identity.getPendingDistributions();
 
       expect(result).toEqual([expectedDistribution]);
+      // a paid one is left out without reading what it paid
+      expect(distributions[3]!.distribution.getParticipant).not.toHaveBeenCalled();
       // asked about this Identity, not the signing one it defaults to
       expect(expectedDistribution.distribution.getParticipant).toHaveBeenCalledWith({ identity });
     });

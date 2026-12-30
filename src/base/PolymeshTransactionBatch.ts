@@ -184,7 +184,11 @@ export class PolymeshTransactionBatch<
    *   an error will be thrown. One that was broadcast counts as run once its `watch` has resolved. The result that would be obtained by running the batch is returned by running the last transaction in the array
    *
    * @note if the signing Account is a MultiSig signer, each of the transactions is a separate proposal, to be made with
-   *   {@link runAsProposal}. The MultiSig's signers have to approve them in that same order
+   *   {@link runAsProposal}. The MultiSig's signers have to approve them in that same order. If one signature is enough,
+   *   making a proposal also executes it, and if that fails the transactions after it can't be run
+   *
+   * @note if `run` times out, the transactions after it can't be run, even if it is included later. Where that
+   *   matters, use `broadcast` instead: its `watch` can be called again after a timeout
    *
    * @example
    *
@@ -303,12 +307,28 @@ export class PolymeshTransactionBatch<
         | (() => Promise<TransactionBroadcastHandle<TransformedReturnValue>>)
         | (() => Promise<TransactionBroadcastHandle<void>>);
 
-      // a proposal doesn't call the resolver, so it is recorded as processed once it is made
+      const splitTransaction = newTransaction;
+
+      /*
+       * a proposal doesn't call the resolver, so it is recorded as processed once it is made. Where
+       *   one signature is enough, making it also executes it, and that can fail
+       */
+      const recordProposal = (): void => {
+        const { receipt } = splitTransaction;
+        const [executed] = receipt
+          ? filterEventRecords(receipt, 'multiSig', 'ProposalExecuted', true)
+          : [];
+
+        if (!executed?.data[3].isErr) {
+          processedIndexes.add(index);
+        }
+      };
+
       newTransaction.runAsProposal = async (opts): Promise<MultiSigProposal> => {
         assertInOrder();
 
         const proposal = await originalRunAsProposal(opts);
-        processedIndexes.add(index);
+        recordProposal();
 
         return proposal;
       };
@@ -324,7 +344,7 @@ export class PolymeshTransactionBatch<
           ...handle,
           watch: async (watchOpts): Promise<MultiSigProposal> => {
             const proposal = await handle.watch(watchOpts);
-            processedIndexes.add(index);
+            recordProposal();
 
             return proposal;
           },

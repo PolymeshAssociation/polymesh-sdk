@@ -519,6 +519,20 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
   /**
    * @hidden
    *
+   * @throws if the Instruction was executed or rejected, as the chain then deletes its legs and affirmations
+   */
+  private async assertNotPruned(): Promise<void> {
+    if (await this.isExecuted()) {
+      throw new PolymeshError({
+        code: ErrorCode.DataUnavailable,
+        message: 'Instruction has already been executed/rejected and it was purged from chain',
+      });
+    }
+  }
+
+  /**
+   * @hidden
+   *
    * Fetches the instruction details from middleware
    *
    * @throws if instruction data is not yet processed by the middleware
@@ -1003,13 +1017,24 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
       ? await this.findInstructionInMiddleware()
       : undefined;
 
+    // every status change sets the row's `updatedEvent`, so a matching status means it is that event
+    let eventIdentifier =
+      instruction?.status === middleware
+        ? middlewareEventToEventIdentifier(instruction.updatedEvent!)
+        : null;
+
+    // except that a lock can be renewed with no change of status, so it can be an earlier lock's
+    if (eventIdentifier && status === InternalInstructionStatus.LockedForExecution) {
+      const rawLockedAt = await settlement.lockedTimestamp(bigNumberToU64(id, context));
+
+      if (rawLockedAt.isSome && eventIdentifier.blockDate < momentToDate(rawLockedAt.unwrap())) {
+        eventIdentifier = null;
+      }
+    }
+
     return {
       status: sdkStatus,
-      // every status change sets the row's `updatedEvent`, so a matching status means it is that event
-      eventIdentifier:
-        instruction?.status === middleware
-          ? middlewareEventToEventIdentifier(instruction.updatedEvent!)
-          : null,
+      eventIdentifier,
     };
   }
 
@@ -1255,11 +1280,18 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
         legsQuery({ instructionId: id, legType: LegTypeEnum.OffChain })
       );
 
+      if (!legs.length) {
+        // throws if the middleware has not processed the Instruction
+        await this.getInstructionFromMiddleware();
+      }
+
       return legs.map(leg => ({
         legId: new BigNumber(leg.legIndex),
         status: offChainLegToAffirmationStatus(leg),
       }));
     }
+
+    await this.assertNotPruned();
 
     const rawId = bigNumberToU64(id, context);
 
@@ -1326,6 +1358,9 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
       );
 
       if (!leg) {
+        // throws if the middleware has not processed the Instruction
+        await this.getInstructionFromMiddleware();
+
         throw new PolymeshError({
           code: ErrorCode.DataUnavailable,
           message: 'The given leg ID is not an off-chain leg',
@@ -1334,6 +1369,8 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
 
       return offChainLegToAffirmationStatus(leg);
     }
+
+    await this.assertNotPruned();
 
     const rawId = bigNumberToU64(id, context);
 

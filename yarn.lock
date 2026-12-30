@@ -3236,7 +3236,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@polkadot/api@npm:16.5.2, @polkadot/api@npm:^16.5.2":
+"@polkadot/api@npm:16.5.2":
   version: 16.5.2
   resolution: "@polkadot/api@npm:16.5.2"
   dependencies:
@@ -3310,7 +3310,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@polkadot/rpc-core@npm:16.5.2, @polkadot/rpc-core@npm:^16.5.2":
+"@polkadot/rpc-core@npm:16.5.2":
   version: 16.5.2
   resolution: "@polkadot/rpc-core@npm:16.5.2"
   dependencies:
@@ -3391,7 +3391,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@polkadot/types-codec@npm:16.5.2, @polkadot/types-codec@npm:^16.5.2":
+"@polkadot/types-codec@npm:16.5.2":
   version: 16.5.2
   resolution: "@polkadot/types-codec@npm:16.5.2"
   dependencies:
@@ -3437,7 +3437,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@polkadot/types@npm:16.5.2, @polkadot/types@npm:^16.5.2":
+"@polkadot/types@npm:16.5.2":
   version: 16.5.2
   resolution: "@polkadot/types@npm:16.5.2"
   dependencies:
@@ -3665,12 +3665,12 @@ __metadata:
     "@commitlint/config-conventional": "npm:^17.7.0"
     "@graphql-codegen/cli": "npm:6.0.0"
     "@graphql-codegen/typescript": "npm:5.0.0"
-    "@polkadot/api": "npm:^16.5.2"
+    "@polkadot/api": "npm:16.5.2"
     "@polkadot/dev-ts": "npm:^0.83.3"
-    "@polkadot/rpc-core": "npm:^16.5.2"
+    "@polkadot/rpc-core": "npm:16.5.2"
     "@polkadot/typegen": "npm:16.5.2"
-    "@polkadot/types": "npm:^16.5.2"
-    "@polkadot/types-codec": "npm:^16.5.2"
+    "@polkadot/types": "npm:16.5.2"
+    "@polkadot/types-codec": "npm:16.5.2"
     "@polkadot/util": "npm:^13.5.9 || ^14.0.1"
     "@polkadot/util-crypto": "npm:^13.5.9 || ^14.0.1"
     "@polymeshassociation/local-signing-manager": "npm:^4.1.1"

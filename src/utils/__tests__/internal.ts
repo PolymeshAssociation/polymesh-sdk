@@ -790,15 +790,19 @@ describe('mergeReceipts', () => {
   });
 
   it('should return a receipt with all the combined events in order', () => {
+    const itemCompleted = { event: { section: 'utility', method: 'ItemCompleted', data: [] } };
     const result = mergeReceipts(receipts, context);
 
     expect(result.events).toEqual([
       'tx0event0',
       'tx0event1',
+      itemCompleted,
       'tx1event0',
+      itemCompleted,
       'tx2event0',
       'tx2event1',
       'tx2event2',
+      itemCompleted,
       {
         event: {
           section: 'utility',
@@ -807,6 +811,29 @@ describe('mergeReceipts', () => {
         },
       },
     ]);
+  });
+});
+
+describe('mergeReceipts and sliceBatchReceipt', () => {
+  it('should keep apart the events of transactions that were not sent as a batch', () => {
+    dsMockUtils.initMocks();
+    const context = dsMockUtils.getContextInstance();
+    const receipt = (...methods: string[]): ISubmittableResult => {
+      const events = methods.map(method => ({ event: { section: 'asset', method, data: [] } }));
+
+      return { events } as unknown as ISubmittableResult;
+    };
+    const merged = mergeReceipts([receipt('A1', 'A2'), receipt('B1'), receipt('C1')], context);
+    // only the search for `BatchCompleted` is needed here
+    merged.filterRecords = ((_: string, method: string) =>
+      merged.events.filter(({ event }) => event.method === method)) as typeof merged.filterRecords;
+
+    const methodsOf = (from: number, to: number): string[] =>
+      sliceBatchReceipt(merged, from, to).events.map(({ event }) => event.method);
+
+    expect(methodsOf(0, 1)).toEqual(['A1', 'A2']);
+    expect(methodsOf(1, 3)).toEqual(['B1', 'C1']);
+    dsMockUtils.cleanup();
   });
 });
 

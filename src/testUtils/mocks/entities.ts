@@ -366,6 +366,7 @@ interface DividendDistributionOptions extends EntityOptions {
   checkpoint?: EntityGetter<Checkpoint | CheckpointSchedule>;
   details?: EntityGetter<DividendDistributionDetails>;
   getParticipant?: EntityGetter<DistributionParticipant | null>;
+  isPaidTo?: EntityGetter<boolean>;
 }
 
 interface CorporateBallotOptions extends EntityOptions {
@@ -1865,6 +1866,7 @@ const MockDividendDistributionClass = createMockEntityClass<DividendDistribution
     paymentDate!: Date;
     details!: jest.Mock;
     getParticipant!: jest.Mock;
+    isPaidTo!: jest.Mock;
     checkpoint!: jest.Mock;
 
     /**
@@ -1910,6 +1912,7 @@ const MockDividendDistributionClass = createMockEntityClass<DividendDistribution
       this.paymentDate = opts.paymentDate;
       this.details = createEntityGetterMock(opts.details);
       this.getParticipant = createEntityGetterMock(opts.getParticipant);
+      this.isPaidTo = createEntityGetterMock(opts.isPaidTo);
       this.checkpoint = createEntityGetterMock(opts.checkpoint);
     }
   },
@@ -1945,6 +1948,7 @@ const MockDividendDistributionClass = createMockEntityClass<DividendDistribution
       amount: new BigNumber(100),
       paid: false,
     },
+    isPaidTo: false,
     checkpoint: getCheckpointInstance(),
   }),
   ['CorporateActionBase', 'DividendDistribution']

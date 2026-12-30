@@ -651,7 +651,10 @@ export function mergeReceipts(
 
   receipts.forEach(({ events }) => {
     eventsPerTransaction.push(bigNumberToU32(new BigNumber(events.length), context));
-    allEvents.push(...events);
+    // separate transactions don't emit this, and it is what tells their events apart in a batch
+    allEvents.push(...events, {
+      event: { section: 'utility', method: 'ItemCompleted', data: [] },
+    } as unknown as EventRecord);
   });
 
   const lastReceipt = receipts[receipts.length - 1]!;

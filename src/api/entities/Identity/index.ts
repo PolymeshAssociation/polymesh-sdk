@@ -989,13 +989,14 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
         const isExpired = expiryDate && expiryDate < now;
         const hasNotStarted = paymentDate > now;
 
-        if (isExpired || hasNotStarted) {
+        // whether it was paid takes one read, and `getParticipant` takes several
+        if (isExpired || hasNotStarted || (await distribution.isPaidTo(this))) {
           return false;
         }
 
         const participant = await distribution.getParticipant({ identity: this });
 
-        return !!participant && !participant.paid;
+        return !!participant;
       })
     );
     return distributions.filter((_, i) => distributionChecks[i]);

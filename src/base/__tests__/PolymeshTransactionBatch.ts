@@ -1,4 +1,4 @@
-import { Signer as PolkadotSigner } from '@polkadot/types/types';
+import { ISubmittableResult, Signer as PolkadotSigner } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 import { noop } from 'lodash';
@@ -495,6 +495,9 @@ describe('Polymesh Transaction Batch class', () => {
           'filterEventRecords'
         );
         when(filterEventRecordsSpy)
+          .calledWith(expect.anything(), 'multiSig', 'ProposalExecuted', true)
+          .mockReturnValue([]);
+        when(filterEventRecordsSpy)
           .calledWith(expect.anything(), 'multiSig', 'ProposalAdded')
           .mockReturnValue([
             dsMockUtils.createMockIEvent([
@@ -563,6 +566,46 @@ describe('Polymesh Transaction Batch class', () => {
         await first!.runAsProposal();
 
         await expect(second!.runAsProposal()).resolves.toBeDefined();
+      });
+
+      describe('when one signature is enough, so a proposal is also executed', () => {
+        const orderError = 'Transactions resulting from splitting a batch must be run in order';
+
+        const mockExecution = (isErr: boolean): void => {
+          when(utilsInternalModule.filterEventRecords as unknown as jest.SpyInstance)
+            .calledWith(expect.anything(), 'multiSig', 'ProposalExecuted', true)
+            .mockReturnValue([
+              dsMockUtils.createMockIEvent([undefined, undefined, undefined, { isErr }]),
+            ]);
+        };
+
+        it('should refuse the next one if it failed', async () => {
+          mockExecution(true);
+          const [first, second] = batch.splitTransactions();
+
+          await expect(first!.runAsProposal()).resolves.toBeDefined();
+          await expect(second!.runAsProposal()).rejects.toThrow(orderError);
+        });
+
+        it('should refuse the next one if it was broadcast and failed', async () => {
+          mockExecution(true);
+          const [first, second] = batch.splitTransactions();
+          const watch = jest.fn().mockResolvedValue(entityMockUtils.getMultiSigProposalInstance());
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          jest.spyOn(first as any, 'broadcastAndTrack').mockResolvedValue({ watch });
+          first!.receipt = {} as ISubmittableResult;
+
+          await (await first!.broadcastAsProposal()).watch();
+          await expect(second!.runAsProposal()).rejects.toThrow(orderError);
+        });
+
+        it('should allow the next one if it succeeded', async () => {
+          mockExecution(false);
+          const [first, second] = batch.splitTransactions();
+
+          await first!.runAsProposal();
+          await expect(second!.runAsProposal()).resolves.toBeDefined();
+        });
       });
 
       it('should ensure the proposals are broadcast in the same order as they come in the batch', async () => {
