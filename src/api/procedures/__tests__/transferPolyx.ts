@@ -5,7 +5,7 @@ import { getAuthorization, prepareTransferPolyx } from '~/api/procedures/transfe
 import { Context, PolymeshError } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
-import { ErrorCode, TransferPolyxParams } from '~/types';
+import { ErrorCode, PayingAccountFees, PayingAccountType, TransferPolyxParams } from '~/types';
 import * as utilsConversionModule from '~/utils/conversion';
 import * as utilsInternalModule from '~/utils/internal';
 
@@ -20,6 +20,16 @@ jest.mock(
 
 describe('transferPolyx procedure', () => {
   let mockContext: Mocked<Context>;
+
+  const feesPaidBy = (address: string, total: BigNumber) => (): Promise<PayingAccountFees> =>
+    Promise.resolve({
+      fees: { protocol: new BigNumber(0), gas: total, total },
+      payingAccountData: {
+        type: PayingAccountType.Caller,
+        account: entityMockUtils.getAccountInstance({ address }),
+        balance: new BigNumber(1000),
+      },
+    });
 
   beforeAll(() => {
     entityMockUtils.initMocks();
@@ -89,6 +99,8 @@ describe('transferPolyx procedure', () => {
   });
 
   describe('preRunValidation', () => {
+    const getTotalFees = feesPaidBy('signerAddress', new BigNumber(1));
+
     it('should check signing account balance when asProposal is false', async () => {
       const amount = new BigNumber(101);
       const signingAccount = entityMockUtils.getAccountInstance({
@@ -116,7 +128,7 @@ describe('transferPolyx procedure', () => {
         amount,
       });
 
-      await expect(result.preRunValidation!({ asProposal: false })).rejects.toThrow(
+      await expect(result.preRunValidation!({ asProposal: false, getTotalFees })).rejects.toThrow(
         new PolymeshError({
           code: ErrorCode.InsufficientBalance,
           message: 'Insufficient free balance',
@@ -159,7 +171,7 @@ describe('transferPolyx procedure', () => {
         amount,
       });
 
-      await expect(result.preRunValidation!({ asProposal: true })).rejects.toThrow(
+      await expect(result.preRunValidation!({ asProposal: true, getTotalFees })).rejects.toThrow(
         new PolymeshError({
           code: ErrorCode.InsufficientBalance,
           message: 'Insufficient free balance',
@@ -198,7 +210,9 @@ describe('transferPolyx procedure', () => {
         amount,
       });
 
-      await expect(result.preRunValidation!({ asProposal: false })).resolves.not.toThrow();
+      await expect(
+        result.preRunValidation!({ asProposal: false, getTotalFees })
+      ).resolves.not.toThrow();
     });
 
     it('should pass validation when acting account has sufficient balance (asProposal=true)', async () => {
@@ -232,8 +246,74 @@ describe('transferPolyx procedure', () => {
         amount,
       });
 
-      await expect(result.preRunValidation!({ asProposal: true })).resolves.not.toThrow();
+      await expect(
+        result.preRunValidation!({ asProposal: true, getTotalFees })
+      ).resolves.not.toThrow();
     });
+  });
+
+  describe('preRunValidation of the fees', () => {
+    const freeBalance = new BigNumber(100);
+    const fees = new BigNumber(2);
+
+    const validate = async (
+      amount: BigNumber,
+      payer: string,
+      asProposal: boolean
+    ): Promise<void> => {
+      const getBalance = { free: freeBalance, locked: new BigNumber(0), total: freeBalance };
+
+      jest
+        .spyOn(utilsConversionModule, 'stringToAccountId')
+        .mockReturnValue(dsMockUtils.createMockAccountId('someAccount'));
+      jest
+        .spyOn(utilsConversionModule, 'bigNumberToBalance')
+        .mockReturnValue(dsMockUtils.createMockBalance(amount));
+      dsMockUtils.createTxMock('balances', 'transferWithMemo');
+
+      mockContext.getSigningAccount.mockReturnValue(
+        entityMockUtils.getAccountInstance({ address: 'signerAddress', getBalance })
+      );
+      mockContext.getActingAccount.mockResolvedValue(
+        entityMockUtils.getAccountInstance({ address: 'multiSigAddress', getBalance })
+      );
+
+      const proc = procedureMockUtils.getInstance<TransferPolyxParams, void>(mockContext);
+
+      const { preRunValidation } = await prepareTransferPolyx.call(proc, {
+        to: 'someAccount',
+        amount,
+      });
+
+      await preRunValidation!({
+        asProposal,
+        getTotalFees: feesPaidBy(payer, fees),
+      });
+    };
+
+    it.each([
+      { from: 'signerAddress', asProposal: false },
+      { from: 'multiSigAddress', asProposal: true },
+    ])(
+      'should throw if $from pays the fees and can not cover them as well as the amount',
+      ({ from, asProposal }) =>
+        expect(validate(new BigNumber(99), from, asProposal)).rejects.toMatchObject({
+          code: ErrorCode.InsufficientBalance,
+          message:
+            "Insufficient free balance to transfer the amount and pay the transaction's fees",
+          data: { freeBalance, fees, fromAccount: from },
+        })
+    );
+
+    it('should accept the whole free balance less the fees', () =>
+      expect(validate(new BigNumber(98), 'signerAddress', false)).resolves.toBeUndefined());
+
+    it.each([
+      { payer: 'subsidizerAddress', asProposal: false },
+      { payer: 'payerAddress', asProposal: true },
+    ])('should accept the whole free balance if $payer pays the fees', ({ payer, asProposal }) =>
+      expect(validate(freeBalance, payer, asProposal)).resolves.toBeUndefined()
+    );
   });
 
   describe('getAuthorization', () => {

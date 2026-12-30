@@ -31,6 +31,7 @@ import {
   MortalityProcedureOpt,
   MultiSig,
   MultiSigProcedureOpt,
+  PayingAccountFees,
   PermissionGroupType,
   Role,
   SignerValue,
@@ -171,6 +172,20 @@ export function isResolverFunction<ReturnValue>(
 }
 
 /**
+ * Validation that runs just before a transaction is sent
+ */
+export type PreRunValidation = (args: {
+  /**
+   * whether the transaction will run as a MultiSig proposal
+   */
+  asProposal: boolean;
+  /**
+   * the fees of the whole transaction, and who pays them. They are only read from the chain if this is called
+   */
+  getTotalFees: () => Promise<PayingAccountFees>;
+}) => Promise<void>;
+
+/**
  * Base Transaction Schema
  */
 export interface BaseTransactionSpec<ReturnValue, TransformedReturnValue = ReturnValue> {
@@ -193,10 +208,9 @@ export interface BaseTransactionSpec<ReturnValue, TransformedReturnValue = Retur
 
   /**
    * Optional validation function that runs before the transaction is executed.
-   * Receives an object indicating whether the transaction will run as a MultiSig proposal.
    * This allows procedures to defer validation logic (like balance checks) until the execution method is known.
    */
-  preRunValidation?: ((args: { asProposal: boolean }) => Promise<void>) | undefined;
+  preRunValidation?: PreRunValidation | undefined;
 
   /**
    * options for the MultiSig proposal, used where the caller does not give their own

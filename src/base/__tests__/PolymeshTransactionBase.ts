@@ -1181,8 +1181,39 @@ describe('Polymesh Transaction Base class', () => {
 
       await tx.run();
 
-      expect(preRunValidation).toHaveBeenCalledWith({ asProposal: false });
+      expect(preRunValidation).toHaveBeenCalledWith({
+        asProposal: false,
+        getTotalFees: expect.any(Function),
+      });
       expect(transaction).toHaveBeenCalledWith(...args);
+    });
+
+    it('should give preRunValidation the fees, and read them only once', async () => {
+      const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
+      const preRunValidation = jest.fn();
+
+      const tx = new PolymeshTransaction(
+        {
+          ...txSpec,
+          transaction,
+          args: tuple('FEES_TEST'),
+          resolver: undefined,
+          preRunValidation,
+        },
+        context
+      );
+
+      const expectedFees = await tx.getTotalFees();
+      const getTotalFeesSpy = jest.spyOn(tx, 'getTotalFees');
+
+      preRunValidation.mockImplementation(async ({ getTotalFees }) => {
+        await expect(getTotalFees()).resolves.toEqual(expectedFees);
+      });
+
+      await tx.run();
+
+      expect(preRunValidation).toHaveBeenCalledTimes(1);
+      expect(getTotalFeesSpy).toHaveBeenCalledTimes(1);
     });
 
     it('should throw an error if preRunValidation fails', async () => {
@@ -1206,7 +1237,10 @@ describe('Polymesh Transaction Base class', () => {
       );
 
       await expect(tx.run()).rejects.toThrow(validationError);
-      expect(preRunValidation).toHaveBeenCalledWith({ asProposal: false });
+      expect(preRunValidation).toHaveBeenCalledWith({
+        asProposal: false,
+        getTotalFees: expect.any(Function),
+      });
       expect(transaction).not.toHaveBeenCalled();
     });
 
@@ -1526,7 +1560,10 @@ describe('Polymesh Transaction Base class', () => {
 
       await tx.runAsProposal();
 
-      expect(preRunValidation).toHaveBeenCalledWith({ asProposal: true });
+      expect(preRunValidation).toHaveBeenCalledWith({
+        asProposal: true,
+        getTotalFees: expect.any(Function),
+      });
       expect(underlyingTx).toHaveBeenCalledWith(...args);
     });
 
@@ -1556,7 +1593,10 @@ describe('Polymesh Transaction Base class', () => {
       );
 
       await expect(tx.runAsProposal()).rejects.toThrow(validationError);
-      expect(preRunValidation).toHaveBeenCalledWith({ asProposal: true });
+      expect(preRunValidation).toHaveBeenCalledWith({
+        asProposal: true,
+        getTotalFees: expect.any(Function),
+      });
       expect(underlyingTx).not.toHaveBeenCalled();
     });
 
@@ -1686,7 +1726,10 @@ describe('Polymesh Transaction Base class', () => {
 
         await tx.broadcastAsProposal();
 
-        expect(preRunValidation).toHaveBeenCalledWith({ asProposal: true });
+        expect(preRunValidation).toHaveBeenCalledWith({
+          asProposal: true,
+          getTotalFees: expect.any(Function),
+        });
       });
 
       it('should throw if the signing Account is not a MultiSig signer', async () => {
@@ -3489,7 +3532,10 @@ describe('Polymesh Transaction Base class', () => {
 
         await tx.broadcast();
 
-        expect(preRunValidation).toHaveBeenCalledWith({ asProposal: false });
+        expect(preRunValidation).toHaveBeenCalledWith({
+          asProposal: false,
+          getTotalFees: expect.any(Function),
+        });
         expect(ethSigner.sendTransaction).toHaveBeenCalled();
       });
 
