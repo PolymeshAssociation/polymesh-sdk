@@ -1,10 +1,22 @@
+import {
+  PalletAssetAssetDetails,
+  PalletAssetTickerRegistration,
+  PolymeshPrimitivesAssetAssetId,
+} from '@polkadot/types/lookup';
+import { Option } from '@polkadot/types-codec';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
 import { Context, Entity, FungibleAsset, PolymeshTransaction, TickerReservation } from '~/internal';
 import { dsMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
-import { KnownAssetType, SecurityIdentifierType, TickerReservationStatus } from '~/types';
+import {
+  KnownAssetType,
+  SecurityIdentifierType,
+  TickerReservationStatus,
+  UnsubCallback,
+} from '~/types';
+import { hexToUuid } from '~/utils';
 import * as utilsInternalModule from '~/utils/internal';
 
 jest.mock(
@@ -66,6 +78,24 @@ describe('TickerReservation class', () => {
 
   describe('method: details', () => {
     let queryMultiMock: jest.Mock;
+
+    const registeredTo = (did: string): Option<PalletAssetTickerRegistration> =>
+      dsMockUtils.createMockOption(
+        dsMockUtils.createMockTickerRegistration({
+          owner: dsMockUtils.createMockIdentityId(did),
+          expiry: dsMockUtils.createMockOption(),
+        })
+      );
+
+    const ownedBy = (did: string): Option<PalletAssetAssetDetails> =>
+      dsMockUtils.createMockOption(
+        dsMockUtils.createMockSecurityToken({
+          ownerDid: dsMockUtils.createMockIdentityId(did),
+          assetType: dsMockUtils.createMockAssetType('EquityCommon'),
+          divisible: dsMockUtils.createMockBool(true),
+          totalSupply: dsMockUtils.createMockBalance(new BigNumber(1000)),
+        })
+      );
 
     beforeEach(() => {
       dsMockUtils.createQueryMock('asset', 'uniqueTickerRegistration');
@@ -176,56 +206,172 @@ describe('TickerReservation class', () => {
       });
     });
 
-    it('should return details for a ticker for which an Asset has already been created', async () => {
-      const ownerDid = 'someDid';
+    describe('for a ticker linked to an Asset', () => {
       const expiryDate = null;
+      const assetId = '12341234-1234-1234-1234-123412341234';
 
-      const tickerReservation = new TickerReservation({ ticker }, context);
+      it('should return the owner of both', async () => {
+        const tickerReservation = new TickerReservation({ ticker }, context);
 
-      queryMultiMock.mockResolvedValue([
-        dsMockUtils.createMockOption(
-          dsMockUtils.createMockTickerRegistration({
-            owner: dsMockUtils.createMockIdentityId(ownerDid),
-            expiry: dsMockUtils.createMockOption(),
-          })
-        ),
-        dsMockUtils.createMockOption(
-          dsMockUtils.createMockSecurityToken({
-            ownerDid: dsMockUtils.createMockIdentityId(ownerDid),
-            assetType: dsMockUtils.createMockAssetType('EquityCommon'),
-            divisible: dsMockUtils.createMockBool(true),
-            totalSupply: dsMockUtils.createMockBalance(new BigNumber(1000)),
-          })
-        ),
-      ]);
+        queryMultiMock.mockResolvedValue([registeredTo('someDid'), ownedBy('someDid')]);
 
-      const details = await tickerReservation.details();
+        const details = await tickerReservation.details();
 
-      expect(details).toMatchObject({
-        owner: { did: ownerDid },
-        expiryDate,
-        status: TickerReservationStatus.AssetCreated,
+        expect(details).toMatchObject({
+          owner: { did: 'someDid' },
+          expiryDate,
+          status: TickerReservationStatus.AssetCreated,
+          assetId,
+          assetOwner: { did: 'someDid' },
+        });
+      });
+
+      it('should tell the Identity the ticker is registered to from the owner of the Asset', async () => {
+        const tickerReservation = new TickerReservation({ ticker }, context);
+
+        queryMultiMock.mockResolvedValue([registeredTo('agentDid'), ownedBy('assetOwnerDid')]);
+
+        const details = await tickerReservation.details();
+
+        expect(details).toMatchObject({
+          owner: { did: 'agentDid' },
+          expiryDate,
+          status: TickerReservationStatus.AssetCreated,
+          assetId,
+          assetOwner: { did: 'assetOwnerDid' },
+        });
       });
     });
 
-    it('should allow subscription', async () => {
-      const tickerReservation = new TickerReservation({ ticker }, context);
+    describe('subscription', () => {
+      type Values = [
+        Option<PalletAssetTickerRegistration>,
+        Option<PolymeshPrimitivesAssetAssetId>,
+        Option<PalletAssetAssetDetails>
+      ];
 
-      const unsubCallback = 'unsubCallback';
+      const firstId = '0x11111111111111111111111111111111';
+      const secondId = '0x22222222222222222222222222222222';
 
-      queryMultiMock.mockImplementation((_, cbFunc) => {
-        cbFunc([dsMockUtils.createMockOption(), dsMockUtils.createMockOption()]);
-        return unsubCallback;
+      const rawLink = (id: string): Option<PolymeshPrimitivesAssetAssetId> =>
+        dsMockUtils.createMockOption(dsMockUtils.createMockAssetId(id));
+      const rawNone = dsMockUtils.createMockOption<never>();
+
+      // every subscription opened, in order
+      let subscriptions: { emit: (values: Values) => void; unsub: jest.Mock }[];
+      let callback: jest.Mock;
+
+      const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+
+      const subscribe = (
+        initialLink: Option<PolymeshPrimitivesAssetAssetId>
+      ): Promise<UnsubCallback> => {
+        dsMockUtils.createQueryMock('asset', 'tickerAssetId').mockResolvedValue(initialLink);
+
+        return new TickerReservation({ ticker }, context).details(callback);
+      };
+
+      beforeEach(() => {
+        subscriptions = [];
+        callback = jest.fn();
+
+        queryMultiMock.mockImplementation((_, emit) => {
+          const unsub = jest.fn();
+          subscriptions.push({ emit, unsub });
+
+          return Promise.resolve(unsub);
+        });
       });
 
-      const callback = jest.fn();
-      const unsub = await tickerReservation.details(callback);
+      it('should report the details as they change, until unsubscribed', async () => {
+        const unsub = await subscribe(rawNone);
 
-      expect(unsub).toBe(unsubCallback);
-      expect(callback).toHaveBeenCalledWith({
-        owner: null,
-        expiryDate: null,
-        status: TickerReservationStatus.Free,
+        subscriptions[0]!.emit([rawNone, rawNone, rawNone]);
+
+        expect(callback).toHaveBeenLastCalledWith({
+          owner: null,
+          expiryDate: null,
+          status: TickerReservationStatus.Free,
+        });
+
+        subscriptions[0]!.emit([registeredTo('someDid'), rawNone, rawNone]);
+
+        expect(callback).toHaveBeenLastCalledWith(
+          expect.objectContaining({ status: TickerReservationStatus.Reserved })
+        );
+
+        unsub();
+        await flush();
+
+        expect(subscriptions).toHaveLength(1);
+        expect(subscriptions[0]!.unsub).toHaveBeenCalledTimes(1);
+
+        subscriptions[0]!.emit([rawNone, rawNone, rawNone]);
+
+        expect(callback).toHaveBeenCalledTimes(2);
+      });
+
+      it('should report a ticker as free once it is unlinked from its Asset', async () => {
+        await subscribe(rawLink(firstId));
+
+        subscriptions[0]!.emit([registeredTo('agentDid'), rawLink(firstId), ownedBy('ownerDid')]);
+
+        expect(callback).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            status: TickerReservationStatus.AssetCreated,
+            assetId: hexToUuid(firstId),
+          })
+        );
+
+        // the Asset is still there
+        subscriptions[0]!.emit([rawNone, rawNone, ownedBy('ownerDid')]);
+        subscriptions[0]!.emit([rawNone, rawNone, ownedBy('otherDid')]);
+        await flush();
+
+        expect(callback).toHaveBeenCalledTimes(1);
+        expect(subscriptions).toHaveLength(2);
+        expect(subscriptions[0]!.unsub).toHaveBeenCalledTimes(1);
+
+        subscriptions[1]!.emit([rawNone, rawNone, rawNone]);
+
+        expect(callback).toHaveBeenCalledTimes(2);
+        expect(callback).toHaveBeenLastCalledWith({
+          owner: null,
+          expiryDate: null,
+          status: TickerReservationStatus.Free,
+        });
+      });
+
+      it('should follow the ticker to the Asset it is linked to', async () => {
+        await subscribe(rawNone);
+
+        subscriptions[0]!.emit([registeredTo('someDid'), rawLink(secondId), rawNone]);
+        await flush();
+        subscriptions[1]!.emit([registeredTo('someDid'), rawLink(secondId), ownedBy('ownerDid')]);
+
+        expect(callback).toHaveBeenCalledTimes(1);
+        expect(callback).toHaveBeenCalledWith({
+          owner: expect.objectContaining({ did: 'someDid' }),
+          expiryDate: null,
+          status: TickerReservationStatus.AssetCreated,
+          assetId: hexToUuid(secondId),
+          assetOwner: expect.objectContaining({ did: 'ownerDid' }),
+        });
+      });
+
+      it('should stop the new subscription if unsubscribed while the link is changing', async () => {
+        const unsub = await subscribe(rawLink(firstId));
+
+        subscriptions[0]!.emit([rawNone, rawNone, ownedBy('ownerDid')]);
+        unsub();
+        await flush();
+
+        expect(subscriptions).toHaveLength(2);
+        subscriptions.forEach(({ unsub: stop }) => expect(stop).toHaveBeenCalledTimes(1));
+
+        subscriptions[1]!.emit([rawNone, rawNone, rawNone]);
+
+        expect(callback).not.toHaveBeenCalled();
       });
     });
   });

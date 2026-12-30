@@ -1,6 +1,11 @@
 import { Account, PolymeshError, Procedure } from '~/internal';
 import { ErrorCode, TransferPolyxParams } from '~/types';
-import { ExtrinsicParams, ProcedureAuthorization, TransactionSpec } from '~/types/internal';
+import {
+  ExtrinsicParams,
+  PreRunValidation,
+  ProcedureAuthorization,
+  TransactionSpec,
+} from '~/types/internal';
 import {
   bigNumberToBalance,
   signerToString,
@@ -28,7 +33,7 @@ export function prepareTransferPolyx(
   const rawAccountId = stringToAccountId(signerToString(to), context);
   const rawAmount = bigNumberToBalance(amount, context);
 
-  const preRunValidation = async ({ asProposal }: { asProposal: boolean }): Promise<void> => {
+  const preRunValidation: PreRunValidation = async ({ asProposal, getTotalFees }) => {
     const signingAccount = context.getSigningAccount();
     let fromAccount: Account;
 
@@ -48,6 +53,24 @@ export function prepareTransferPolyx(
         message: 'Insufficient free balance',
         data: {
           freeBalance,
+          fromAccount: fromAccount.address,
+        },
+      });
+    }
+
+    const {
+      fees: { total: fees },
+      payingAccountData: { account: payingAccount },
+    } = await getTotalFees();
+
+    // the chain takes the fees first, and keeps them if what is left does not cover the transfer
+    if (payingAccount.address === fromAccount.address && amount.plus(fees).gt(freeBalance)) {
+      throw new PolymeshError({
+        code: ErrorCode.InsufficientBalance,
+        message: "Insufficient free balance to transfer the amount and pay the transaction's fees",
+        data: {
+          freeBalance,
+          fees,
           fromAccount: fromAccount.address,
         },
       });

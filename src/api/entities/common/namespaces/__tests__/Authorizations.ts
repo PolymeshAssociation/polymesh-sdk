@@ -12,6 +12,7 @@ import { AuthorizationType, Identity, SignerValue } from '~/types';
 import { hexToUuid } from '~/utils';
 import { DUMMY_ACCOUNT_ID } from '~/utils/constants';
 import * as utilsConversionModule from '~/utils/conversion';
+import * as utilsInternalModule from '~/utils/internal';
 
 // eslint-disable-next-line import/order
 import { Authorizations } from '../Authorizations';
@@ -198,6 +199,45 @@ describe('Authorizations class', () => {
 
       expect(callMock).toHaveBeenLastCalledWith(rawSignatory, rawFalse, null);
       expect(withoutExpired).toEqual([]);
+    });
+
+    it('should leave out the requests the chain has voided unless asked for them', async () => {
+      jest.spyOn(utilsInternalModule, 'assertAddressValid').mockImplementation();
+      const context = dsMockUtils.getContextInstance();
+      const account = entityMockUtils.getAccountInstance({
+        address: '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY',
+      });
+      const authsNamespace = new Authorizations(account, context);
+      const rawSignatory = dsMockUtils.createMockSignatory();
+
+      signerValueToSignatorySpy.mockReturnValue(rawSignatory);
+
+      dsMockUtils.createCallMock('identityApi', 'getFilteredAuthorizations').mockResolvedValue(
+        [1, 2, 3].map(id =>
+          dsMockUtils.createMockAuthorization({
+            authId: dsMockUtils.createMockU64(new BigNumber(id)),
+            expiry: dsMockUtils.createMockOption(),
+            authorizationData: dsMockUtils.createMockAuthorizationData('RotatePrimaryKey'),
+            authorizedBy: dsMockUtils.createMockIdentityId('alice'),
+          })
+        )
+      );
+
+      const outdatedMock = dsMockUtils.createQueryMock('identity', 'outdatedAuthorizations');
+      outdatedMock.multi.mockResolvedValue([
+        dsMockUtils.createMockOption(dsMockUtils.createMockU64(new BigNumber(2))),
+      ]);
+
+      const withOutdated = await authsNamespace.getReceived({ includeOutdated: true });
+
+      expect(withOutdated).toHaveLength(3);
+      expect(outdatedMock.multi).not.toHaveBeenCalled();
+
+      const withoutOutdated = await authsNamespace.getReceived();
+
+      expect(withoutOutdated.map(({ authId }) => authId)).toEqual([new BigNumber(3)]);
+      expect(outdatedMock.multi).toHaveBeenCalledTimes(1);
+      expect(outdatedMock.multi).toHaveBeenCalledWith([rawSignatory]);
     });
 
     it('should fetch authorizations of the OldAddRelayerPayingKey type', async () => {

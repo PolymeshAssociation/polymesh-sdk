@@ -456,6 +456,52 @@ describe('AuthorizationRequest class', () => {
     });
   });
 
+  describe('method: isOutdated', () => {
+    const makeRequest = (target: Account | Identity, authId: BigNumber): AuthorizationRequest =>
+      new AuthorizationRequest(
+        {
+          authId,
+          expiry: null,
+          target,
+          issuer: new Identity({ did: 'otherDid' }, context),
+          data: { type: AuthorizationType.RotatePrimaryKey },
+        },
+        context
+      );
+
+    it('should return false for a request made to an Identity', async () => {
+      const outdatedMock = dsMockUtils.createQueryMock('identity', 'outdatedAuthorizations');
+
+      const request = makeRequest(new Identity({ did: 'someDid' }, context), new BigNumber(1));
+
+      await expect(request.isOutdated()).resolves.toBe(false);
+      expect(outdatedMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { outdatedId: undefined, expected: false },
+      { outdatedId: new BigNumber(4), expected: false },
+      { outdatedId: new BigNumber(5), expected: true },
+      { outdatedId: new BigNumber(6), expected: true },
+    ])(
+      'should return $expected for request 5 to an Account when the last one voided is $outdatedId',
+      async ({ outdatedId, expected }) => {
+        dsMockUtils.createQueryMock('identity', 'outdatedAuthorizations', {
+          returnValue: dsMockUtils.createMockOption(
+            outdatedId && dsMockUtils.createMockU64(outdatedId)
+          ),
+        });
+
+        const request = makeRequest(
+          new Account({ address: 'someAddress' }, context),
+          new BigNumber(5)
+        );
+
+        await expect(request.isOutdated()).resolves.toBe(expected);
+      }
+    );
+  });
+
   describe('method: exists', () => {
     it('should return whether the request exists', async () => {
       const authorizationRequest = new AuthorizationRequest(

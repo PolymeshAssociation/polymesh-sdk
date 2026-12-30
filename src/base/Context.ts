@@ -398,14 +398,14 @@ export class Context {
       const chainFree = balanceToBigNumber(rawFree);
       const total = chainFree.plus(reserved);
       const frozen = balanceToBigNumber(rawFrozen);
-      const untouchable = BigNumber.max(
-        frozen.minus(reserved),
-        balanceToBigNumber(existentialDeposit)
-      );
+      const frozenOverReserved = BigNumber.max(frozen.minus(reserved), 0);
+      const untouchable = BigNumber.max(frozenOverReserved, balanceToBigNumber(existentialDeposit));
       const free = BigNumber.max(chainFree.minus(untouchable), 0);
+      const locked = reserved.plus(BigNumber.min(frozenOverReserved, chainFree));
       return {
         total,
-        locked: total.minus(free),
+        locked,
+        existentialDeposit: total.minus(free).minus(locked),
         free,
         reserved,
         frozen,

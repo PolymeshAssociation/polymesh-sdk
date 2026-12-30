@@ -36,20 +36,26 @@ export interface AccountBalance {
    * balance that is guaranteed to be spendable on transfers and transaction fees. Calculated according
    *   to the chain's rules as `chain free - max(frozen - reserved, existential deposit)`
    *
-   * @note this differs from the chain's raw `free` value, which still includes frozen funds. The
-   *   existential deposit (0.000001 POLYX) is always treated as unspendable, so this value is a
-   *   lower bound on what the Account can spend without risk of the transaction failing
+   * @note this differs from the chain's raw `free` value, which still includes frozen funds, and the
+   *   existential deposit, which is given apart as `existentialDeposit`
+   * @note a transaction's fees come out of this as well, if the Account pays them. The most it can
+   *   transfer is this value less those fees
    */
   free: BigNumber;
   /**
    * balance that is unavailable for spending. Made up of funds on hold (`reserved`, e.g. bonded for
-   *   staking), frozen funds not covered by holds (`frozen`) and the existential
-   *   deposit. Always equal to `total - free`
+   *   staking) and frozen funds not covered by holds (`frozen`)
    */
   locked: BigNumber;
   /**
+   * what is held back from `free` so that the Account is not removed from the chain. Nothing locks it:
+   *   it can be sent by closing the Account. It is the chain's existential deposit (0.000001 POLYX), less
+   *   what frozen funds already keep in the Account, so it can be zero
+   */
+  existentialDeposit: BigNumber;
+  /**
    * total balance owned by the Account, including unavailable funds. Equal to the chain's
-   *   `free + reserved`, and to `free + locked` as returned here
+   *   `free + reserved`, and to `free + locked + existentialDeposit` as returned here
    */
   total: BigNumber;
   /**

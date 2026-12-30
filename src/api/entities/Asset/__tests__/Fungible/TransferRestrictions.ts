@@ -13,7 +13,7 @@ import { TransferRestrictions } from '~/api/entities/Asset/Fungible/TransferRest
 import { Context, FungibleAsset, Namespace, PolymeshTransaction } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { createMockAssetId, createMockStatisticsOpType } from '~/testUtils/mocks/dataSources';
-import { ClaimType, StatType, TransferRestrictionType } from '~/types';
+import { ClaimType, CountryCode, StatType, TransferRestrictionType } from '~/types';
 import * as utilsConversionModule from '~/utils/conversion';
 
 jest.mock(
@@ -784,9 +784,9 @@ describe('TransferRestrictions class', () => {
             isClaim: true,
             asClaim: {
               isJurisdiction: true,
-              asJurisdiction: {
-                toString: (): string => 'US',
-              },
+              asJurisdiction: dsMockUtils.createMockOption(
+                dsMockUtils.createMockCountryCode(CountryCode.Us)
+              ),
             },
           },
         ],
@@ -800,16 +800,28 @@ describe('TransferRestrictions class', () => {
             isClaim: true,
             asClaim: {
               isJurisdiction: true,
-              asJurisdiction: {
-                toString: (): string => 'CA',
-              },
+              asJurisdiction: dsMockUtils.createMockOption(
+                dsMockUtils.createMockCountryCode(CountryCode.Ca)
+              ),
             },
+          },
+        ],
+      };
+
+      const noCountryKey = {
+        args: [
+          stat1stKey,
+          {
+            isNoClaimStat: false,
+            isClaim: true,
+            asClaim: { isJurisdiction: true, asJurisdiction: dsMockUtils.createMockOption() },
           },
         ],
       };
 
       const mockEntries = [
         [noClaimKey, rawValue],
+        [noCountryKey, dsMockUtils.createMockU128(new BigNumber(7))],
         [usClaimKey, rawValue],
         [canadaClaimKey, rawValue],
       ];
@@ -834,18 +846,19 @@ describe('TransferRestrictions class', () => {
                   countryCode: null,
                   value: new BigNumber(10).shiftedBy(-6), // Balance type: shifted
                 }),
+                { countryCode: null, value: new BigNumber(7).shiftedBy(-6) },
                 expect.objectContaining({
-                  countryCode: 'US',
+                  countryCode: CountryCode.Us,
                   value: new BigNumber(10).shiftedBy(-6), // Balance type: shifted
                 }),
                 expect.objectContaining({
-                  countryCode: 'CA',
+                  countryCode: CountryCode.Ca,
                   value: new BigNumber(10).shiftedBy(-6), // Balance type: shifted
                 }),
               ]),
             }),
             type: StatType.ScopedBalance,
-            value: new BigNumber(30).shiftedBy(-6), // 10+10+10=30 -> 0.00003
+            value: new BigNumber(37).shiftedBy(-6), // 10+7+10+10=37 -> 0.000037
           }),
         ])
       );

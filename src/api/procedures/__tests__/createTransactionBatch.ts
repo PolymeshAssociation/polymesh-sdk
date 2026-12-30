@@ -527,10 +527,12 @@ describe('createTransactionBatch procedure', () => {
     expect(batchResult.preRunValidation).toBeDefined();
 
     // Call the combined validation
-    await batchResult.preRunValidation!({ asProposal: true });
+    const validationArgs = { asProposal: true, getTotalFees: jest.fn() };
 
-    expect(validation1).toHaveBeenCalledWith({ asProposal: true });
-    expect(validation2).toHaveBeenCalledWith({ asProposal: true });
+    await batchResult.preRunValidation!(validationArgs);
+
+    expect(validation1).toHaveBeenCalledWith(validationArgs);
+    expect(validation2).toHaveBeenCalledWith(validationArgs);
   });
 
   it('should handle mixed transactions with and without preRunValidation', async () => {
@@ -604,10 +606,12 @@ describe('createTransactionBatch procedure', () => {
 
     expect(batchResult.preRunValidation).toBeDefined();
 
-    await batchResult.preRunValidation!({ asProposal: false });
+    const validationArgs = { asProposal: false, getTotalFees: jest.fn() };
 
-    expect(validation1).toHaveBeenCalledWith({ asProposal: false });
-    expect(validation2).toHaveBeenCalledWith({ asProposal: false });
+    await batchResult.preRunValidation!(validationArgs);
+
+    expect(validation1).toHaveBeenCalledWith(validationArgs);
+    expect(validation2).toHaveBeenCalledWith(validationArgs);
   });
 
   describe('MultiSig proposal expiry', () => {

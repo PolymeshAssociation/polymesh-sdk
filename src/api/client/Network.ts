@@ -400,6 +400,9 @@ export class Network {
 
   /**
    * Transfer an amount of POLYX to a specified Account
+   *
+   * @throws when run, if the free balance of the sending Account does not cover the amount, plus the fees if it pays them.
+   *   The most an Account can send is its `free` balance less the fees given by `getTotalFees()`
    */
   public transferPolyx: ProcedureMethod<TransferPolyxParams, void>;
 

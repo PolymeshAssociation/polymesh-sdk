@@ -1,4 +1,5 @@
 import { StorageKey } from '@polkadot/types';
+import { PolymeshPrimitivesSecondaryKeySignatory } from '@polkadot/types/lookup';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
@@ -233,6 +234,81 @@ describe('IdentityAuthorizations class', () => {
         expect.anything(),
         expect.objectContaining({ paginationOpts: undefined })
       );
+
+      requestPaginatedSpy.mockRestore();
+    });
+
+    it('should leave out the requests the chain has voided unless asked for them', async () => {
+      jest.spyOn(utilsInternalModule, 'assertAddressValid').mockImplementation();
+      jest
+        .spyOn(utilsConversionModule, 'signerValueToSignatory')
+        .mockImplementation(
+          ({ value }) => value as unknown as PolymeshPrimitivesSecondaryKeySignatory
+        );
+      dsMockUtils.createQueryMock('identity', 'authorizationsGiven');
+
+      const requestPaginatedSpy = jest.spyOn(utilsInternalModule, 'requestPaginated');
+
+      const did = 'someDid';
+      const context = dsMockUtils.getContextInstance({ did });
+      const identity = entityMockUtils.getIdentityInstance({ did });
+      const authsNamespace = new IdentityAuthorizations(identity, context);
+
+      const aliceAddress = '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY';
+      const bobAddress = '5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty';
+      const alice = dsMockUtils.createMockSignatory({
+        Account: dsMockUtils.createMockAccountId(aliceAddress),
+      });
+      const bob = dsMockUtils.createMockSignatory({
+        Account: dsMockUtils.createMockAccountId(bobAddress),
+      });
+      const charlie = dsMockUtils.createMockSignatory({
+        Identity: dsMockUtils.createMockIdentityId('charlieDid'),
+      });
+
+      const targets = [alice, bob, charlie, alice];
+      const rawAuthorizations = targets.map((_, index) =>
+        dsMockUtils.createMockAuthorization({
+          authId: dsMockUtils.createMockU64(new BigNumber(index + 1)),
+          expiry: dsMockUtils.createMockOption(),
+          authorizationData: dsMockUtils.createMockAuthorizationData('RotatePrimaryKey'),
+          authorizedBy: dsMockUtils.createMockIdentityId(did),
+        })
+      );
+
+      requestPaginatedSpy.mockResolvedValue({
+        entries: targets.map((target, index) =>
+          tuple(
+            {
+              args: [rawAuthorizations[index]!.authorizedBy, rawAuthorizations[index]!.authId],
+            } as unknown as StorageKey,
+            target
+          )
+        ),
+        lastKey: null,
+      });
+
+      dsMockUtils
+        .createQueryMock('identity', 'authorizations')
+        .multi.mockResolvedValue(rawAuthorizations.map(dsMockUtils.createMockOption));
+
+      const outdatedMock = dsMockUtils.createQueryMock('identity', 'outdatedAuthorizations');
+      outdatedMock.multi.mockResolvedValue([
+        dsMockUtils.createMockOption(dsMockUtils.createMockU64(new BigNumber(3))),
+        dsMockUtils.createMockOption(),
+      ]);
+
+      const withOutdated = await authsNamespace.getSent({ includeOutdated: true });
+
+      expect(withOutdated.data).toHaveLength(4);
+      expect(outdatedMock.multi).not.toHaveBeenCalled();
+
+      const { data } = await authsNamespace.getSent();
+
+      // only the first one was made to `alice` before the chain voided hers
+      expect(data.map(({ authId }) => authId.toNumber())).toEqual([2, 3, 4]);
+      expect(outdatedMock.multi).toHaveBeenCalledTimes(1);
+      expect(outdatedMock.multi).toHaveBeenCalledWith([aliceAddress, bobAddress]);
 
       requestPaginatedSpy.mockRestore();
     });

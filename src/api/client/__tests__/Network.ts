@@ -156,6 +156,7 @@ describe('Network Class', () => {
       fakeBalance = {
         free: new BigNumber(500000),
         locked: new BigNumber(0),
+        existentialDeposit: new BigNumber(0),
         total: new BigNumber(500000),
         reserved: new BigNumber(0),
         frozen: new BigNumber(0),

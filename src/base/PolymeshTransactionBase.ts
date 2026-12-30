@@ -55,6 +55,7 @@ import {
   isResolverFunction,
   MaybeResolverFunction,
   PollingSubmission,
+  PreRunValidation,
   SubmittedTransaction,
   SubscriptionSubmission,
   TransactionConstructionData,
@@ -258,7 +259,7 @@ export abstract class PolymeshTransactionBase<
    *
    * Optional validation function that runs before the transaction. Receives an object indicating whether it's running as a proposal.
    */
-  protected preRunValidation?: ((args: { asProposal: boolean }) => Promise<void>) | undefined;
+  protected preRunValidation?: PreRunValidation | undefined;
 
   protected context: Context;
 
@@ -377,11 +378,7 @@ export abstract class PolymeshTransactionBase<
     let receipt: ISubmittableResult;
 
     try {
-      if (this.preRunValidation) {
-        await this.preRunValidation({ asProposal: true });
-      }
-
-      await this.assertFeesCovered();
+      await this.assertCanRun(true);
 
       receipt = await this.internalRun();
     } catch (err) {
@@ -498,11 +495,7 @@ export abstract class PolymeshTransactionBase<
     }
 
     try {
-      if (this.preRunValidation) {
-        await this.preRunValidation({ asProposal: false });
-      }
-
-      await this.assertFeesCovered();
+      await this.assertCanRun(false);
 
       const receipt = await this.internalRun();
 
@@ -617,11 +610,7 @@ export abstract class PolymeshTransactionBase<
     }
 
     try {
-      if (this.preRunValidation) {
-        await this.preRunValidation({ asProposal });
-      }
-
-      await this.assertFeesCovered();
+      await this.assertCanRun(asProposal);
 
       const startingBlock = await context.getLatestBlock();
 
@@ -1761,15 +1750,30 @@ export abstract class PolymeshTransactionBase<
   /**
    * @hidden
    *
+   * Run the procedure's own last checks, and check that the fees are covered
+   */
+  private async assertCanRun(asProposal: boolean): Promise<void> {
+    let gettingFees: Promise<PayingAccountFees> | undefined;
+
+    // read once, and not before the procedure's checks ask for them
+    const getTotalFees = (): Promise<PayingAccountFees> => {
+      gettingFees ??= this.getTotalFees();
+
+      return gettingFees;
+    };
+
+    await this.preRunValidation?.({ asProposal, getTotalFees });
+
+    this.assertFeesCovered(await getTotalFees());
+  }
+
+  /**
+   * @hidden
+   *
    * Check if balances and allowances (both third party and signing Account)
    *   are sufficient to cover this transaction's fees
    */
-  private async assertFeesCovered(): Promise<void> {
-    const {
-      fees: { total },
-      payingAccountData,
-    } = await this.getTotalFees();
-
+  private assertFeesCovered({ fees: { total }, payingAccountData }: PayingAccountFees): void {
     const { type, balance } = payingAccountData;
 
     if (type === PayingAccountType.Subsidy) {

@@ -14,20 +14,25 @@ export class IdentityAuthorizations extends Authorizations<Identity> {
    * Fetch all pending authorization requests issued by this Identity
    *
    * @param paginationOpts.includeExpired - whether to include expired authorizations. Defaults to false
+   * @param paginationOpts.includeOutdated - whether to include the authorizations that the chain has voided because the
+   *   Account they were sent to has been removed from an Identity or a MultiSig since. Defaults to false
    * @param paginationOpts.size - page size. Reads every request if not passed
    * @param paginationOpts.start - key to start the page from, which needs a `size`
    *
    * @throws if `start` is passed without `size`
    *
    * @note supports pagination
-   * @note expired requests are left out after a page is read, so a page can hold fewer requests than
+   * @note expired and outdated requests are left out after a page is read, so a page can hold fewer requests than
    *   `size`, or none, when more remain. Only a null `next` means that there are no more
    * @note expiry is checked against this machine's clock, as `accept()` checks it
    */
   public async getSent(
-    paginationOpts: Partial<PaginationOptions> & { includeExpired?: boolean } = {}
+    paginationOpts: Partial<PaginationOptions> & {
+      includeExpired?: boolean;
+      includeOutdated?: boolean;
+    } = {}
   ): Promise<ResultSet<AuthorizationRequest>> {
-    const { includeExpired = false, size, start } = paginationOpts;
+    const { includeExpired = false, includeOutdated = false, size, start } = paginationOpts;
 
     if (start && !size) {
       throw new PolymeshError({
@@ -65,8 +70,10 @@ export class IdentityAuthorizations extends Authorizations<Identity> {
       }))
     );
 
+    const unexpired = includeExpired ? data : data.filter(request => !request.isExpired());
+
     return {
-      data: includeExpired ? data : data.filter(request => !request.isExpired()),
+      data: includeOutdated ? unexpired : await this.excludeOutdated(unexpired),
       next,
     };
   }
@@ -77,7 +84,8 @@ export class IdentityAuthorizations extends Authorizations<Identity> {
    * @throws if there is no Authorization Request with the passed ID targeting or issued by this Identity
    *
    * @note an expired Authorization Request is still returned. Check
-   *   {@link api/entities/AuthorizationRequest!AuthorizationRequest.isExpired | isExpired} before acting on it
+   *   {@link api/entities/AuthorizationRequest!AuthorizationRequest.isExpired | isExpired} before acting on it.
+   *   The same goes for an {@link api/entities/AuthorizationRequest!AuthorizationRequest.isOutdated | outdated} one
    */
   public override async getOne(args: { id: BigNumber }): Promise<AuthorizationRequest> {
     const {

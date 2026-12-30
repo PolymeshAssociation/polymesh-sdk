@@ -489,7 +489,8 @@ describe('Context class', () => {
       const result = await context.accountBalance();
       expect(result).toEqual({
         free: free.minus(existentialDeposit).shiftedBy(-6),
-        locked: reserved.plus(existentialDeposit).shiftedBy(-6),
+        locked: reserved.shiftedBy(-6),
+        existentialDeposit: existentialDeposit.shiftedBy(-6),
         total: free.plus(reserved).shiftedBy(-6),
         reserved: reserved.shiftedBy(-6),
         frozen: frozen.shiftedBy(-6),
@@ -517,7 +518,8 @@ describe('Context class', () => {
       const result = await context.accountBalance('someAddress');
       expect(result).toEqual({
         free: free.minus(existentialDeposit).shiftedBy(-6),
-        locked: reserved.plus(existentialDeposit).shiftedBy(-6),
+        locked: reserved.shiftedBy(-6),
+        existentialDeposit: existentialDeposit.shiftedBy(-6),
         total: free.plus(reserved).shiftedBy(-6),
         reserved: reserved.shiftedBy(-6),
         frozen: frozen.shiftedBy(-6),
@@ -547,11 +549,73 @@ describe('Context class', () => {
       expect(result).toEqual({
         free: free.minus(frozenOverReserved.minus(reserved)).shiftedBy(-6),
         locked: reserved.plus(frozenOverReserved.minus(reserved)).shiftedBy(-6),
+        existentialDeposit: new BigNumber(0),
         total: free.plus(reserved).shiftedBy(-6),
         reserved: reserved.shiftedBy(-6),
         frozen: frozenOverReserved.shiftedBy(-6),
       });
     });
+
+    it.each([
+      {
+        description: 'the part the frozen balance does not cover',
+        balances: { free: 100, reserved: 40, frozen: 43 },
+        minimum: 10,
+        expected: { free: 90, locked: 43, existentialDeposit: 7 },
+      },
+      {
+        description: 'nothing when the frozen balance is the same amount',
+        balances: { free: 100, reserved: 40, frozen: 50 },
+        minimum: 10,
+        expected: { free: 90, locked: 50, existentialDeposit: 0 },
+      },
+      {
+        description: 'what there is when the balance is below it',
+        balances: { free: 4, reserved: 0, frozen: 0 },
+        minimum: 10,
+        expected: { free: 0, locked: 0, existentialDeposit: 4 },
+      },
+      {
+        description: 'nothing when more is frozen than the Account holds',
+        balances: { free: 30, reserved: 0, frozen: 45 },
+        minimum: 10,
+        expected: { free: 0, locked: 30, existentialDeposit: 0 },
+      },
+    ])(
+      'should count towards the existential deposit $description',
+      async ({ balances, minimum, expected }) => {
+        dsMockUtils.setConstMock('balances', 'existentialDeposit', {
+          returnValue: dsMockUtils.createMockBalance(new BigNumber(minimum)),
+        });
+        dsMockUtils.createQueryMock('system', 'account', {
+          returnValue: dsMockUtils.createMockAccountInfo({
+            nonce: dsMockUtils.createMockIndex(),
+            refcount: dsMockUtils.createMockRefCount(),
+            data: dsMockUtils.createMockAccountData({
+              free: new BigNumber(balances.free),
+              reserved: new BigNumber(balances.reserved),
+              frozen: new BigNumber(balances.frozen),
+            }),
+          }),
+        });
+
+        const context = await Context.create({
+          polymeshApi,
+          middlewareApiV2: dsMockUtils.getMiddlewareApi(),
+        });
+
+        const result = await context.accountBalance('someAddress');
+
+        expect(result).toMatchObject({
+          free: new BigNumber(expected.free).shiftedBy(-6),
+          locked: new BigNumber(expected.locked).shiftedBy(-6),
+          existentialDeposit: new BigNumber(expected.existentialDeposit).shiftedBy(-6),
+        });
+        expect(result.free.plus(result.locked).plus(result.existentialDeposit)).toEqual(
+          result.total
+        );
+      }
+    );
 
     it('should return a zero free balance for a fully staked Account', async () => {
       const stakedFree = new BigNumber(1);
@@ -577,7 +641,8 @@ describe('Context class', () => {
       const result = await context.accountBalance('someAddress');
       expect(result).toEqual({
         free: new BigNumber(0),
-        locked: stakedFree.plus(stakedReserved).shiftedBy(-6),
+        locked: stakedReserved.shiftedBy(-6),
+        existentialDeposit: stakedFree.shiftedBy(-6),
         total: stakedFree.plus(stakedReserved).shiftedBy(-6),
         reserved: stakedReserved.shiftedBy(-6),
         frozen: stakedFrozen.shiftedBy(-6),
@@ -614,7 +679,8 @@ describe('Context class', () => {
       expect(result).toEqual(unsubCallback);
       expect(callback).toHaveBeenCalledWith({
         free: free.minus(existentialDeposit).shiftedBy(-6),
-        locked: reserved.plus(existentialDeposit).shiftedBy(-6),
+        locked: reserved.shiftedBy(-6),
+        existentialDeposit: existentialDeposit.shiftedBy(-6),
         total: free.plus(reserved).shiftedBy(-6),
         reserved: reserved.shiftedBy(-6),
         frozen: frozen.shiftedBy(-6),

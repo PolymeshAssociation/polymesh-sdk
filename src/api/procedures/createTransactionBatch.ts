@@ -14,6 +14,7 @@ import { CreateTransactionBatchParams, ErrorCode, TxTag, TxTags } from '~/types'
 import {
   BatchTransactionSpec,
   isResolverFunction,
+  PreRunValidation,
   ProcedureAuthorization,
   ResolverFunction,
   TransactionSpec,
@@ -27,7 +28,7 @@ export interface Storage {
   processedTransactions: TxWithArgs[];
   tags: TxTag[];
   resolvers: ResolverFunction<unknown>[];
-  preRunValidations: (((args: { asProposal: boolean }) => Promise<void>) | undefined)[];
+  preRunValidations: (PreRunValidation | undefined)[];
   expiry?: Date | undefined;
 }
 
@@ -99,7 +100,7 @@ export async function prepareCreateTransactionBatch<ReturnValues extends unknown
 
   // Combine all preRunValidation functions into one
   const combinedPreRunValidation = preRunValidations.some(v => v !== undefined)
-    ? async (args: { asProposal: boolean }): Promise<void> => {
+    ? async (args: Parameters<PreRunValidation>[0]): Promise<void> => {
         await Promise.all(
           preRunValidations.map(validation => {
             if (validation) {
@@ -153,7 +154,7 @@ export function prepareStorage<ReturnValues extends unknown[]>(
   const resolvers: ResolverFunction<unknown>[] = [];
   const transactions: TxWithArgs[] = [];
   const tags: TxTag[] = [];
-  const preRunValidations: (((args: { asProposal: boolean }) => Promise<void>) | undefined)[] = [];
+  const preRunValidations: (PreRunValidation | undefined)[] = [];
   const expiry = getEarliestExpiry(
     inputTransactions as unknown as readonly PolymeshTransactionBase[]
   );

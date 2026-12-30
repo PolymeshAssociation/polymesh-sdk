@@ -1,4 +1,9 @@
-import { PalletAssetAssetDetails, PalletAssetTickerRegistration } from '@polkadot/types/lookup';
+import {
+  PalletAssetAssetDetails,
+  PalletAssetTickerRegistration,
+  PolymeshPrimitivesAssetAssetId,
+  PolymeshPrimitivesIdentityId,
+} from '@polkadot/types/lookup';
 import { Option } from '@polkadot/types-codec';
 
 import {
@@ -27,7 +32,12 @@ import {
   momentToDate,
   stringToTicker,
 } from '~/utils/conversion';
-import { assertTickerValid, createProcedureMethod, requestMulti } from '~/utils/internal';
+import {
+  assertTickerValid,
+  createProcedureMethod,
+  defusePromise,
+  requestMulti,
+} from '~/utils/internal';
 
 /**
  * Properties that uniquely identify a TickerReservation
@@ -120,30 +130,31 @@ export class TickerReservation extends Entity<UniqueIdentifiers, string> {
 
     const rawTicker = stringToTicker(ticker, context);
 
+    const toIdentity = (rawDid: PolymeshPrimitivesIdentityId): Identity =>
+      new Identity({ did: identityIdToString(rawDid) }, context);
+
     const assembleResult = (
       reservationOpt: Option<PalletAssetTickerRegistration>,
       tokenOpt: Option<PalletAssetAssetDetails>,
       assetId?: string
     ): TickerReservationDetails => {
-      let owner: Identity | null = null;
+      // an agent can link its own ticker to an Asset, so this is not always the Asset's owner
+      const owner = reservationOpt.isSome ? toIdentity(reservationOpt.unwrap().owner) : null;
       let status = TickerReservationStatus.Free;
       let expiryDate: Date | null = null;
 
       if (tokenOpt.isSome) {
-        status = TickerReservationStatus.AssetCreated;
-        const rawOwnerDid = tokenOpt.unwrap().ownerDid;
-        owner = new Identity({ did: identityIdToString(rawOwnerDid) }, context);
         return {
           owner,
           expiryDate,
-          status,
+          status: TickerReservationStatus.AssetCreated,
           assetId: assetId!,
+          assetOwner: toIdentity(tokenOpt.unwrap().ownerDid),
         };
       }
 
       if (reservationOpt.isSome) {
-        const { owner: rawOwnerDid, expiry } = reservationOpt.unwrap();
-        owner = new Identity({ did: identityIdToString(rawOwnerDid) }, context);
+        const { expiry } = reservationOpt.unwrap();
 
         expiryDate = expiry.isSome ? momentToDate(expiry.unwrap()) : null;
         if (!expiryDate || expiryDate > new Date()) {
@@ -158,38 +169,75 @@ export class TickerReservation extends Entity<UniqueIdentifiers, string> {
       };
     };
 
-    let assetId: string | undefined;
+    const toAssetId = (rawId: Option<PolymeshPrimitivesAssetAssetId>): string | undefined =>
+      rawId.isSome ? assetIdToString(rawId.unwrap()) : undefined;
 
-    const meshAssetId = await asset.tickerAssetId(rawTicker);
-    const rawAssetId = meshAssetId.unwrapOrDefault();
-    if (meshAssetId.isSome) {
-      assetId = assetIdToString(meshAssetId.unwrap());
-    }
+    const linkedAssetId = await asset.tickerAssetId(rawTicker);
 
     if (callback) {
       context.assertSupportsSubscription();
 
-      return requestMulti<[typeof asset.uniqueTickerRegistration, typeof asset.assets]>(
-        context,
-        [
-          [asset.uniqueTickerRegistration, rawTicker],
-          [asset.assets, rawAssetId],
-        ],
-        ([registration, token]) => {
-          // eslint-disable-next-line @typescript-eslint/no-floating-promises -- callback errors should be handled by the caller
-          callback(assembleResult(registration, token, assetId));
-        }
-      );
+      let isStopped = false;
+      let subscription: Promise<UnsubCallback>;
+
+      // the Asset to watch is the one the ticker is linked to, so a change of link needs a new subscription
+      const watch = (
+        rawWatchedId: Option<PolymeshPrimitivesAssetAssetId>
+      ): Promise<UnsubCallback> => {
+        const watchedId = toAssetId(rawWatchedId);
+        let isReplaced = false;
+
+        return requestMulti<
+          [typeof asset.uniqueTickerRegistration, typeof asset.tickerAssetId, typeof asset.assets]
+        >(
+          context,
+          [
+            [asset.uniqueTickerRegistration, rawTicker],
+            [asset.tickerAssetId, rawTicker],
+            [asset.assets, rawWatchedId.unwrapOrDefault()],
+          ],
+          ([registration, rawCurrentId, token]) => {
+            if (isStopped || isReplaced) {
+              return;
+            }
+
+            if (toAssetId(rawCurrentId) !== watchedId) {
+              isReplaced = true;
+              subscription = defusePromise(
+                subscription.then(unsubscribe => {
+                  unsubscribe();
+
+                  return watch(rawCurrentId);
+                })
+              );
+
+              return;
+            }
+
+            // eslint-disable-next-line @typescript-eslint/no-floating-promises -- callback errors should be handled by the caller
+            callback(assembleResult(registration, token, watchedId));
+          }
+        );
+      };
+
+      subscription = watch(linkedAssetId);
+      await subscription;
+
+      return () => {
+        isStopped = true;
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises -- if it failed, there is nothing to stop
+        defusePromise(subscription.then(unsubscribe => unsubscribe()));
+      };
     }
 
     const [tickerRegistration, meshAsset] = await requestMulti<
       [typeof asset.uniqueTickerRegistration, typeof asset.assets]
     >(context, [
       [asset.uniqueTickerRegistration, rawTicker],
-      [asset.assets, rawAssetId],
+      [asset.assets, linkedAssetId.unwrapOrDefault()],
     ]);
 
-    return assembleResult(tickerRegistration, meshAsset, assetId);
+    return assembleResult(tickerRegistration, meshAsset, toAssetId(linkedAssetId));
   }
 
   /**

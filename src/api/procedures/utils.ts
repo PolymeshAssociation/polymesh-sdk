@@ -215,12 +215,11 @@ export async function issuerPaysForRejection(
   const { identity } = context.polymeshApi.query;
   const rawSignatory = signerValueToSignatory(signerToSignerValue(target), context);
 
-  const [rawOutdatedId, rawAuthorization] = await Promise.all([
-    identity.outdatedAuthorizations(rawSignatory),
+  const [isOutdated, rawAuthorization] = await Promise.all([
+    authRequest.isOutdated(),
     identity.authorizations(rawSignatory, bigNumberToU64(authId, context)),
   ]);
 
-  const isOutdated = rawOutdatedId.isSome && authId.lte(u64ToBigNumber(rawOutdatedId.unwrap()));
   const hasNoTriesLeft =
     rawAuthorization.isSome && u32ToBigNumber(rawAuthorization.unwrap().count).isZero();
 
@@ -748,6 +747,13 @@ export async function assertAuthorizationRequestValid(
       data: {
         expiry: authRequest.expiry,
       },
+    });
+  }
+  if (await authRequest.isOutdated()) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message:
+        'The Authorization Request can no longer be accepted, because its target has been removed from an Identity or a MultiSig since it was made. A new one is needed',
     });
   }
   const { data, target } = authRequest;

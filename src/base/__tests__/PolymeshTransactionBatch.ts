@@ -449,7 +449,10 @@ describe('Polymesh Transaction Batch class', () => {
         await first!.run();
 
         expect(preRunValidation).toHaveBeenCalledTimes(1);
-        expect(preRunValidation).toHaveBeenCalledWith({ asProposal: false });
+        expect(preRunValidation).toHaveBeenCalledWith({
+          asProposal: false,
+          getTotalFees: expect.any(Function),
+        });
 
         await second!.run();
 

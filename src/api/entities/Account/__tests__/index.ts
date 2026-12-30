@@ -121,7 +121,8 @@ describe('Account class', () => {
     beforeAll(() => {
       fakeResult = {
         free: new BigNumber(100),
-        locked: new BigNumber(10),
+        locked: new BigNumber(9),
+        existentialDeposit: new BigNumber(1),
         total: new BigNumber(110),
         reserved: new BigNumber(0),
         frozen: new BigNumber(0),

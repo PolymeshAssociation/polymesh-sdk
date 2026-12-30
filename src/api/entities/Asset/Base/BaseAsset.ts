@@ -285,7 +285,9 @@ export class BaseAsset extends Entity<UniqueIdentifiers, string> {
   /**
    * Unlink ticker from the Asset
    *
-   * @note Only the ticker owner is allowed to unlink the Asset
+   * @note only the Identity the ticker is registered to can unlink it, and only while it is an agent of the Asset. That is not the
+   *   Asset's owner if an agent linked a ticker of its own. See `owner` in
+   *   {@link api/entities/TickerReservation!TickerReservation.details | TickerReservation.details}
    *
    * @throws if there is no ticker to unlink
    */
