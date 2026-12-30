@@ -237,6 +237,31 @@ describe('createTransactionBatch procedure', () => {
         },
       });
     });
+
+    it('should ask for no permission for the transactions that need no Identity', () => {
+      const getPermissions = (tags: TxTag[]): ProcedureAuthorization => {
+        const proc = procedureMockUtils.getInstance<
+          CreateTransactionBatchParams<ReturnValues>,
+          ReturnValues,
+          Storage
+        >(mockContext, {
+          processedTransactions: [],
+          tags,
+          resolvers: [],
+          preRunValidations: [],
+        });
+
+        return (getAuthorization as (this: typeof proc) => ProcedureAuthorization).call(proc);
+      };
+
+      expect(getPermissions([TxTags.staking.Bond, TxTags.staking.Nominate])).toEqual({
+        permissions: true,
+      });
+
+      expect(getPermissions([TxTags.staking.Bond, TxTags.asset.CreateAsset])).toEqual({
+        permissions: { transactions: [TxTags.asset.CreateAsset] },
+      });
+    });
   });
 
   describe('prepareStorage', () => {

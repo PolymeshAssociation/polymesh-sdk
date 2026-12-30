@@ -1242,6 +1242,12 @@ const noIdentityTxs = new Set<TxTag>([
 
 /**
  * @hidden
+ * @returns `true` if the chain accepts the transaction from an Account with no Identity, and so asks for no permission
+ */
+export const isNoIdentityTx = (tag: TxTag): boolean => noIdentityTxs.has(tag);
+
+/**
+ * @hidden
  *
  * Filter out the transactions a MultiSig signer can send as its own key, leaving those it can't. It
  *   always sends its votes on a proposal that way, but can't send any that need an Identity, as it
@@ -1249,4 +1255,4 @@ const noIdentityTxs = new Set<TxTag>([
  *   can pass for a transaction the chain would refuse
  */
 export const getTxsRequiringIdentity = (tags: TxTag[]): TxTag[] =>
-  tags.filter(tag => !noIdentityTxs.has(tag) && !isMultiSigNoWrapTx(tag));
+  tags.filter(tag => !isNoIdentityTx(tag) && !isMultiSigNoWrapTx(tag));

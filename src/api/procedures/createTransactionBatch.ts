@@ -2,6 +2,7 @@
 import { ISubmittableResult } from '@polkadot/types/types';
 import { identity } from 'lodash';
 
+import { isNoIdentityTx } from '~/base/utils';
 import {
   Context,
   PolymeshError,
@@ -151,15 +152,15 @@ export function getAuthorization<ReturnValues extends unknown[]>(
     storage: { tags },
   } = this;
 
-  return {
-    permissions: {
-      /*
-       * `utility.batchAll` is not permission checked as the outer call - each batched call is
-       * dispatched under its own metadata and checked individually, so only the inner tags matter
-       */
-      transactions: tags,
-    },
-  };
+  /*
+   * `utility.batchAll` is not permission checked as the outer call - each batched call is
+   * dispatched under its own metadata and checked individually, so only the inner tags matter.
+   * Those that need no Identity ask for no permission, in a batch as on their own
+   */
+  const transactions = tags.filter(tag => !isNoIdentityTx(tag));
+
+  // `true` and not an empty list, which would still require an Identity
+  return { permissions: transactions.length ? { transactions } : true };
 }
 
 /**
@@ -186,8 +187,7 @@ export function prepareStorage<ReturnValues extends unknown[]>(
    *   create one big resolver that returns an array of the transformed results of each transaction
    *
    * We also get the tags of all transactions to check for permissions. This is necessary even though permissions were checked when
-   *   building the individual transactions, since some transactions can be run individually without having an Identity, but these special rules are ignored
-   *   when running them as part of a batch
+   *   building the individual transactions, since the specs don't carry what each one asked for
    */
 
   const [firstTx] = inputTransactions;
