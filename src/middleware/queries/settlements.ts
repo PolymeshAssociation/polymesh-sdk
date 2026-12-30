@@ -582,7 +582,7 @@ async function readinessConditions(
       ],
       variables: {
         now: middlewareMoment(now),
-        latestBlock: { type: 'Int!', value: latestBlock.toNumber() },
+        latestBlock: { type: 'BigFloat!', value: latestBlock.toString() },
         lockedAfter: middlewareMoment(now - lockPeriod),
       },
     };

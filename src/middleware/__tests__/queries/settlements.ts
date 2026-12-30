@@ -354,14 +354,14 @@ describe('buildHistoricalInstructionsQueryFilter', () => {
       );
 
       expect(result.args).toBe(
-        '($start: Int,$size: Int,$now: Datetime!,$latestBlock: Int!,$lockedAfter: Datetime!)'
+        '($start: Int,$size: Int,$now: Datetime!,$latestBlock: BigFloat!,$lockedAfter: Datetime!)'
       );
       expect(result.filter).toBe(
         `filter: { and: [{ or: [{ and: [{ or: [{ status: { equalTo: Failed } }, { status: { equalTo: Created }, type: { equalTo: SettleManual }, endAfterBlock: { lessThanOrEqualTo: $latestBlock } }] }, ${allAffirmed}] }, { status: { equalTo: Locked }, updatedEvent: { block: { datetime: { greaterThan: $lockedAfter } } } }] }] }`
       );
       expect(result.variables).toMatchObject({
         now: '2026-01-01T12:00:00.000',
-        latestBlock: 100,
+        latestBlock: '100',
         lockedAfter: '2026-01-01T11:00:00.000',
       });
     });
