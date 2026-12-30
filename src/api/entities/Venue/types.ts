@@ -1,8 +1,9 @@
 import BigNumber from 'bignumber.js';
 
-import { Identity } from '~/internal';
+import { Account, Identity, Venue } from '~/internal';
 import { InstructionStatusEnum } from '~/middleware/types';
 import {
+  EventIdentifier,
   InstructionAffirmation,
   InstructionDetails,
   InstructionFailureReason,
@@ -30,6 +31,25 @@ export interface VenueDetails {
   type: VenueType;
   owner: Identity;
   description: string;
+}
+
+/**
+ * What a list of Venues needs to show about each of them
+ */
+export interface VenueSummary extends VenueDetails {
+  venue: Venue;
+  /**
+   * Accounts allowed to sign receipts for the off-chain legs of the Venue's Instructions
+   */
+  allowedSigners: Account[];
+  /**
+   * how many Instructions have been created in the Venue, whatever became of them
+   */
+  instructionCount: BigNumber;
+  /**
+   * when and where the Venue was created
+   */
+  createdAt: EventIdentifier;
 }
 
 export type HistoricInstruction = Omit<InstructionDetails, 'status' | 'venue'> & {

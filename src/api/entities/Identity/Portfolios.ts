@@ -10,21 +10,27 @@ import {
   NumberedPortfolio,
   PolymeshError,
 } from '~/internal';
+import { portfoliosQuery } from '~/middleware/queries/portfolios';
+import { Query } from '~/middleware/types';
 import {
   ErrorCode,
   HistoricHolderTransaction,
   HolderTransactionHistoryFilters,
   PaginationOptions,
+  PortfolioSummariesOptions,
+  PortfolioSummary,
   ProcedureMethod,
   ResultSet,
 } from '~/types';
+import { Ensured } from '~/types/utils';
 import {
   identityIdToString,
+  middlewarePortfolioToPortfolioSummary,
   stringToBytes,
   stringToIdentityId,
   u64ToBigNumber,
 } from '~/utils/conversion';
-import { createProcedureMethod, requestPaginated } from '~/utils/internal';
+import { calculateNextKey, createProcedureMethod, requestPaginated } from '~/utils/internal';
 
 /**
  * Handles all Portfolio related functionality on the Identity side
@@ -129,6 +135,72 @@ export class Portfolios extends Namespace<Identity> {
     return {
       data,
       next,
+    };
+  }
+
+  /**
+   * Retrieve a page of the Portfolios this Identity owns, with what a list needs to show about each,
+   *   in order of their numbers by default. The default Portfolio is the first of them
+   *
+   * @param opts.search - only those with this text in their name, whatever its case. The default
+   *   Portfolio has no name, so it never matches
+   * @param opts.orderBy - order of the results
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   */
+  public getSummaries(opts: PortfolioSummariesOptions = {}): Promise<ResultSet<PortfolioSummary>> {
+    const { did } = this.parent;
+
+    return this.querySummaries({ identityId: did }, opts);
+  }
+
+  /**
+   * Retrieve a page of the Portfolios this Identity has custody of and another one owns, with what a
+   *   list needs to show about each, in order of owner and number by default
+   *
+   * @param opts.search - only those with this text in their name, whatever its case. A default
+   *   Portfolio has no name, so it never matches
+   * @param opts.orderBy - order of the results
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   */
+  public getCustodiedSummaries(
+    opts: PortfolioSummariesOptions = {}
+  ): Promise<ResultSet<PortfolioSummary>> {
+    const { did } = this.parent;
+
+    return this.querySummaries({ custodianId: did }, opts);
+  }
+
+  /**
+   * @hidden
+   */
+  private async querySummaries(
+    filters: { identityId: string } | { custodianId: string },
+    { search, size, start, orderBy }: PortfolioSummariesOptions
+  ): Promise<ResultSet<PortfolioSummary>> {
+    const { context } = this;
+
+    const {
+      data: {
+        portfolios: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'portfolios'>>(
+      portfoliosQuery({ ...filters, search }, size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(node => middlewarePortfolioToPortfolioSummary(node, context)),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
     };
   }
 

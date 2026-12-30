@@ -898,4 +898,114 @@ describe('Portfolio class', () => {
       });
     });
   });
+
+  describe('method: getAssetBalancesPage & getCollectionsPage', () => {
+    const assetIds = ['0x11111111111181118111111111111111', '0x22222222222282228222222222222222'];
+    const paging = { size: new BigNumber(2) };
+    const rawHolder = dsMockUtils.createMockPortfolioId();
+    const rawAssetIds = assetIds.map(assetId => dsMockUtils.createMockAssetId(assetId));
+    const balance = (amount: number): Balance =>
+      dsMockUtils.createMockBalance(new BigNumber(amount).shiftedBy(6));
+
+    let subject: NonAbstract;
+
+    beforeEach(() => {
+      jest.restoreAllMocks();
+      subject = new NonAbstract({ did: 'someDid', id: new BigNumber(1) }, context);
+      jest.spyOn(utilsConversionModule, 'portfolioIdToMeshPortfolioId').mockReturnValue(rawHolder);
+    });
+
+    it('should read the locked and frozen amounts of the page alone', async () => {
+      dsMockUtils.createQueryMock('portfolio', 'portfolioAssetBalances', {
+        entries: [
+          tuple([rawHolder, rawAssetIds[0]], balance(100)),
+          tuple([rawHolder, rawAssetIds[1]], balance(7)),
+        ],
+      });
+      const lockedMock = dsMockUtils.createQueryMock('portfolio', 'portfolioLockedAssets', {
+        multi: [balance(30), balance(0)],
+      });
+      dsMockUtils.createQueryMock('portfolio', 'portfolioFrozenAssets', {
+        multi: [balance(20), balance(0)],
+      });
+
+      const { data, next } = await subject.getAssetBalancesPage(paging);
+
+      expect(
+        data.map(({ total, locked, frozen, free }) => [+total, +locked, +frozen, +free])
+      ).toEqual([
+        [100, 30, 20, 50],
+        [7, 0, 0, 7],
+      ]);
+      expect(lockedMock.multi.mock.calls[0][0]).toHaveLength(2);
+      // the page is full, so there may be more
+      expect(next).not.toBeNull();
+    });
+
+    it('should return nothing as frozen on a chain that cannot freeze', async () => {
+      dsMockUtils.createQueryMock('portfolio', 'portfolioAssetBalances', {
+        entries: [tuple([rawHolder, rawAssetIds[0]], balance(100))],
+      });
+      dsMockUtils.createQueryMock('portfolio', 'portfolioLockedAssets', { multi: [balance(30)] });
+
+      const { data } = await subject.getAssetBalancesPage(paging);
+
+      expect(data.map(({ frozen, free }) => [+frozen, +free])).toEqual([[0, 70]]);
+    });
+
+    it('should read nothing more for an empty page', async () => {
+      const balancesMock = dsMockUtils.createQueryMock('portfolio', 'portfolioAssetBalances', {
+        entries: [],
+      });
+      const lockedMock = dsMockUtils.createQueryMock('portfolio', 'portfolioLockedAssets');
+      const nftsMock = dsMockUtils.createQueryMock('portfolio', 'portfolioNFT', { entries: [] });
+
+      expect(await subject.getAssetBalancesPage(paging)).toEqual({ data: [], next: null });
+      expect(await subject.getCollectionsPage(paging)).toEqual({ data: [], next: null });
+      expect(balancesMock.entriesPaged).toHaveBeenCalledTimes(1);
+      expect(nftsMock.entriesPaged).toHaveBeenCalledTimes(1);
+      expect(lockedMock.multi).not.toHaveBeenCalled();
+    });
+
+    it('should group the NFTs of the page by collection', async () => {
+      const held = [
+        [0, 1],
+        [0, 2],
+        [1, 1],
+      ] as const;
+      const rawId = (id: number): u64 => dsMockUtils.createMockU64(new BigNumber(id));
+      dsMockUtils.createQueryMock('portfolio', 'portfolioNFT', {
+        entries: held.map(([asset, id]) =>
+          tuple([rawHolder, rawAssetIds[asset]!, rawId(id)], true)
+        ),
+      });
+      dsMockUtils.createQueryMock('portfolio', 'portfolioLockedNFT', {
+        multi: [false, true, false].map(dsMockUtils.createMockBool),
+      });
+
+      const { data } = await subject.getCollectionsPage({ size: new BigNumber(5) });
+
+      expect(
+        data.map(({ free, locked, total }) => [
+          free.map(({ id }) => +id),
+          locked.map(({ id }) => +id),
+          +total,
+        ])
+      ).toEqual([
+        [[1], [2], 2],
+        [[1], [], 1],
+      ]);
+    });
+
+    it('should throw if the Portfolio does not exist', async () => {
+      exists = false;
+      dsMockUtils.createQueryMock('portfolio', 'portfolioAssetBalances', { entries: [] });
+      dsMockUtils.createQueryMock('portfolio', 'portfolioNFT', { entries: [] });
+
+      const message = "The Portfolio doesn't exist or was removed by its owner";
+      await expect(subject.getAssetBalancesPage(paging)).rejects.toThrow(message);
+      await expect(subject.getCollectionsPage(paging)).rejects.toThrow(message);
+      exists = true;
+    });
+  });
 });

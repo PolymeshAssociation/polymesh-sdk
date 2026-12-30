@@ -77,6 +77,7 @@ import {
   PaginationOptions,
   PermissionedAccount,
   PortfolioBalance,
+  PortfolioCollection,
   ProcedureAuthorizationStatus,
   ProcedureMethod,
   ProcedureOpts,
@@ -1403,6 +1404,33 @@ export async function getHolderFreezeStatus(
     isFrozen: rawIsFrozen ? boolToBoolean(rawIsFrozen) : false,
     frozen: rawFrozen ? balanceToBigNumber(rawFrozen) : new BigNumber(0),
   };
+}
+
+/**
+ * @hidden
+ *
+ * Group NFTs by the collection they belong to, in the order the collections come up
+ */
+export function groupHeldNfts(
+  held: { nft: Nft; isLocked: boolean }[],
+  context: Context
+): PortfolioCollection[] {
+  const grouped = new Map<string, PortfolioCollection>();
+
+  held.forEach(({ nft, isLocked }) => {
+    const assetId = nft.collection.id;
+    const group = grouped.get(assetId) ?? {
+      collection: new NftCollection({ assetId }, context),
+      free: [],
+      locked: [],
+      total: new BigNumber(0),
+    };
+
+    (isLocked ? group.locked : group.free).push(nft);
+    grouped.set(assetId, { ...group, total: group.total.plus(1) });
+  });
+
+  return [...grouped.values()];
 }
 
 /**

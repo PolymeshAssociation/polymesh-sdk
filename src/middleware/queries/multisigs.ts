@@ -12,6 +12,7 @@ import {
   MultiSigProposalsOrderBy,
   MultiSigProposalVote,
   MultiSigProposalVotesOrderBy,
+  MultiSigsOrderBy,
 } from '~/middleware/types';
 import { MultiSigProposalStatusEnum } from '~/middleware/typesV1';
 import { ProposalStatus } from '~/types';
@@ -259,4 +260,56 @@ export function multiSigProposalsQuery(
     query,
     variables: { multisigId, ...variables, ...getSizeAndOffset(size, start) },
   };
+}
+
+/**
+ * @hidden
+ *
+ * Get the MultiSigs an Identity created or is the admin of, newest first by default
+ */
+export function multiSigsQuery(
+  filters: { identityId: string },
+  size?: BigNumber,
+  start?: BigNumber,
+  orderBy?: MultiSigsOrderBy | MultiSigsOrderBy[]
+): QueryOptions<PaginatedQueryArgs<{ identityId: string }>> {
+  const ordering = orderByClause(
+    orderBy,
+    [MultiSigsOrderBy.IdAsc],
+    [MultiSigsOrderBy.CreatedEventIdDesc, MultiSigsOrderBy.IdDesc]
+  );
+
+  const query = gql`
+    query MultiSigsQuery($identityId: String!, $size: Int, $start: Int) {
+      multiSigs(
+        filter: {
+          or: [
+            { creatorId: { equalTo: $identityId } }
+            { admins: { some: { adminId: { equalTo: $identityId }, status: { equalTo: Authorized } } } }
+          ]
+        }
+        first: $size
+        offset: $start
+        orderBy: [${ordering}]
+      ) {
+        totalCount
+        nodes {
+          accountId
+          creatorId
+          signaturesRequired
+          signers(filter: { status: { notEqualTo: Removed } }, orderBy: [CREATED_EVENT_ID_ASC, ID_ASC]) {
+            nodes {
+              signerValue
+              status
+            }
+          }
+          createdEvent {
+            ${eventIdentifierFields}
+          }
+        }
+      }
+    }
+  `;
+
+  return { query, variables: { ...filters, ...getSizeAndOffset(size, start) } };
 }

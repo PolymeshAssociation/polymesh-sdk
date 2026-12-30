@@ -31,7 +31,9 @@ import {
 } from '~/middleware/queries/assets';
 import { trustingAssetsQuery } from '~/middleware/queries/claims';
 import { distributionPaymentsQuery } from '~/middleware/queries/distributions';
+import { multiSigsQuery } from '~/middleware/queries/multisigs';
 import { historicalInstructionsQuery } from '~/middleware/queries/settlements';
+import { venuesQuery } from '~/middleware/queries/venues';
 import {
   AssetHoldersOrderBy,
   DistributionPaymentsOrderBy,
@@ -108,6 +110,11 @@ jest.mock(
 );
 
 describe('Identity class', () => {
+  const createdEvent = {
+    eventIdx: 1,
+    block: { blockId: 5, hash: '0x05', datetime: '2026-01-01T00:00:00' },
+  };
+
   let context: MockContext;
   let stringToIdentityIdSpy: jest.SpyInstance<PolymeshPrimitivesIdentityId, [string, Context]>;
   let identityIdToStringSpy: jest.SpyInstance<string, [PolymeshPrimitivesIdentityId]>;
@@ -735,6 +742,116 @@ describe('Identity class', () => {
       );
       expect(next).toBeNull();
       expect(count).toEqual(new BigNumber(1));
+    });
+  });
+
+  describe('method: getVenueSummaries', () => {
+    it('should list the Venues the Identity owns', async () => {
+      const identity = new Identity({ did: 'someDid' }, context);
+
+      dsMockUtils.createApolloQueryMock(venuesQuery({ ownerId: 'someDid' }), {
+        venues: {
+          totalCount: 2,
+          nodes: [
+            {
+              id: '0000000019',
+              ownerId: 'someDid',
+              type: 'Other',
+              details: null,
+              signers: ['someAddress'],
+              instructions: { totalCount: 2 },
+              createdEvent,
+            },
+            {
+              id: '0000000018',
+              ownerId: 'someDid',
+              type: 'Other',
+              details: 'some details',
+              signers: [],
+              instructions: { totalCount: 0 },
+              createdEvent,
+            },
+          ],
+        },
+      });
+
+      const { data, next, count } = await identity.getVenueSummaries();
+
+      expect(data[0]).toEqual(
+        expect.objectContaining({
+          venue: expect.objectContaining({ id: new BigNumber(19) }),
+          type: 'Other',
+          description: '',
+          instructionCount: new BigNumber(2),
+        })
+      );
+      expect(data[0]!.allowedSigners.map(({ address }) => address)).toEqual(['someAddress']);
+      expect(data[1]!.description).toBe('some details');
+      expect(next).toBeNull();
+      expect(count).toEqual(new BigNumber(2));
+    });
+  });
+
+  describe('method: getMultiSigs', () => {
+    it('should list the MultiSigs with the admin and payer the chain has', async () => {
+      const identity = new Identity({ did: 'someDid' }, context);
+      const toRaw = (values: (string | undefined)[]): unknown[] =>
+        values.map(value =>
+          dsMockUtils.createMockOption(value ? dsMockUtils.createMockIdentityId(value) : undefined)
+        );
+
+      identityIdToStringSpy.mockImplementation(raw => raw.toString());
+      jest
+        .spyOn(utilsConversionModule, 'stringToAccountId')
+        .mockImplementation(address => dsMockUtils.createMockAccountId(address));
+      dsMockUtils.createQueryMock('multiSig', 'adminDid', { multi: toRaw(['admin', undefined]) });
+      dsMockUtils.createQueryMock('multiSig', 'payingDid', {
+        multi: toRaw([undefined, 'someDid']),
+      });
+      const node = {
+        accountId: 'multi',
+        signaturesRequired: 2,
+        createdEvent,
+        signers: {
+          nodes: [
+            { signerValue: 'a', status: 'Approved' },
+            { signerValue: 'b', status: 'Authorized' },
+          ],
+        },
+      };
+      dsMockUtils.createApolloQueryMock(multiSigsQuery({ identityId: 'someDid' }), {
+        multiSigs: {
+          totalCount: 2,
+          nodes: [
+            { ...node, creatorId: null },
+            { ...node, creatorId: 'someDid' },
+          ],
+        },
+      });
+
+      const { data, count } = await identity.getMultiSigs();
+
+      expect(
+        data.map(({ admin, payer, creator }) => [admin?.did, payer?.did, creator?.did])
+      ).toEqual([
+        ['admin', undefined, undefined],
+        [undefined, 'someDid', 'someDid'],
+      ]);
+      expect(data[0]!.signers.map(({ address }) => address)).toEqual(['a']);
+      expect(data[0]!.pendingSigners.map(({ address }) => address)).toEqual(['b']);
+      expect(data[0]!.requiredSignatures).toEqual(new BigNumber(2));
+      expect(count).toEqual(new BigNumber(2));
+    });
+
+    it('should not read the chain for an empty page', async () => {
+      const identity = new Identity({ did: 'someDid' }, context);
+      const adminMock = dsMockUtils.createQueryMock('multiSig', 'adminDid');
+      dsMockUtils.createApolloQueryMock(multiSigsQuery({ identityId: 'someDid' }), {
+        multiSigs: { totalCount: 0, nodes: [] },
+      });
+
+      expect((await identity.getMultiSigs()).data).toEqual([]);
+      expect(adminMock.multi).not.toHaveBeenCalled();
     });
   });
 

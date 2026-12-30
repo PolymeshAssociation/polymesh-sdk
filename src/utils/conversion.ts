@@ -149,6 +149,7 @@ import {
   NumberedPortfolio,
   PolymeshError,
   Portfolio,
+  Subsidy,
   Venue,
 } from '~/internal';
 import {
@@ -174,9 +175,13 @@ import {
   Leg as MiddlewareLeg,
   LegTypeEnum,
   ModuleIdEnum,
+  MultiSig as MiddlewareMultiSig,
   MultiSigProposalVote as MiddlewareMultiSigProposalVote,
+  MultiSigSignerStatusEnum,
   Portfolio as MiddlewarePortfolio,
   StakingEvent as MiddlewareStakingEvent,
+  Subsidy as MiddlewareSubsidy,
+  Venue as MiddlewareVenue,
 } from '~/middleware/types';
 import {
   ClaimScopeTypeEnum,
@@ -262,6 +267,7 @@ import {
   ModuleName,
   MultiClaimCondition,
   MultiSigProposalVote,
+  MultiSigSummary,
   NftMetadataInput,
   NftOwnerStatus,
   NonFungiblePortfolioMovement,
@@ -279,6 +285,7 @@ import {
   PermissionType,
   PortfolioId,
   PortfolioLike,
+  PortfolioSummary,
   ProposalStatus,
   ReceivedDistributionPayment,
   ReceiverAffirmationRequirement,
@@ -303,6 +310,7 @@ import {
   StatClaimIssuer,
   StatClaimType,
   StatType,
+  SubsidySummary,
   TargetTreatment,
   Tier,
   TransactionPermissions,
@@ -318,6 +326,7 @@ import {
   TxGroup,
   TxTag,
   TxTags,
+  VenueSummary,
   VenueType,
 } from '~/types';
 import {
@@ -3864,6 +3873,95 @@ export function middlewarePortfolioToPortfolio(
   }
 
   return new DefaultPortfolio({ did }, context);
+}
+
+/**
+ * @hidden
+ */
+export function middlewarePortfolioToPortfolioSummary(
+  middlewarePortfolio: MiddlewarePortfolio,
+  context: Context
+): PortfolioSummary {
+  const { name, custodianId, identityId, createdEvent } = middlewarePortfolio;
+
+  return {
+    portfolio: middlewarePortfolioToPortfolio(middlewarePortfolio, context),
+    name: name ?? null,
+    owner: new Identity({ did: identityId }, context),
+    custodian: new Identity({ did: custodianId ?? identityId }, context),
+    createdAt: middlewareEventToEventIdentifier(createdEvent!),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareVenueToVenueSummary(
+  middlewareVenue: MiddlewareVenue,
+  context: Context
+): VenueSummary {
+  const { id, ownerId, type, details, signers, instructions, createdEvent } = middlewareVenue;
+
+  return {
+    venue: new Venue({ id: new BigNumber(id) }, context),
+    type: type as VenueType,
+    owner: new Identity({ did: ownerId }, context),
+    description: details ?? '',
+    allowedSigners: (signers as string[]).map(address => new Account({ address }, context)),
+    instructionCount: new BigNumber(instructions.totalCount),
+    createdAt: middlewareEventToEventIdentifier(createdEvent!),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareSubsidyToSubsidySummary(
+  middlewareSubsidy: MiddlewareSubsidy,
+  context: Context
+): SubsidySummary {
+  const {
+    beneficiaryAccountId: beneficiary,
+    payingAccountId: subsidizer,
+    allowance,
+    totalDebited,
+    isAccepted,
+    createdEvent,
+  } = middlewareSubsidy;
+
+  return {
+    subsidy: new Subsidy({ beneficiary, subsidizer }, context),
+    allowance: new BigNumber(allowance).shiftedBy(-6),
+    isAccepted,
+    totalPaid: totalDebited ? new BigNumber(totalDebited).shiftedBy(-6) : null,
+    createdAt: middlewareEventToEventIdentifier(createdEvent!),
+  };
+}
+
+/**
+ * @hidden
+ *
+ * @note the middleware doesn't keep who pays for a MultiSig
+ */
+export function middlewareMultiSigToMultiSigSummary(
+  middlewareMultiSig: MiddlewareMultiSig,
+  context: Context
+): Omit<MultiSigSummary, 'admin' | 'payer'> {
+  const { accountId, creatorId, signaturesRequired, signers, createdEvent } = middlewareMultiSig;
+
+  const accountsWith = (wanted: MultiSigSignerStatusEnum): Account[] =>
+    signers.nodes
+      .filter(({ status }) => status === wanted)
+      .map(({ signerValue: address }) => new Account({ address }, context));
+
+  return {
+    multiSig: new MultiSig({ address: accountId }, context),
+    signers: accountsWith(MultiSigSignerStatusEnum.Approved),
+    pendingSigners: accountsWith(MultiSigSignerStatusEnum.Authorized),
+    requiredSignatures: new BigNumber(signaturesRequired),
+    creator: creatorId ? new Identity({ did: creatorId }, context) : null,
+    createdAt: middlewareEventToEventIdentifier(createdEvent!),
+  };
 }
 
 /**

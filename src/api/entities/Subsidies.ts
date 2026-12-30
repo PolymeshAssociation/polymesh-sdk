@@ -1,6 +1,24 @@
+import BigNumber from 'bignumber.js';
+
 import { Account, Namespace, Subsidy } from '~/internal';
-import { SubCallback, SubsidyWithAllowance, UnsubCallback } from '~/types';
-import { accountIdToString, balanceToBigNumber, stringToAccountId } from '~/utils/conversion';
+import { subsidiesQuery } from '~/middleware/queries/subsidies';
+import { Query, SubsidiesOrderBy } from '~/middleware/types';
+import {
+  MiddlewarePaginationOptions,
+  ResultSet,
+  SubCallback,
+  SubsidySummary,
+  SubsidyWithAllowance,
+  UnsubCallback,
+} from '~/types';
+import { Ensured } from '~/types/utils';
+import {
+  accountIdToString,
+  balanceToBigNumber,
+  middlewareSubsidyToSubsidySummary,
+  stringToAccountId,
+} from '~/utils/conversion';
+import { calculateNextKey } from '~/utils/internal';
 
 /**
  * Handles all Account Subsidies related functionality
@@ -50,6 +68,48 @@ export class Subsidies extends Namespace<Account> {
       },
       []
     );
+  }
+
+  /**
+   * Retrieve a page of the Subsidies this Account pays for or has offered, with what a list needs to
+   *   show about each, newest first by default
+   *
+   * @param opts.isAccepted - only those the beneficiary has accepted, or only the offers that are
+   *   still open. Both if not passed
+   * @param opts.orderBy - order of the results
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   */
+  public async getBeneficiarySummaries(
+    opts: MiddlewarePaginationOptions & {
+      isAccepted?: boolean;
+      orderBy?: SubsidiesOrderBy | SubsidiesOrderBy[];
+    } = {}
+  ): Promise<ResultSet<SubsidySummary>> {
+    const {
+      context,
+      parent: { address },
+    } = this;
+    const { isAccepted, size, start, orderBy } = opts;
+
+    const {
+      data: {
+        subsidies: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'subsidies'>>(
+      subsidiesQuery({ payingAccountId: address, isAccepted }, size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(node => middlewareSubsidyToSubsidySummary(node, context)),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
   }
 
   /**

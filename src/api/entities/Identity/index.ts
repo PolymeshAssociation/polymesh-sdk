@@ -40,17 +40,21 @@ import {
 import { trustingAssetsQuery } from '~/middleware/queries/claims';
 import { openBallotsQuery } from '~/middleware/queries/corporateActions';
 import { distributionPaymentsQuery } from '~/middleware/queries/distributions';
+import { multiSigsQuery } from '~/middleware/queries/multisigs';
 import {
   historicalInstructionsQuery,
   withAllLegsAndAffirmations,
 } from '~/middleware/queries/settlements';
+import { venuesQuery } from '~/middleware/queries/venues';
 import {
   AssetHoldersOrderBy,
   AssetsOrderBy,
   CorporateBallot as MiddlewareCorporateBallot,
   DistributionPaymentsOrderBy,
   HoldingsOrderBy,
+  MultiSigsOrderBy,
   Query,
+  VenuesOrderBy,
 } from '~/middleware/types';
 import {
   Asset,
@@ -69,6 +73,7 @@ import {
   InstructionsByStatus,
   MiddlewarePaginationOptions,
   MultiSigSigners,
+  MultiSigSummary,
   NumberedPortfolio,
   OpenBallot,
   PaginationOptions,
@@ -84,6 +89,7 @@ import {
   SubCallback,
   TargetTreatment,
   UnsubCallback,
+  VenueSummary,
 } from '~/types';
 import { Ensured } from '~/types/utils';
 import {
@@ -109,6 +115,8 @@ import {
   middlewareDistributionPaymentToReceivedDistributionPayment,
   middlewareHoldingToAssetHolding,
   middlewareInstructionToHistoricInstruction,
+  middlewareMultiSigToMultiSigSummary,
+  middlewareVenueToVenueSummary,
   portfolioIdToPortfolio,
   stringToAccountId,
   stringToIdentityId,
@@ -833,6 +841,40 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
     });
 
     return assembleResult(venueIds);
+  }
+
+  /**
+   * Retrieve a page of the Venues this Identity owns, with what a list needs to show about each,
+   *   newest first by default
+   *
+   * @param opts.orderBy - order of the results
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   */
+  public async getVenueSummaries(
+    opts: MiddlewarePaginationOptions & { orderBy?: VenuesOrderBy | VenuesOrderBy[] } = {}
+  ): Promise<ResultSet<VenueSummary>> {
+    const { did, context } = this;
+    const { size, start, orderBy } = opts;
+
+    const {
+      data: {
+        venues: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'venues'>>(
+      venuesQuery({ ownerId: did }, size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(node => middlewareVenueToVenueSummary(node, context)),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
   }
 
   /**
@@ -1565,6 +1607,66 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
     { requirement: ReceiverAffirmationRequirement },
     void
   >;
+
+  /**
+   * Retrieve a page of the MultiSigs this Identity created or is the admin of, with what a list
+   *   needs to show about each, newest first by default
+   *
+   * @param opts.orderBy - order of the results
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   *
+   * @note uses the middlewareV2, except for the admin and the payer, which are read from the chain
+   * @note supports pagination
+   * @note only the Identity that created a MultiSig can be its payer, so this covers every MultiSig
+   *   that {@link getMultiSigSigners} finds, and also those this Identity created and no longer
+   *   pays for
+   */
+  public async getMultiSigs(
+    opts: MiddlewarePaginationOptions & { orderBy?: MultiSigsOrderBy | MultiSigsOrderBy[] } = {}
+  ): Promise<ResultSet<MultiSigSummary>> {
+    const {
+      did,
+      context,
+      context: {
+        polymeshApi: {
+          query: { multiSig },
+        },
+      },
+    } = this;
+    const { size, start, orderBy } = opts;
+
+    const {
+      data: {
+        multiSigs: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'multiSigs'>>(
+      multiSigsQuery({ identityId: did }, size, start, orderBy)
+    );
+
+    const rawAddresses = nodes.map(({ accountId }) => stringToAccountId(accountId, context));
+    const [rawAdmins, rawPayers] = nodes.length
+      ? await Promise.all([
+          multiSig.adminDid.multi(rawAddresses),
+          multiSig.payingDid.multi(rawAddresses),
+        ])
+      : [[], []];
+
+    const toIdentity = (rawDid: Option<PolymeshPrimitivesIdentityId>): Identity | null =>
+      rawDid.isSome ? new Identity({ did: identityIdToString(rawDid.unwrap()) }, context) : null;
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map((node, index) => ({
+        ...middlewareMultiSigToMultiSigSummary(node, context),
+        admin: toIdentity(rawAdmins[index]!),
+        payer: toIdentity(rawPayers[index]!),
+      })),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
+  }
 
   /**
    * Returns the list of MultiSig accounts along with their signatories this identity has responsibility for.

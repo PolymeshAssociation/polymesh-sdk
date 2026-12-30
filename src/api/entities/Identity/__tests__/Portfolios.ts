@@ -13,7 +13,8 @@ import {
   NumberedPortfolio,
   PolymeshTransaction,
 } from '~/internal';
-import { AssetTransactionsOrderBy } from '~/middleware/types';
+import { portfoliosQuery } from '~/middleware/queries/portfolios';
+import { AssetTransactionsOrderBy, PortfoliosOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
 import { HistoricHolderTransaction, ResultSet } from '~/types';
@@ -258,6 +259,83 @@ describe('Portfolios class', () => {
         { identityId: did, signer: 'someSigner' },
         opts
       );
+    });
+  });
+
+  describe('method: getSummaries & getCustodiedSummaries', () => {
+    const createdEvent = {
+      eventIdx: 1,
+      block: { blockId: 5, hash: '0x05', datetime: '2026-01-01T00:00:00' },
+    };
+
+    beforeEach(() => {
+      u64ToBigNumberSpy.mockReset();
+    });
+
+    it('should list the Portfolios the Identity owns', async () => {
+      dsMockUtils.createApolloQueryMock(portfoliosQuery({ identityId: did }), {
+        portfolios: {
+          totalCount: 3,
+          nodes: [
+            { identityId: did, number: 0, name: null, custodianId: null, createdEvent },
+            { identityId: did, number: 1, name: 'first', custodianId: 'otherDid', createdEvent },
+          ],
+        },
+      });
+
+      const { data, next, count } = await portfolios.getSummaries();
+
+      expect(data[0]!.portfolio).toBeInstanceOf(DefaultPortfolio);
+      expect(data[1]!.portfolio).toBeInstanceOf(NumberedPortfolio);
+      expect(data.map(({ name, owner, custodian }) => [name, owner.did, custodian.did])).toEqual([
+        [null, did, did],
+        ['first', did, 'otherDid'],
+      ]);
+      expect(data[0]!.createdAt.blockNumber).toEqual(new BigNumber(5));
+      expect(next).toEqual(new BigNumber(2));
+      expect(count).toEqual(new BigNumber(3));
+    });
+
+    it('should list the Portfolios the Identity has custody of', async () => {
+      dsMockUtils.createApolloQueryMock(
+        portfoliosQuery(
+          { custodianId: did, search: 'first' },
+          new BigNumber(1),
+          new BigNumber(0),
+          PortfoliosOrderBy.NameAsc
+        ),
+        {
+          portfolios: {
+            totalCount: 1,
+            nodes: [
+              { identityId: 'owner', number: 1, name: 'first', custodianId: did, createdEvent },
+            ],
+          },
+        }
+      );
+
+      const { data, next } = await portfolios.getCustodiedSummaries({
+        search: 'first',
+        size: new BigNumber(1),
+        start: new BigNumber(0),
+        orderBy: PortfoliosOrderBy.NameAsc,
+      });
+
+      expect(data[0]!.owner.did).toBe('owner');
+      expect(data[0]!.custodian.did).toBe(did);
+      expect(next).toBeNull();
+    });
+
+    it('should return an empty page when it has custody of none', async () => {
+      dsMockUtils.createApolloQueryMock(portfoliosQuery({ custodianId: did }), {
+        portfolios: { totalCount: 0, nodes: [] },
+      });
+
+      expect(await portfolios.getCustodiedSummaries()).toEqual({
+        data: [],
+        next: null,
+        count: new BigNumber(0),
+      });
     });
   });
 });

@@ -5,7 +5,10 @@ import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
 import { Context, Namespace } from '~/internal';
-import { authorizationsQuery } from '~/middleware/queries/authorizations';
+import {
+  authorizationsQuery,
+  receivedAuthorizationsQuery,
+} from '~/middleware/queries/authorizations';
 import { AuthorizationsOrderBy, AuthorizationStatusEnum, AuthTypeEnum } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
 import { AuthorizationType, Identity, SignerValue } from '~/types';
@@ -587,6 +590,152 @@ describe('Authorizations class', () => {
       });
 
       expect(result.data).toEqual([]);
+    });
+  });
+
+  describe('method: getReceivedPage', () => {
+    const did = 'someDid';
+    const middlewareAuth = { type: 'RotatePrimaryKey', data: null, fromId: 'issuer', expiry: null };
+    let authsNamespace: Authorizations<Identity>;
+    let dataSpy: jest.SpyInstance;
+    let outdatedMock: { multi: jest.Mock };
+
+    beforeEach(() => {
+      const context = dsMockUtils.getContextInstance({ did });
+      jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00Z') });
+      authsNamespace = new Authorizations(entityMockUtils.getIdentityInstance({ did }), context);
+      dataSpy = jest
+        .spyOn(utilsConversionModule, 'middlewareAuthorizationDataToAuthorization')
+        .mockReturnValue({ type: AuthorizationType.RotatePrimaryKey });
+      jest
+        .spyOn(utilsConversionModule, 'signerValueToSignatory')
+        .mockImplementation(
+          ({ value }) => value as unknown as PolymeshPrimitivesSecondaryKeySignatory
+        );
+      outdatedMock = dsMockUtils.createQueryMock('identity', 'outdatedAuthorizations', {
+        multi: [dsMockUtils.createMockOption()],
+      });
+    });
+
+    afterEach(() => {
+      dataSpy.mockRestore();
+      jest.useRealTimers();
+    });
+
+    it('should list the requests for this Signer and the others together', async () => {
+      dsMockUtils.createApolloQueryMock(
+        receivedAuthorizationsQuery(
+          {
+            dids: [did, '0x02'],
+            addresses: [DUMMY_ACCOUNT_ID, 'otherAddress'],
+            now: '2026-01-01T00:00:00.000Z',
+          },
+          new BigNumber(2),
+          new BigNumber(0)
+        ),
+        {
+          authorizations: {
+            totalCount: 3,
+            nodes: [
+              { ...middlewareAuth, id: '1', toId: did },
+              { ...middlewareAuth, id: '2', toAccountId: DUMMY_ACCOUNT_ID },
+            ],
+          },
+        }
+      );
+
+      const { data, next, count } = await authsNamespace.getReceivedPage({
+        alsoFor: [
+          '0x02',
+          DUMMY_ACCOUNT_ID,
+          DUMMY_ACCOUNT_ID,
+          entityMockUtils.getAccountInstance({ address: 'otherAddress' }),
+        ],
+        size: new BigNumber(2),
+        start: new BigNumber(0),
+      });
+
+      expect(data.map(({ authId }) => authId.toNumber())).toEqual([1, 2]);
+      expect(data[0]!.target).toEqual(expect.objectContaining({ did }));
+      expect(data[1]!.target).toEqual(expect.objectContaining({ address: DUMMY_ACCOUNT_ID }));
+      expect(next).toEqual(new BigNumber(2));
+      expect(count).toEqual(new BigNumber(3));
+    });
+
+    it('should leave out the requests the chain has voided unless asked for them', async () => {
+      const removed = DUMMY_ACCOUNT_ID;
+      const other = '5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty';
+      dsMockUtils.createApolloQueryMock(
+        receivedAuthorizationsQuery(
+          {
+            dids: [did],
+            addresses: [removed, other],
+            now: '2026-01-01T00:00:00.000Z',
+          },
+          new BigNumber(4)
+        ),
+        {
+          authorizations: {
+            totalCount: 6,
+            nodes: [
+              { ...middlewareAuth, id: '1', toId: did },
+              { ...middlewareAuth, id: '2', toAccountId: removed },
+              { ...middlewareAuth, id: '3', toAccountId: removed },
+              { ...middlewareAuth, id: '1', toAccountId: other },
+            ],
+          },
+        }
+      );
+      outdatedMock.multi.mockResolvedValue([
+        dsMockUtils.createMockOption(dsMockUtils.createMockU64(new BigNumber(2))),
+        dsMockUtils.createMockOption(),
+      ]);
+      const opts = {
+        alsoFor: [removed, other].map(address => entityMockUtils.getAccountInstance({ address })),
+        size: new BigNumber(4),
+      };
+      const idsOf = (requests: { authId: BigNumber }[]): number[] =>
+        requests.map(({ authId }) => authId.toNumber());
+
+      const all = await authsNamespace.getReceivedPage({ ...opts, includeOutdated: true });
+
+      expect(idsOf(all.data)).toEqual([1, 2, 3, 1]);
+      expect(outdatedMock.multi).not.toHaveBeenCalled();
+
+      const { data, next, count } = await authsNamespace.getReceivedPage(opts);
+
+      expect(idsOf(data)).toEqual([1, 3, 1]);
+      expect(outdatedMock.multi).toHaveBeenCalledTimes(1);
+      expect(outdatedMock.multi).toHaveBeenCalledWith([removed, other]);
+      // the next page starts after the requests that were read, not after the ones returned
+      expect(next).toEqual(new BigNumber(4));
+      expect(count).toEqual(new BigNumber(6));
+    });
+
+    it('should not filter by expiry when the expired ones are included', async () => {
+      dsMockUtils.createApolloQueryMock(
+        receivedAuthorizationsQuery({ dids: [did], addresses: [] }),
+        { authorizations: { totalCount: 0, nodes: [] } }
+      );
+
+      expect(await authsNamespace.getReceivedPage({ includeExpired: true })).toEqual({
+        data: [],
+        next: null,
+        count: new BigNumber(0),
+      });
+    });
+
+    it('should list the requests of this Signer alone by default', async () => {
+      dsMockUtils.createApolloQueryMock(
+        receivedAuthorizationsQuery({
+          dids: [did],
+          addresses: [],
+          now: '2026-01-01T00:00:00.000Z',
+        }),
+        { authorizations: { totalCount: 0, nodes: [] } }
+      );
+
+      expect((await authsNamespace.getReceivedPage()).data).toEqual([]);
     });
   });
 });

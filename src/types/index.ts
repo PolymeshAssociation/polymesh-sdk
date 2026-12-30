@@ -46,11 +46,15 @@ export {
   MovementKind,
   MultiSigProposalsOrderBy,
   MultiSigProposalVoteActionEnum,
+  MultiSigsOrderBy,
   NftsOrderBy,
   PolyxEntriesOrderBy,
   PolyxPool,
+  PortfoliosOrderBy,
   Scalars,
   StakingEventsOrderBy,
+  SubsidiesOrderBy,
+  VenuesOrderBy,
 } from '~/middleware/types';
 export { ClaimScopeTypeEnum, MiddlewareScope, SettlementDirectionEnum } from '~/middleware/typesV1';
 export { CountryCode, ModuleName, TxTag, TxTags };

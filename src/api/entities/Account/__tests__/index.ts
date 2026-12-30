@@ -1,3 +1,5 @@
+import { u64 } from '@polkadot/types';
+import { Balance } from '@polkadot/types/interfaces';
 import { hexToU8a } from '@polkadot/util';
 import { encodeAddress, ethereumEncode, keccakAsU8a } from '@polkadot/util-crypto';
 import BigNumber from 'bignumber.js';
@@ -41,6 +43,7 @@ import {
   UnsubCallback,
 } from '~/types';
 import { tuple } from '~/types/utils';
+import { DUMMY_ACCOUNT_ID } from '~/utils/constants';
 import * as utilsConversionModule from '~/utils/conversion';
 import { ss58FromEthAddress } from '~/utils/eth';
 import * as utilsInternalModule from '~/utils/internal';
@@ -1668,6 +1671,111 @@ describe('Account class', () => {
         // the chain strips the padding, so there is no stored mapping to look up
         expect(originalAccountMock).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('method: getAssetBalancesPage & getCollectionsPage', () => {
+    const assetIds = ['0x11111111111181118111111111111111', '0x22222222222282228222222222222222'];
+    const paging = { size: new BigNumber(2) };
+    const rawHolder = dsMockUtils.createMockAccountId(DUMMY_ACCOUNT_ID);
+    const rawAssetIds = assetIds.map(assetId => dsMockUtils.createMockAssetId(assetId));
+    const balance = (amount: number): Balance =>
+      dsMockUtils.createMockBalance(new BigNumber(amount).shiftedBy(6));
+
+    let subject: Account;
+
+    beforeEach(() => {
+      // earlier tests leave these mocked
+      (
+        [
+          'balanceToBigNumber',
+          'assetIdToString',
+          'u64ToBigNumber',
+          'meshNftOwnerStatusToNftOwnerStatus',
+        ] as const
+      ).forEach(name => jest.spyOn(utilsConversionModule, name).mockRestore());
+      subject = new Account({ address: DUMMY_ACCOUNT_ID }, context);
+      jest.spyOn(utilsConversionModule, 'stringToAccountId').mockReturnValue(rawHolder);
+    });
+
+    it('should read the locked and frozen amounts of the page alone', async () => {
+      dsMockUtils.createQueryMock('asset', 'assetBalance', {
+        entries: [
+          tuple([rawHolder, rawAssetIds[0]], balance(100)),
+          tuple([rawHolder, rawAssetIds[1]], balance(7)),
+        ],
+      });
+      const lockedMock = dsMockUtils.createQueryMock('asset', 'lockedBalance', {
+        multi: [balance(30), balance(0)],
+      });
+      dsMockUtils.createQueryMock('asset', 'frozenBalance', { multi: [balance(20), balance(0)] });
+
+      const { data, next } = await subject.getAssetBalancesPage(paging);
+
+      expect(
+        data.map(({ total, locked, frozen, free }) => [+total, +locked, +frozen, +free])
+      ).toEqual([
+        [100, 30, 20, 50],
+        [7, 0, 0, 7],
+      ]);
+      expect(lockedMock.multi.mock.calls[0][0]).toHaveLength(2);
+      // the page is full, so there may be more
+      expect(next).not.toBeNull();
+    });
+
+    it('should return nothing as frozen on a chain that cannot freeze', async () => {
+      dsMockUtils.createQueryMock('asset', 'assetBalance', {
+        entries: [tuple([rawHolder, rawAssetIds[0]], balance(100))],
+      });
+      dsMockUtils.createQueryMock('asset', 'lockedBalance', { multi: [balance(30)] });
+
+      const { data } = await subject.getAssetBalancesPage(paging);
+
+      expect(data.map(({ frozen, free }) => [+frozen, +free])).toEqual([[0, 70]]);
+    });
+
+    it('should read nothing more for an empty page', async () => {
+      const balancesMock = dsMockUtils.createQueryMock('asset', 'assetBalance', { entries: [] });
+      const lockedMock = dsMockUtils.createQueryMock('asset', 'lockedBalance');
+      const nftsMock = dsMockUtils.createQueryMock('nft', 'nftHolder', { entries: [] });
+
+      expect(await subject.getAssetBalancesPage(paging)).toEqual({ data: [], next: null });
+      expect(await subject.getCollectionsPage(paging)).toEqual({ data: [], next: null });
+      expect(balancesMock.entriesPaged).toHaveBeenCalledTimes(1);
+      expect(nftsMock.entriesPaged).toHaveBeenCalledTimes(1);
+      expect(lockedMock.multi).not.toHaveBeenCalled();
+    });
+
+    it('should group the NFTs of the page by collection', async () => {
+      const held = [
+        [0, 1],
+        [0, 2],
+        [1, 1],
+      ] as const;
+      const rawId = (id: number): u64 => dsMockUtils.createMockU64(new BigNumber(id));
+      dsMockUtils.createQueryMock('nft', 'nftHolder', {
+        entries: held.map(([asset, id], index) =>
+          tuple(
+            [rawHolder, rawAssetIds[asset]!, rawId(id)],
+            dsMockUtils.createMockNftOwnerStatus(
+              index === 1 ? NftOwnerStatus.OwnerLocked : NftOwnerStatus.Owner
+            )
+          )
+        ),
+      });
+
+      const { data } = await subject.getCollectionsPage({ size: new BigNumber(5) });
+
+      expect(
+        data.map(({ free, locked, total }) => [
+          free.map(({ id }) => +id),
+          locked.map(({ id }) => +id),
+          +total,
+        ])
+      ).toEqual([
+        [[1], [2], 2],
+        [[1], [], 1],
+      ]);
     });
   });
 });

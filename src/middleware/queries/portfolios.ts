@@ -1,9 +1,15 @@
 import { QueryOptions } from '@apollo/client/core';
+import BigNumber from 'bignumber.js';
 import gql from 'graphql-tag';
 
-import { eventIdentifierFields } from '~/middleware/queries/common';
-import { Portfolio } from '~/middleware/types';
-import { QueryArgs } from '~/types/utils';
+import {
+  eventIdentifierFields,
+  getSizeAndOffset,
+  orderByClause,
+  removeUndefinedValues,
+} from '~/middleware/queries/common';
+import { Portfolio, PortfoliosOrderBy } from '~/middleware/types';
+import { PaginatedQueryArgs, QueryArgs } from '~/types/utils';
 
 /**
  * @hidden
@@ -30,5 +36,78 @@ export function portfolioQuery(
   return {
     query,
     variables,
+  };
+}
+
+type PortfoliosFilters = {
+  identityId?: string | undefined;
+  custodianId?: string | undefined;
+  search?: string | undefined;
+};
+
+/**
+ * @hidden
+ *
+ * Get the Portfolios an Identity owns, or those it has custody of, that have not been deleted
+ *
+ * @note a Portfolio in the custody of its owner has no `custodianId`
+ */
+export function portfoliosQuery(
+  filters: PortfoliosFilters,
+  size?: BigNumber,
+  start?: BigNumber,
+  orderBy?: PortfoliosOrderBy | PortfoliosOrderBy[]
+): QueryOptions<PaginatedQueryArgs<PortfoliosFilters>> {
+  const { identityId, custodianId, search } = filters;
+
+  const args = ['$size: Int', '$start: Int'];
+  const clauses = ['deletedAt: { isNull: true }'];
+
+  if (identityId) {
+    args.push('$identityId: String!');
+    clauses.push('identityId: { equalTo: $identityId }');
+  }
+  if (custodianId) {
+    args.push('$custodianId: String!');
+    clauses.push('custodianId: { equalTo: $custodianId }');
+  }
+  if (search) {
+    args.push('$search: String!');
+    clauses.push('name: { includesInsensitive: $search }');
+  }
+
+  const unique = [PortfoliosOrderBy.IdentityIdAsc, PortfoliosOrderBy.NumberAsc];
+  const ordering = orderByClause(orderBy, unique);
+
+  const query = gql`
+    query PortfoliosQuery(${args.join(', ')}) {
+      portfolios(
+        filter: { ${clauses.join(', ')} }
+        first: $size
+        offset: $start
+        orderBy: [${ordering}]
+      ) {
+        totalCount
+        nodes {
+          identityId
+          number
+          name
+          custodianId
+          createdEvent {
+            ${eventIdentifierFields}
+          }
+        }
+      }
+    }
+  `;
+
+  return {
+    query,
+    variables: removeUndefinedValues({
+      identityId,
+      custodianId,
+      ...(search && { search }),
+      ...getSizeAndOffset(size, start),
+    }),
   };
 }

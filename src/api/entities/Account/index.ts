@@ -100,6 +100,7 @@ import {
   calculateNextKey,
   getIdentityFromKeyRecord,
   getSecondaryAccountPermissions,
+  groupHeldNfts,
   requestMulti,
   requestPaginated,
 } from '~/utils/internal';
@@ -977,6 +978,93 @@ export class Account extends Entity<UniqueIdentifiers, string> {
         frozenByAsset[assetId] ?? new BigNumber(0)
       );
     });
+  }
+
+  /**
+   * Retrieve a page of the balances of the fungible Assets in this Account
+   *
+   * @param paginationOpts.size - page size
+   * @param paginationOpts.start - key to start the page from
+   *
+   * @note supports pagination
+   * @note the order is the chain's own, and has no meaning
+   */
+  public async getAssetBalancesPage(
+    paginationOpts: PaginationOptions
+  ): Promise<ResultSet<AssetHolderBalance>> {
+    const {
+      address,
+      context: {
+        polymeshApi: {
+          query: { asset },
+        },
+      },
+      context,
+    } = this;
+
+    const rawAccountId = stringToAccountId(address, context);
+    // absent before Polymesh 8.1.1, where nothing can be frozen
+    const frozenBalance = asOptionalApi(asset.frozenBalance);
+
+    const { entries, lastKey: next } = await requestPaginated(asset.assetBalance, {
+      arg: rawAccountId,
+      paginationOpts,
+    });
+
+    const keys = entries.map(([{ args }]) => tuple(rawAccountId, args[1]));
+    const [locked, frozen] = keys.length
+      ? await Promise.all([asset.lockedBalance.multi(keys), frozenBalance?.multi(keys) ?? []])
+      : [[], []];
+
+    return {
+      data: entries.map(([{ args }, balance], index) => {
+        const rawFrozen = frozen[index];
+
+        return assembleHolderBalance(
+          new FungibleAsset({ assetId: assetIdToString(args[1]) }, context),
+          balanceToBigNumber(balance),
+          balanceToBigNumber(locked[index]!),
+          rawFrozen ? balanceToBigNumber(rawFrozen) : new BigNumber(0)
+        );
+      }),
+      next,
+    };
+  }
+
+  /**
+   * Retrieve a page of the NFTs held in this Account, grouped by collection
+   *
+   * @param paginationOpts.size - how many NFTs to read
+   * @param paginationOpts.start - key to start the page from
+   *
+   * @note supports pagination
+   * @note the page is made of NFTs, not of collections. The last collection of a page can continue on
+   *   the next one, and its `total` is how many of its NFTs are on this page
+   */
+  public async getCollectionsPage(
+    paginationOpts: PaginationOptions
+  ): Promise<ResultSet<AccountCollection>> {
+    const {
+      address,
+      context: {
+        polymeshApi: {
+          query: { nft },
+        },
+      },
+      context,
+    } = this;
+
+    const { entries, lastKey: next } = await requestPaginated(nft.nftHolder, {
+      arg: stringToAccountId(address, context),
+      paginationOpts,
+    });
+
+    const held = entries.map(([{ args }, rawStatus]) => ({
+      nft: new Nft({ id: u64ToBigNumber(args[2]), assetId: assetIdToString(args[1]) }, context),
+      isLocked: meshNftOwnerStatusToNftOwnerStatus(rawStatus) === NftOwnerStatus.OwnerLocked,
+    }));
+
+    return { data: groupHeldNfts(held, context), next };
   }
 
   /**
