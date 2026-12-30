@@ -122,6 +122,44 @@ export interface AssetDetails {
 }
 
 /**
+ * What a list needs to show about an Asset. `asset.details()` also gives its agents
+ */
+export interface AssetSummary {
+  asset: Asset;
+  name: string;
+  ticker: string | null;
+  /**
+   * a known type, or the name of a custom one
+   */
+  assetType: string;
+  nonFungible: boolean;
+  isDivisible: boolean;
+  /**
+   * whether transfers of the Asset are frozen
+   */
+  isFrozen: boolean;
+  owner: Identity;
+  /**
+   * for an NFT collection, how many NFTs exist
+   */
+  totalSupply: BigNumber;
+}
+
+/**
+ * An Asset held by an Identity, with how much of it is held
+ */
+export interface IdentityHolding extends AssetSummary {
+  /**
+   * the balance across the Identity's portfolios and Accounts. Always `0` for an NFT collection
+   */
+  amount: BigNumber;
+  /**
+   * how many of the collection's NFTs the Identity holds. Always `0` for a fungible Asset
+   */
+  nftCount: BigNumber;
+}
+
+/**
  * Represents the balance of an Asset Holder
  */
 export interface IdentityBalance {
@@ -170,6 +208,17 @@ export interface AssetHolding {
    *   is not frozen
    */
   frozenSince: Date | null;
+}
+
+/**
+ * The part of an Identity's holding that one of its portfolios or Accounts has
+ */
+export interface IdentityHoldingPart extends AssetHolding {
+  /**
+   * how many NFTs of the collection the holder has. Always `0` for a fungible Asset, as `amount`
+   *   and `frozen` are for a collection
+   */
+  nftCount: BigNumber;
 }
 
 /**
@@ -504,8 +553,7 @@ export enum TransferError {
   BalanceOverflow = 'BalanceOverflow',
 }
 
-export interface AssetWithGroup {
-  asset: Asset;
+export interface AssetWithGroup extends AssetSummary {
   group: KnownPermissionGroup | CustomPermissionGroup;
 }
 

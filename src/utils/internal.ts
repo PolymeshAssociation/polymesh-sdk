@@ -27,7 +27,7 @@ import { stringUpperFirst, u8aToString } from '@polkadot/util';
 import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import BigNumber from 'bignumber.js';
 import stringify from 'json-stable-stringify';
-import { differenceWith, flatMap, isEqual, mapValues, noop, padEnd, uniq } from 'lodash';
+import { differenceWith, flatMap, isEqual, mapValues, noop, padEnd, uniq, uniqBy } from 'lodash';
 import { coerce, lt, major, satisfies } from 'semver';
 
 import { CorporateBallotDetails } from '~/api/entities/CorporateBallot/types';
@@ -51,6 +51,7 @@ import {
   Asset,
   AssetHolderLike,
   AssetStat,
+  AssetSummary,
   AttestPrimaryKeyRotationAuthorizationData,
   Authorization,
   AuthorizationRequest,
@@ -122,9 +123,11 @@ import {
   assetHolderLikeToAssetHolderId,
   assetIdToString,
   assetToMeshAssetId,
+  assetTypeToKnownOrId,
   balanceToBigNumber,
   bigNumberToU32,
   boolToBoolean,
+  bytesToString,
   claimIssuerToMeshClaimIssuer,
   corporateActionIdentifierToCaId,
   identityIdToString,
@@ -2300,6 +2303,107 @@ export function assembleAssetQuery(
       return new FungibleAsset({ assetId }, context);
     }
   });
+}
+
+/**
+ * @hidden
+ *
+ * Read the summaries of many Assets from the chain, with one request for each kind of data rather
+ *   than for each Asset
+ *
+ * @returns the summaries in the order of the Assets, with `null` for one that does not exist
+ */
+export async function getAssetSummaries(
+  assets: (string | BaseAsset)[],
+  context: Context
+): Promise<(AssetSummary | null)[]> {
+  const {
+    polymeshApi: {
+      query: { asset: assetQuery, nft },
+    },
+  } = context;
+
+  const isTicker = (asset: string | BaseAsset): asset is string =>
+    typeof asset === 'string' && !isUuid(asset) && !isHexUuid(asset);
+
+  const tickers = [...new Set(assets.filter(isTicker))];
+  tickers.forEach(ticker => assertTickerValid(ticker));
+  const tickerIds = tickers.length
+    ? await assetQuery.tickerAssetId.multi(tickers.map(ticker => stringToTicker(ticker, context)))
+    : [];
+  const idByTicker = new Map(
+    tickerIds.map((id, index) => [tickers[index], id.isSome ? assetIdToString(id.unwrap()) : null])
+  );
+
+  const requested = assets.map(asset => {
+    if (typeof asset !== 'string') {
+      return asset.id;
+    }
+
+    return isTicker(asset) ? idByTicker.get(asset) ?? null : asUuid(asset);
+  });
+  const assetIds = [...new Set(requested.filter((id): id is string => id !== null))];
+
+  if (!assetIds.length) {
+    return requested.map(() => null);
+  }
+
+  const rawIds = assetIds.map(id => stringToAssetId(id, context));
+  const [details, names, rawTickers, frozen, nftCounts] = await Promise.all([
+    assetQuery.assets.multi(rawIds),
+    assetQuery.assetNames.multi(rawIds),
+    assetQuery.assetIdTicker.multi(rawIds),
+    assetQuery.frozen.multi(rawIds),
+    nft.nfTsInCollection.multi(rawIds),
+  ]);
+
+  const types = details.map(detail =>
+    detail.isSome ? assetTypeToKnownOrId(detail.unwrap().assetType).value : null
+  );
+  const customIds = uniqBy(
+    types.filter((type): type is BigNumber => BigNumber.isBigNumber(type)),
+    id => id.toString()
+  );
+  const customNames = customIds.length
+    ? await assetQuery.customTypes.multi(customIds.map(id => bigNumberToU32(id, context)))
+    : [];
+  const customNameById = new Map(
+    customNames.map((name, index) => [customIds[index]!.toString(), bytesToString(name)])
+  );
+
+  const summaries = new Map<string, AssetSummary>();
+  details.forEach((detail, index) => {
+    const type = types[index];
+
+    if (detail.isNone || !type) {
+      return;
+    }
+
+    const assetId = assetIds[index]!;
+    const { totalSupply, divisible, ownerDid, assetType } = detail.unwrap();
+    const nonFungible = assetType.isNonFungible;
+    const name = names[index]!;
+    const rawTicker = rawTickers[index]!;
+
+    summaries.set(assetId, {
+      asset: nonFungible
+        ? new NftCollection({ assetId }, context)
+        : new FungibleAsset({ assetId }, context),
+      name: name.isSome ? bytesToString(name.unwrap()) : '',
+      ticker: rawTicker.isSome ? tickerToString(rawTicker.unwrap()) : null,
+      assetType: BigNumber.isBigNumber(type) ? customNameById.get(type.toString())! : type,
+      nonFungible,
+      isDivisible: boolToBoolean(divisible),
+      isFrozen: boolToBoolean(frozen[index]!),
+      owner: new Identity({ did: identityIdToString(ownerDid) }, context),
+      // the chain keeps no supply for a collection
+      totalSupply: nonFungible
+        ? u64ToBigNumber(nftCounts[index]!)
+        : balanceToBigNumber(totalSupply),
+    });
+  });
+
+  return requested.map(id => (id && summaries.get(id)) || null);
 }
 
 /**

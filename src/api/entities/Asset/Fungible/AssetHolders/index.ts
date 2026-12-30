@@ -1,12 +1,11 @@
 import BigNumber from 'bignumber.js';
 
-import { Account, FungibleAsset, Identity, Namespace, PolymeshError } from '~/internal';
+import { FungibleAsset, Identity, Namespace } from '~/internal';
 import { holdingsQuery } from '~/middleware/queries/assets';
-import { HolderKind, HoldingsOrderBy, Query } from '~/middleware/types';
+import { HoldingsOrderBy, Query } from '~/middleware/types';
 import {
   AssetHolderLike,
   AssetHolding,
-  ErrorCode,
   HolderFreezeStatus,
   IdentityBalance,
   MiddlewarePaginationOptions,
@@ -18,9 +17,7 @@ import {
   assetToMeshAssetId,
   balanceToBigNumber,
   identityIdToString,
-  middlewareDateToDate,
-  middlewarePortfolioToPortfolio,
-  portfolioIdStringToPortfolio,
+  middlewareHoldingToAssetHolding,
 } from '~/utils/conversion';
 import {
   calculateNextKey,
@@ -95,32 +92,7 @@ export class AssetHolders extends Namespace<FungibleAsset> {
       holdingsQuery({ assetId }, size, start, orderBy)
     );
 
-    const data = nodes.map(
-      ({ holderKind, portfolioId, accountId, identityId, amount, frozen, frozenSince }) => {
-        const isAccount = holderKind === HolderKind.Account;
-        const holderId = isAccount ? accountId : portfolioId;
-
-        if (!holderId) {
-          throw new PolymeshError({
-            code: ErrorCode.DataUnavailable,
-            message: `The middleware returned a holding with no ${
-              isAccount ? 'Account' : 'portfolio'
-            } for its holder kind`,
-            data: { holderKind, portfolioId, accountId, identityId },
-          });
-        }
-
-        return {
-          holder: isAccount
-            ? new Account({ address: holderId }, context)
-            : middlewarePortfolioToPortfolio(portfolioIdStringToPortfolio(holderId), context),
-          identity: identityId ? new Identity({ did: identityId }, context) : undefined,
-          amount: new BigNumber(amount).shiftedBy(-6),
-          frozen: new BigNumber(frozen).shiftedBy(-6),
-          frozenSince: frozenSince ? middlewareDateToDate(frozenSince) : null,
-        };
-      }
-    );
+    const data = nodes.map(node => middlewareHoldingToAssetHolding(node, context));
 
     const count = new BigNumber(totalCount);
 

@@ -153,6 +153,7 @@ import {
 } from '~/internal';
 import {
   AffirmStatusEnum,
+  Asset as MiddlewareAsset,
   AssetTransaction as MiddlewareAssetTransaction,
   AuthTypeEnum,
   CallIdEnum,
@@ -161,6 +162,8 @@ import {
   CustomClaimType as MiddlewareCustomClaimType,
   DistributionPayment as MiddlewareDistributionPayment,
   Event as MiddlewareEvent,
+  HolderKind,
+  Holding,
   Instruction as MiddlewareInstruction,
   InstructionAffirmation as MiddlewareInstructionAffirmation,
   InstructionEvent as MiddlewareInstructionEvent,
@@ -194,7 +197,9 @@ import {
   AssetHolder,
   AssetHolderId,
   AssetHolderLike,
+  AssetHolding,
   AssetStat,
+  AssetSummary,
   Authorization,
   AuthorizationType,
   BaseHistoricAssetTransaction,
@@ -5232,6 +5237,73 @@ export function expiryToMoment(expiry: Date | undefined, context: Context): Mome
   }
 
   return optionize(dateToMoment)(expiry, context);
+}
+
+/**
+ * @hidden
+ */
+export function middlewareAssetToAssetSummary(
+  {
+    id,
+    name,
+    ticker,
+    type,
+    isNftCollection,
+    isDivisible,
+    isFrozen,
+    ownerId,
+    totalSupply,
+  }: MiddlewareAsset,
+  context: Context
+): AssetSummary {
+  const assetId = getAssetIdFromMiddleware(id);
+  const rawSupply = new BigNumber(totalSupply);
+
+  return {
+    asset: isNftCollection
+      ? new NftCollection({ assetId }, context)
+      : new FungibleAsset({ assetId }, context),
+    name: name ?? '',
+    ticker: ticker ?? null,
+    assetType: type ?? '',
+    nonFungible: isNftCollection,
+    isDivisible,
+    isFrozen,
+    owner: new Identity({ did: ownerId }, context),
+    // the middleware counts whole NFTs for a collection, and micro units for a fungible Asset
+    totalSupply: isNftCollection ? rawSupply : rawSupply.shiftedBy(-6),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareHoldingToAssetHolding(
+  { holderKind, portfolioId, accountId, identityId, amount, frozen, frozenSince }: Holding,
+  context: Context
+): AssetHolding {
+  const isAccount = holderKind === HolderKind.Account;
+  const holderId = isAccount ? accountId : portfolioId;
+
+  if (!holderId) {
+    throw new PolymeshError({
+      code: ErrorCode.DataUnavailable,
+      message: `The middleware returned a holding with no ${
+        isAccount ? 'Account' : 'portfolio'
+      } for its holder kind`,
+      data: { holderKind, portfolioId, accountId, identityId },
+    });
+  }
+
+  return {
+    holder: isAccount
+      ? new Account({ address: holderId }, context)
+      : middlewarePortfolioToPortfolio(portfolioIdStringToPortfolio(holderId), context),
+    identity: identityId ? new Identity({ did: identityId }, context) : undefined,
+    amount: new BigNumber(amount).shiftedBy(-6),
+    frozen: new BigNumber(frozen).shiftedBy(-6),
+    frozenSince: frozenSince ? middlewareDateToDate(frozenSince) : null,
+  };
 }
 
 /**

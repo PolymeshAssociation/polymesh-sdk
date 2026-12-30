@@ -122,6 +122,7 @@ import {
   getAssetIdForMiddleware,
   getAssetIdForTicker,
   getAssetIdFromMiddleware,
+  getAssetSummaries,
   getCheckpointValue,
   getCorporateActionWithDescription,
   getCorporateBallotDetailsOrNull,
@@ -4005,6 +4006,175 @@ describe('assembleAssetQuery', () => {
 
     expect(f).toBeInstanceOf(FungibleAsset);
     expect(n).toBeInstanceOf(NftCollection);
+  });
+});
+
+describe('getAssetSummaries', () => {
+  const ids = [
+    '12341234-1234-8234-8234-123412341234',
+    '22341234-1234-8234-8234-123412341234',
+    '32341234-1234-8234-8234-123412341234',
+    '42341234-1234-8234-8234-123412341234',
+  ];
+  const [fungibleId, customId, collectionId, missingId] = ids as [string, string, string, string];
+
+  beforeAll(() => {
+    dsMockUtils.initMocks();
+  });
+
+  afterEach(() => {
+    dsMockUtils.reset();
+  });
+
+  afterAll(() => {
+    dsMockUtils.cleanup();
+  });
+
+  it('should read each kind of data once, and keep the order the Assets were passed in', async () => {
+    const context = dsMockUtils.getContextInstance();
+    const some = dsMockUtils.createMockOption;
+    const token = (
+      assetType: Parameters<typeof dsMockUtils.createMockAssetType>[0],
+      totalSupply: number
+    ): ReturnType<typeof dsMockUtils.createMockSecurityToken> =>
+      dsMockUtils.createMockSecurityToken({
+        ownerDid: dsMockUtils.createMockIdentityId('someDid'),
+        totalSupply: dsMockUtils.createMockBalance(new BigNumber(totalSupply)),
+        divisible: dsMockUtils.createMockBool(true),
+        assetType: dsMockUtils.createMockAssetType(assetType),
+      });
+    const customType = { Custom: dsMockUtils.createMockU32(new BigNumber(7)) };
+
+    const assetsMock = dsMockUtils.createQueryMock('asset', 'assets', {
+      multi: [
+        some(token('EquityCommon', 5000000)),
+        some(token(customType, 1000000)),
+        some(token({ NonFungible: dsMockUtils.createMockNftType('Derivative') }, 0)),
+        some(),
+      ],
+    });
+    dsMockUtils.createQueryMock('asset', 'assetNames', {
+      multi: [
+        some(dsMockUtils.createMockBytes('Fungible')),
+        some(dsMockUtils.createMockBytes('Custom')),
+        some(),
+        some(),
+      ],
+    });
+    dsMockUtils.createQueryMock('asset', 'assetIdTicker', {
+      multi: [some(), some(dsMockUtils.createMockTicker('TICKER')), some(), some()],
+    });
+    dsMockUtils.createQueryMock('asset', 'frozen', {
+      multi: [true, false, false, false].map(dsMockUtils.createMockBool),
+    });
+    dsMockUtils.createQueryMock('nft', 'nfTsInCollection', {
+      multi: [0, 0, 3, 0].map(count => dsMockUtils.createMockU64(new BigNumber(count))),
+    });
+    const customTypesMock = dsMockUtils.createQueryMock('asset', 'customTypes', {
+      multi: [dsMockUtils.createMockBytes('MyType')],
+    });
+    const tickerMock = dsMockUtils.createQueryMock('asset', 'tickerAssetId', {
+      multi: [some(dsMockUtils.createMockAssetId(customId.replace(/-/g, ''))), some()],
+    });
+    jest.spyOn(utilsConversionModule, 'assetIdToString').mockReturnValue(customId);
+
+    const result = await getAssetSummaries(
+      [
+        new FungibleAsset({ assetId: fungibleId }, context),
+        'TICKER',
+        collectionId,
+        missingId,
+        'NONE',
+        customId,
+        'TICKER',
+      ],
+      context
+    );
+
+    expect(result.map(summary => summary?.asset.id ?? null)).toEqual([
+      fungibleId,
+      customId,
+      collectionId,
+      null,
+      null,
+      customId,
+      customId,
+    ]);
+    expect(assetsMock.multi).toHaveBeenCalledTimes(1);
+    expect(assetsMock.multi.mock.calls[0][0]).toHaveLength(4);
+    expect(customTypesMock.multi).toHaveBeenCalledTimes(1);
+    expect(tickerMock.multi.mock.calls[0][0]).toHaveLength(2);
+
+    // a mocked type has no flag for the kinds it isn't
+    expect(result[0]!.nonFungible).toBeFalsy();
+    expect(result[0]).toEqual(
+      expect.objectContaining({
+        name: 'Fungible',
+        ticker: null,
+        assetType: 'EquityCommon',
+        isDivisible: true,
+        isFrozen: true,
+        totalSupply: new BigNumber(5),
+      })
+    );
+    expect(result[1]).toEqual(
+      expect.objectContaining({ name: 'Custom', ticker: 'TICKER', assetType: 'MyType' })
+    );
+    expect(result[2]!.asset).toBeInstanceOf(NftCollection);
+    expect(result[2]).toEqual(
+      expect.objectContaining({
+        name: '',
+        assetType: 'Derivative',
+        nonFungible: true,
+        totalSupply: new BigNumber(3),
+      })
+    );
+
+    jest.restoreAllMocks();
+  });
+
+  it('should not read the custom types when no Asset has one', async () => {
+    const context = dsMockUtils.getContextInstance();
+    dsMockUtils.createQueryMock('asset', 'assets', {
+      multi: [
+        dsMockUtils.createMockOption(
+          dsMockUtils.createMockSecurityToken({
+            ownerDid: dsMockUtils.createMockIdentityId('someDid'),
+            totalSupply: dsMockUtils.createMockBalance(new BigNumber(0)),
+            divisible: dsMockUtils.createMockBool(true),
+            assetType: dsMockUtils.createMockAssetType('EquityCommon'),
+          })
+        ),
+      ],
+    });
+    ['assetNames', 'assetIdTicker'].forEach(name =>
+      dsMockUtils.createQueryMock('asset', name as 'assetNames', {
+        multi: [dsMockUtils.createMockOption()],
+      })
+    );
+    dsMockUtils.createQueryMock('asset', 'frozen', { multi: [dsMockUtils.createMockBool(false)] });
+    dsMockUtils.createQueryMock('nft', 'nfTsInCollection', {
+      multi: [dsMockUtils.createMockU64(new BigNumber(0))],
+    });
+    const customTypesMock = dsMockUtils.createQueryMock('asset', 'customTypes');
+
+    const [summary] = await getAssetSummaries([fungibleId], context);
+
+    expect(summary!.assetType).toBe('EquityCommon');
+    expect(customTypesMock.multi).not.toHaveBeenCalled();
+  });
+
+  it('should not read the Assets when there are none to read', async () => {
+    const context = dsMockUtils.getContextInstance();
+    dsMockUtils.createQueryMock('nft', 'nfTsInCollection');
+    const assetsMock = dsMockUtils.createQueryMock('asset', 'assets');
+    dsMockUtils.createQueryMock('asset', 'tickerAssetId', {
+      multi: [dsMockUtils.createMockOption()],
+    });
+
+    expect(await getAssetSummaries([], context)).toEqual([]);
+    expect(await getAssetSummaries(['NONE'], context)).toEqual([null]);
+    expect(assetsMock.multi).not.toHaveBeenCalled();
   });
 });
 

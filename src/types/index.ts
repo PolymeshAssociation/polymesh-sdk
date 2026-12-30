@@ -22,6 +22,7 @@ export {
   AssetAgentActionsOrderBy,
   AssetAgentHistoriesOrderBy,
   AssetHoldersOrderBy,
+  AssetsOrderBy,
   AssetTransactionsOrderBy,
   AuthorizationsOrderBy,
   AuthorizationStatusEnum,

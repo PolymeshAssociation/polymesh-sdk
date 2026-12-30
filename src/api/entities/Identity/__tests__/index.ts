@@ -22,13 +22,20 @@ import {
   PolymeshError,
   PolymeshTransaction,
 } from '~/internal';
-import { assetHoldersQuery, heldNftsQuery, nftHoldersQuery } from '~/middleware/queries/assets';
+import {
+  assetHoldersQuery,
+  heldNftsQuery,
+  holdingsQuery,
+  identityHoldingsQuery,
+  nftHoldersQuery,
+} from '~/middleware/queries/assets';
 import { trustingAssetsQuery } from '~/middleware/queries/claims';
 import { distributionPaymentsQuery } from '~/middleware/queries/distributions';
 import { historicalInstructionsQuery } from '~/middleware/queries/settlements';
 import {
   AssetHoldersOrderBy,
   DistributionPaymentsOrderBy,
+  HolderKind,
   InstructionsOrderBy,
 } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
@@ -627,6 +634,107 @@ describe('Identity class', () => {
 
       expect(result.data[0]!.id).toBe(assetIds[0]);
       expect(result.data[1]!.id).toBe(assetIds[1]);
+    });
+  });
+
+  describe('method: getHoldings', () => {
+    it('should list fungible Assets and collections together', async () => {
+      const identity = new Identity({ did: 'someDid' }, context);
+      getAssetIdFromMiddlewareSpy.mockImplementation(id => id);
+
+      dsMockUtils.createApolloQueryMock(
+        identityHoldingsQuery(
+          { identityId: 'someDid', heldNow: true, search: 'some' },
+          new BigNumber(2),
+          new BigNumber(0)
+        ),
+        {
+          assets: {
+            totalCount: 3,
+            nodes: [
+              {
+                id: '0x01',
+                name: 'A',
+                totalSupply: '0',
+                holders: { nodes: [{ amount: '2000000', nftCount: 0 }] },
+              },
+              {
+                id: '0x02',
+                name: 'B',
+                isNftCollection: true,
+                totalSupply: '9',
+                holders: { nodes: [{ amount: '0', nftCount: 4 }] },
+              },
+            ],
+          },
+        }
+      );
+
+      const { data, next, count } = await identity.getHoldings({
+        search: 'some',
+        heldNow: true,
+        size: new BigNumber(2),
+        start: new BigNumber(0),
+      });
+
+      expect(data.map(({ name, amount, nftCount }) => [name, +amount, +nftCount])).toEqual([
+        ['A', 2, 0],
+        ['B', 0, 4],
+      ]);
+      expect(next).toEqual(new BigNumber(2));
+      expect(count).toEqual(new BigNumber(3));
+    });
+
+    it('should return an empty page for an Identity that has held nothing', async () => {
+      const identity = new Identity({ did: 'someDid' }, context);
+
+      dsMockUtils.createApolloQueryMock(identityHoldingsQuery({ identityId: 'someDid' }), {
+        assets: { totalCount: 0, nodes: [] },
+      });
+
+      expect(await identity.getHoldings()).toEqual({
+        data: [],
+        next: null,
+        count: new BigNumber(0),
+      });
+    });
+  });
+
+  describe('method: getHoldingBreakdown', () => {
+    it('should return what each portfolio and Account holds', async () => {
+      const identity = new Identity({ did: 'someDid' }, context);
+      when(getAssetIdForMiddlewareSpy).calledWith('TICKER', context).mockResolvedValue('0x01');
+
+      dsMockUtils.createApolloQueryMock(holdingsQuery({ assetId: '0x01', identityId: 'someDid' }), {
+        holdings: {
+          totalCount: 1,
+          nodes: [
+            {
+              holderKind: HolderKind.Portfolio,
+              portfolioId: 'someDid/2',
+              accountId: null,
+              identityId: 'someDid',
+              amount: '5000000',
+              nftCount: 0,
+              frozen: '1000000',
+              frozenSince: null,
+            },
+          ],
+        },
+      });
+
+      const { data, next, count } = await identity.getHoldingBreakdown({ asset: 'TICKER' });
+
+      expect(data[0]).toEqual(
+        expect.objectContaining({
+          amount: new BigNumber(5),
+          nftCount: new BigNumber(0),
+          frozen: new BigNumber(1),
+          frozenSince: null,
+        })
+      );
+      expect(next).toBeNull();
+      expect(count).toEqual(new BigNumber(1));
     });
   });
 

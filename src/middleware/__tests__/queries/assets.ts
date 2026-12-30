@@ -4,12 +4,15 @@ import { print } from 'graphql';
 import {
   assetHoldersQuery,
   assetQuery,
+  assetsQuery,
   assetTransactionQuery,
   heldNftsQuery,
+  holdingsQuery,
+  identityHoldingsQuery,
   nftCollectionHolders,
   nftHoldersQuery,
 } from '~/middleware/queries/assets';
-import { AssetHoldersOrderBy, AssetTransactionsOrderBy } from '~/middleware/types';
+import { AssetHoldersOrderBy, AssetsOrderBy, AssetTransactionsOrderBy } from '~/middleware/types';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 
 describe('assetQuery', () => {
@@ -46,6 +49,74 @@ describe('assetHoldersQuery', () => {
       size: 1,
       start: 0,
     });
+  });
+});
+
+describe('assetsQuery', () => {
+  it('should list every Asset by name when there is nothing to search for', () => {
+    const { query, variables } = assetsQuery({}, new BigNumber(5), new BigNumber(10));
+    const text = print(query);
+
+    expect(text).not.toContain('filter');
+    expect(text).not.toContain('$search');
+    expect(text).toContain('orderBy: [NAME_ASC, ID_ASC]');
+    expect(variables).toEqual({ size: 5, start: 10 });
+  });
+
+  it('should search the name and the ticker', () => {
+    const { query, variables } = assetsQuery(
+      { search: 'abc' },
+      undefined,
+      undefined,
+      AssetsOrderBy.TotalSupplyDesc
+    );
+    const text = print(query);
+
+    expect(text).toContain('{name: {includesInsensitive: $search}}');
+    expect(text).toContain('{ticker: {includesInsensitive: $search}}');
+    expect(text).toContain('orderBy: [TOTAL_SUPPLY_DESC, ID_DESC]');
+    expect(variables).toEqual({ search: 'abc', size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
+  });
+});
+
+describe('identityHoldingsQuery', () => {
+  it('should list everything the Identity has held, by name', () => {
+    const { query, variables } = identityHoldingsQuery({ identityId: 'someDid' });
+    const text = print(query);
+
+    expect(text).not.toContain('isNftCollection: {');
+    expect(text).not.toContain('greaterThan');
+    expect(text).not.toContain('$search');
+    expect(text).toContain('orderBy: [NAME_ASC, ID_ASC]');
+    expect(variables).toEqual({ identityId: 'someDid', size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
+  });
+
+  it('should combine the search with leaving out what is no longer held', () => {
+    const { query, variables } = identityHoldingsQuery(
+      { identityId: 'someDid', heldNow: true, search: 'abc' },
+      new BigNumber(1),
+      new BigNumber(2),
+      AssetsOrderBy.CreatedEventIdDesc
+    );
+    const text = print(query);
+
+    expect(text).toContain('or: [{amount: {greaterThan: "0"}}, {nftCount: {greaterThan: 0}}]');
+    expect(text).toContain('{name: {includesInsensitive: $search}}');
+    expect(text).toContain('orderBy: [CREATED_EVENT_ID_DESC, ID_DESC]');
+    expect(variables).toEqual({ identityId: 'someDid', search: 'abc', size: 1, start: 2 });
+  });
+});
+
+describe('holdingsQuery', () => {
+  it('should read the holders of an Asset, or only those of one Identity', () => {
+    const everyone = holdingsQuery({ assetId: '0x01' });
+    const one = holdingsQuery({ assetId: '0x01', identityId: 'someDid' });
+
+    expect(print(everyone.query)).not.toContain('$identityId');
+    expect(everyone.variables).toEqual({ assetId: '0x01', size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
+    expect(print(one.query)).toContain('identityId: {equalTo: $identityId}');
+    expect(print(one.query)).toContain('{nftCount: {greaterThan: 0}}');
+    expect(one.variables).toEqual(expect.objectContaining({ identityId: 'someDid' }));
   });
 });
 

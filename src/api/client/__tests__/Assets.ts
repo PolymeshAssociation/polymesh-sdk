@@ -10,6 +10,8 @@ import {
   PolymeshTransaction,
   TickerReservation,
 } from '~/internal';
+import { assetsQuery } from '~/middleware/queries/assets';
+import { AssetsOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
 import {
@@ -67,6 +69,59 @@ describe('Assets Class', () => {
   afterAll(() => {
     dsMockUtils.cleanup();
     procedureMockUtils.cleanup();
+  });
+
+  describe('method: search', () => {
+    it('should return a page of summaries with a count', async () => {
+      dsMockUtils.createApolloQueryMock(
+        assetsQuery({ search: 'some' }, new BigNumber(1), new BigNumber(0), AssetsOrderBy.NameDesc),
+        {
+          assets: {
+            totalCount: 2,
+            nodes: [
+              {
+                id: '0x12341234123482348234123412341234',
+                name: 'Some name',
+                ownerId: 'someDid',
+                totalSupply: '1000000',
+              },
+            ],
+          },
+        }
+      );
+
+      const result = await assets.search({
+        search: 'some',
+        size: new BigNumber(1),
+        start: new BigNumber(0),
+        orderBy: AssetsOrderBy.NameDesc,
+      });
+
+      expect(result.data[0]).toEqual(
+        expect.objectContaining({ name: 'Some name', totalSupply: new BigNumber(1) })
+      );
+      expect(result.count).toEqual(new BigNumber(2));
+      expect(result.next).toEqual(new BigNumber(1));
+    });
+
+    it('should list every Asset by default', async () => {
+      dsMockUtils.createApolloQueryMock(assetsQuery({ search: undefined }), {
+        assets: { totalCount: 0, nodes: [] },
+      });
+
+      expect(await assets.search()).toEqual({ data: [], next: null, count: new BigNumber(0) });
+    });
+  });
+
+  describe('method: getSummaries', () => {
+    it('should return the summaries read from the chain', async () => {
+      const summaries = [null];
+      const spy = jest.spyOn(utilsInternalModule, 'getAssetSummaries').mockResolvedValue(summaries);
+
+      expect(await assets.getSummaries({ assets: ['TICKER'] })).toBe(summaries);
+      expect(spy).toHaveBeenCalledWith(['TICKER'], context);
+      spy.mockRestore();
+    });
   });
 
   describe('method: reserveTicker', () => {

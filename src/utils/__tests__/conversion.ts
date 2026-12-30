@@ -121,6 +121,7 @@ import {
 } from '~/internal';
 import {
   AffirmStatusEnum,
+  Asset as MiddlewareAsset,
   AssetTransaction,
   AuthTypeEnum,
   Block,
@@ -355,6 +356,7 @@ import {
   metadataValueToMeshMetadataValue,
   middlewareAgentGroupDataToPermissionGroup,
   middlewareAssetHolderToAssetHolder,
+  middlewareAssetToAssetSummary,
   middlewareAssetTransactionToHistoricHolderTransaction,
   middlewareAssetTransactionToHistoricTransaction,
   middlewareAuthorizationDataToAuthorization,
@@ -11262,6 +11264,66 @@ describe('expiryToMoment', () => {
     const result = expiryToMoment(value, context);
 
     expect(result).toBe(fakeResult);
+  });
+});
+
+describe('middlewareAssetToAssetSummary', () => {
+  const base = {
+    id: '0x12341234123482348234123412341234',
+    name: 'Some name',
+    ticker: 'TICKER',
+    type: 'EquityCommon',
+    isNftCollection: false,
+    isDivisible: true,
+    isFrozen: false,
+    ownerId: 'someDid',
+    totalSupply: '5000000',
+  };
+
+  it('should convert a fungible Asset', () => {
+    const context = dsMockUtils.getContextInstance();
+    const result = middlewareAssetToAssetSummary(base as unknown as MiddlewareAsset, context);
+
+    expect(result.asset).toBeInstanceOf(FungibleAsset);
+    expect(result.asset.id).toBe('12341234-1234-8234-8234-123412341234');
+    expect(result.owner.did).toBe('someDid');
+    expect(result).toEqual(
+      expect.objectContaining({
+        name: 'Some name',
+        ticker: 'TICKER',
+        assetType: 'EquityCommon',
+        nonFungible: false,
+        isDivisible: true,
+        isFrozen: false,
+        totalSupply: new BigNumber(5),
+      })
+    );
+  });
+
+  it('should count the NFTs of a collection, and fill in what the middleware lacks', () => {
+    const context = dsMockUtils.getContextInstance();
+    const result = middlewareAssetToAssetSummary(
+      {
+        ...base,
+        isNftCollection: true,
+        name: null,
+        ticker: null,
+        type: null,
+        totalSupply: '3',
+      } as unknown as MiddlewareAsset,
+      context
+    );
+
+    expect(result.asset).toBeInstanceOf(NftCollection);
+    expect(result).toEqual(
+      expect.objectContaining({
+        name: '',
+        ticker: null,
+        assetType: '',
+        nonFungible: true,
+        totalSupply: new BigNumber(3),
+      })
+    );
   });
 });
 

@@ -12,6 +12,7 @@ import {
   Asset,
   AssetHolder,
   AssetHoldersOrderBy,
+  AssetsOrderBy,
   AssetTransactionsOrderBy,
   HoldingsOrderBy,
   NftsOrderBy,
@@ -49,16 +50,37 @@ export function assetQuery(
 /**
  * @hidden
  *
- * Get asset held by a DID
+ * What is read of an Asset for its summary
  */
-export function assetHoldersQuery(
-  filters: QueryArgs<AssetHolder, 'identityId'> & { amount?: string },
-  size?: BigNumber,
-  start?: BigNumber,
-  orderBy?: AssetHoldersOrderBy | AssetHoldersOrderBy[]
-): QueryOptions<PaginatedQueryArgs<QueryArgs<AssetHolder, 'identityId'> & { amount?: string }>> {
-  // the indexer exposes no `createdAt` ordering; both map onto event order
-  const supplied = toOrderByList(orderBy).map(key => {
+const assetSummaryAttributes = `
+  id
+  name
+  ticker
+  type
+  isNftCollection
+  isDivisible
+  isFrozen
+  ownerId
+  totalSupply
+`;
+
+/**
+ * @hidden
+ *
+ * A clause for the Assets with `$search` in their name or ticker
+ */
+const assetSearchClause =
+  'or: [{ name: { includesInsensitive: $search } }, { ticker: { includesInsensitive: $search } }]';
+
+/**
+ * @hidden
+ *
+ * The indexer exposes no `createdAt` ordering; both map onto event order
+ */
+function assetHoldersOrder(
+  orderBy: AssetHoldersOrderBy | AssetHoldersOrderBy[] | undefined
+): AssetHoldersOrderBy[] {
+  return toOrderByList(orderBy).map(key => {
     if (key === AssetHoldersOrderBy.CreatedAtAsc) {
       return AssetHoldersOrderBy.CreatedEventIdAsc;
     }
@@ -68,9 +90,125 @@ export function assetHoldersQuery(
 
     return key;
   });
+}
 
+/**
+ * @hidden
+ *
+ * Get the Assets with a text in their name or ticker, or all of them
+ */
+export function assetsQuery(
+  { search }: { search?: string | undefined },
+  size?: BigNumber,
+  start?: BigNumber,
+  orderBy?: AssetsOrderBy | AssetsOrderBy[]
+): QueryOptions<PaginatedQueryArgs<{ search?: string }>> {
+  const ordering = orderByClause(
+    orderBy,
+    [AssetsOrderBy.IdAsc],
+    [AssetsOrderBy.NameAsc, AssetsOrderBy.IdAsc]
+  );
+
+  const query = gql`
+    query AssetsQuery($size: Int, $start: Int${search ? ', $search: String!' : ''}) {
+      assets(
+        ${search ? `filter: { ${assetSearchClause} }` : ''}
+        first: $size
+        offset: $start
+        orderBy: [${ordering}]
+      ) {
+        totalCount
+        nodes {
+          ${assetSummaryAttributes}
+        }
+      }
+    }
+  `;
+
+  return {
+    query,
+    variables: { ...(search && { search }), ...getSizeAndOffset(size, start) },
+  };
+}
+
+/**
+ * @hidden
+ *
+ * Get everything a DID holds, or has held, fungible Assets and NFT collections alike
+ *
+ * @param filters.heldNow - only what the DID still holds some of
+ * @param filters.search - only the Assets with this text in their name or ticker
+ */
+export function identityHoldingsQuery(
+  {
+    identityId,
+    heldNow,
+    search,
+  }: { identityId: string; heldNow?: boolean | undefined; search?: string | undefined },
+  size?: BigNumber,
+  start?: BigNumber,
+  orderBy?: AssetsOrderBy | AssetsOrderBy[]
+): QueryOptions<PaginatedQueryArgs<{ identityId: string; search?: string }>> {
+  // this reads the Assets and not the holdings, because the middleware keeps a row for each past
+  // state of an Asset, and fails when holdings are ordered by a column of theirs
+  const ordering = orderByClause(
+    orderBy,
+    [AssetsOrderBy.IdAsc],
+    [AssetsOrderBy.NameAsc, AssetsOrderBy.IdAsc]
+  );
+
+  // a holding is kept once created, so leaving out what is no longer held has to happen in the
+  // query, or `totalCount` and the cursor describe the unfiltered set
+  const heldNowFilter = heldNow
+    ? ', or: [{ amount: { greaterThan: "0" } }, { nftCount: { greaterThan: 0 } }]'
+    : '';
+
+  const query = gql`
+    query IdentityHoldingsQuery($identityId: String!, $size: Int, $start: Int${
+      search ? ', $search: String!' : ''
+    }) {
+      assets(
+        filter: {
+          holders: { some: { identityId: { equalTo: $identityId }${heldNowFilter} } }
+          ${search ? assetSearchClause : ''}
+        }
+        first: $size
+        offset: $start
+        orderBy: [${ordering}]
+      ) {
+        totalCount
+        nodes {
+          ${assetSummaryAttributes}
+          holders(filter: { identityId: { equalTo: $identityId } }) {
+            nodes {
+              amount
+              nftCount
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  return {
+    query,
+    variables: { identityId, ...(search && { search }), ...getSizeAndOffset(size, start) },
+  };
+}
+
+/**
+ * @hidden
+ *
+ * Get asset held by a DID
+ */
+export function assetHoldersQuery(
+  filters: QueryArgs<AssetHolder, 'identityId'> & { amount?: string },
+  size?: BigNumber,
+  start?: BigNumber,
+  orderBy?: AssetHoldersOrderBy | AssetHoldersOrderBy[]
+): QueryOptions<PaginatedQueryArgs<QueryArgs<AssetHolder, 'identityId'> & { amount?: string }>> {
   // a holding is unique per Asset given the Identity this always filters by
-  const ordering = orderByClause(supplied, [AssetHoldersOrderBy.AssetIdAsc]);
+  const ordering = orderByClause(assetHoldersOrder(orderBy), [AssetHoldersOrderBy.AssetIdAsc]);
 
   // a holding is kept once created, so excluding zero balances has to happen in the query —
   // filtering client side would leave `totalCount` and the cursor describing the unfiltered set
@@ -127,20 +265,8 @@ export function nftHoldersQuery(
 ): QueryOptions<PaginatedQueryArgs<{ identityId: string }>> {
   const { identityId, heldNow } = filters;
 
-  // the indexer exposes no `createdAt` ordering; both map onto event order
-  const supplied = toOrderByList(orderBy).map(key => {
-    if (key === AssetHoldersOrderBy.CreatedAtAsc) {
-      return AssetHoldersOrderBy.CreatedEventIdAsc;
-    }
-    if (key === AssetHoldersOrderBy.CreatedAtDesc) {
-      return AssetHoldersOrderBy.CreatedEventIdDesc;
-    }
-
-    return key;
-  });
-
   // a holding is unique per Asset given the Identity this always filters by
-  const ordering = orderByClause(supplied, [AssetHoldersOrderBy.AssetIdAsc]);
+  const ordering = orderByClause(assetHoldersOrder(orderBy), [AssetHoldersOrderBy.AssetIdAsc]);
 
   // a holding is kept once created, so excluding collections the Identity no longer holds any of
   // has to happen in the query, or `totalCount` and the cursor describe the unfiltered set
@@ -419,14 +545,19 @@ export function nftCollectionHolders(
 /**
  * @hidden
  *
- * Get the portfolios and Accounts that hold a fungible Asset, each with its balance and frozen part
+ * Get the portfolios and Accounts that hold an Asset, each with its balance, how many NFTs it has and
+ *   its frozen part
+ *
+ * @param filters.identityId - only the portfolios and Accounts of this DID
  */
 export function holdingsQuery(
-  filters: { assetId: string },
+  filters: { assetId: string; identityId?: string },
   size?: BigNumber,
   start?: BigNumber,
   orderBy?: HoldingsOrderBy | HoldingsOrderBy[]
-): QueryOptions<PaginatedQueryArgs<{ assetId: string }>> {
+): QueryOptions<PaginatedQueryArgs<{ assetId: string; identityId?: string }>> {
+  const { identityId } = filters;
+
   // `id` is `<asset id>/<portfolio id or address>`, unique per holder of the Asset. The default
   // breaks ties in the direction of its first key, as an explicit `AmountDesc` does
   const ordering = orderByClause(
@@ -439,12 +570,16 @@ export function holdingsQuery(
   // nothing frozen and is not frozen outright is left out here, where `totalCount` still describes
   // the page's set
   const query = gql`
-    query HoldingsQuery($assetId: String!, $size: Int, $start: Int) {
+    query HoldingsQuery($assetId: String!, $size: Int, $start: Int${
+      identityId ? ', $identityId: String!' : ''
+    }) {
       holdings(
         filter: {
           assetId: { equalTo: $assetId }
+          ${identityId ? 'identityId: { equalTo: $identityId }' : ''}
           or: [
             { amount: { greaterThan: "0" } }
+            { nftCount: { greaterThan: 0 } }
             { frozen: { greaterThan: "0" } }
             { frozenSince: { isNull: false } }
           ]
@@ -460,6 +595,7 @@ export function holdingsQuery(
           accountId
           identityId
           amount
+          nftCount
           frozen
           frozenSince
         }

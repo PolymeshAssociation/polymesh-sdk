@@ -27,14 +27,26 @@ import {
   TickerReservation,
   Venue,
 } from '~/internal';
-import { assetHoldersQuery, heldNftsQuery, nftHoldersQuery } from '~/middleware/queries/assets';
+import {
+  assetHoldersQuery,
+  heldNftsQuery,
+  holdingsQuery,
+  identityHoldingsQuery,
+  nftHoldersQuery,
+} from '~/middleware/queries/assets';
 import { trustingAssetsQuery } from '~/middleware/queries/claims';
 import { distributionPaymentsQuery } from '~/middleware/queries/distributions';
 import {
   historicalInstructionsQuery,
   withAllLegsAndAffirmations,
 } from '~/middleware/queries/settlements';
-import { AssetHoldersOrderBy, DistributionPaymentsOrderBy, Query } from '~/middleware/types';
+import {
+  AssetHoldersOrderBy,
+  AssetsOrderBy,
+  DistributionPaymentsOrderBy,
+  HoldingsOrderBy,
+  Query,
+} from '~/middleware/types';
 import {
   Asset,
   CheckRolesResult,
@@ -47,6 +59,8 @@ import {
   HeldNfts,
   HistoricalInstructionFilters,
   HistoricInstruction,
+  IdentityHolding,
+  IdentityHoldingPart,
   InstructionsByStatus,
   MiddlewarePaginationOptions,
   MultiSigSigners,
@@ -82,7 +96,9 @@ import {
   balanceToBigNumber,
   boolToBoolean,
   identityIdToString,
+  middlewareAssetToAssetSummary,
   middlewareDistributionPaymentToReceivedDistributionPayment,
+  middlewareHoldingToAssetHolding,
   middlewareInstructionToHistoricInstruction,
   portfolioIdToPortfolio,
   stringToAccountId,
@@ -472,6 +488,101 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
     return {
       data,
       next,
+      count,
+    };
+  }
+
+  /**
+   * Retrieve everything this Identity holds in one list, fungible Assets and NFT collections alike,
+   *   with what a list needs to show about each
+   *
+   * @param opts.search - only the Assets with this text in their name or ticker, in any case
+   * @param opts.heldNow - exclude what the Identity no longer holds any of. The indexer keeps a
+   *   holding once it has existed, so by default an Asset held at any point is returned, with an
+   *   `amount` and an `nftCount` of 0
+   * @param opts.orderBy - how to order the results. Defaults to the Asset's name. The read's own
+   *   unique key is appended to whatever is passed, so that paging cannot repeat or skip a row
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   * @note `getHoldingBreakdown` divides one of them by portfolio and Account
+   */
+  public async getHoldings(
+    opts: MiddlewarePaginationOptions & {
+      search?: string;
+      heldNow?: boolean;
+      orderBy?: AssetsOrderBy | AssetsOrderBy[];
+    } = {}
+  ): Promise<ResultSet<IdentityHolding>> {
+    const { context, did } = this;
+    const { search, heldNow, size, start, orderBy } = opts;
+
+    const {
+      data: {
+        assets: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'assets'>>(
+      identityHoldingsQuery({ identityId: did, heldNow, search }, size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(node => {
+        // the query only matches Assets the Identity has a holding of
+        const { amount, nftCount } = node.holders.nodes[0]!;
+
+        return {
+          ...middlewareAssetToAssetSummary(node, context),
+          amount: new BigNumber(amount).shiftedBy(-6),
+          nftCount: new BigNumber(nftCount),
+        };
+      }),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
+  }
+
+  /**
+   * Retrieve how this Identity's holding of an Asset is divided between its portfolios and Accounts,
+   *   with the part of each that is frozen
+   *
+   * @param opts.asset - the Asset, or its Asset ID or ticker
+   * @param opts.orderBy - how to order the results. Defaults to the largest balance first. The
+   *   read's own unique key is appended to whatever is passed, so that paging cannot repeat or skip
+   *   a row
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   * @note a holder that holds nothing, has nothing frozen and is not frozen outright is left out
+   */
+  public async getHoldingBreakdown(
+    opts: MiddlewarePaginationOptions & {
+      asset: string | Asset;
+      orderBy?: HoldingsOrderBy | HoldingsOrderBy[];
+    }
+  ): Promise<ResultSet<IdentityHoldingPart>> {
+    const { context, did } = this;
+    const { asset, size, start, orderBy } = opts;
+
+    const assetId = await getAssetIdForMiddleware(asset, context);
+
+    const {
+      data: {
+        holdings: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'holdings'>>(
+      holdingsQuery({ assetId, identityId: did }, size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(node => ({
+        ...middlewareHoldingToAssetHolding(node, context),
+        nftCount: new BigNumber(node.nftCount),
+      })),
+      next: calculateNextKey(count, nodes.length, start),
       count,
     };
   }
