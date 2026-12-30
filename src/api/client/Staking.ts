@@ -346,6 +346,9 @@ export class Staking {
    * Nominate validators for the bonded POLYX
    *
    * @note this transaction must be signed by a controller
+   * @note like the chain, this accepts an Account that is not an operator, which earns nothing unless
+   *   it becomes one. `account.staking.getCommission()` returns `null` for those
+   * @throws if a validator has blocked nominations, unless the stash nominates it already
    */
   public nominate: ProcedureMethod<NominateValidatorsParams, void>;
 

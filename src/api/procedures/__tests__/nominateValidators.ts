@@ -181,38 +181,94 @@ describe('nominateValidators procedure', () => {
     ).rejects.toThrow(expectedError);
   });
 
-  it('should throw an error if the target has not set commission', async () => {
+  it('should leave it to the caller to nominate an Account that is not an operator', async () => {
     const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, storage);
 
-    const expectedError = new PolymeshError({
-      code: ErrorCode.DataUnavailable,
-      message: 'Commission not found for validator(s)',
-    });
-
-    await expect(
-      prepareNominateValidators.call(proc, {
-        validators: [entityMockUtils.getAccountInstance({ stakingGetCommission: null })],
-      })
-    ).rejects.toThrow(expectedError);
-  });
-
-  it('should throw an error if a nominator is blocked', async () => {
-    const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, storage);
-
-    const args = {
+    const result = await prepareNominateValidators.call(proc, {
       validators: [
         entityMockUtils.getAccountInstance({
-          stakingGetCommission: { blocked: true, commission: new BigNumber(10) },
+          address: validator.address,
+          stakingGetCommission: null,
         }),
       ],
-    };
+    });
 
+    expect(result).toEqual({
+      transaction: nominateTx,
+      args: [[rawAccountId]],
+      resolver: undefined,
+    });
+  });
+
+  describe('when a validator is blocked', () => {
     const expectedError = new PolymeshError({
       code: ErrorCode.ValidationError,
       message: 'Validator(s) have been blocked',
     });
+    let blocked: Account;
 
-    await expect(prepareNominateValidators.call(proc, args)).rejects.toThrow(expectedError);
+    const withNomination = (targets: Account[] | null): Storage => ({
+      ...storage,
+      ledger: {
+        ...storage.ledger!,
+        stash: entityMockUtils.getAccountInstance({
+          stakingGetNomination: targets && {
+            targets,
+            submittedInEra: new BigNumber(1),
+            suppressed: false,
+          },
+        }),
+      },
+    });
+
+    beforeEach(() => {
+      blocked = entityMockUtils.getAccountInstance({
+        address: validator.address,
+        stakingGetCommission: { blocked: true, commission: new BigNumber(10) },
+      });
+    });
+
+    it('should throw an error if the stash does not nominate it yet', async () => {
+      for (const targets of [null, [entityMockUtils.getAccountInstance({ address: 'other' })]]) {
+        const proc = procedureMockUtils.getInstance<Params, void, Storage>(
+          mockContext,
+          withNomination(targets)
+        );
+
+        await expect(
+          prepareNominateValidators.call(proc, { validators: [blocked] })
+        ).rejects.toThrow(expectedError);
+      }
+    });
+
+    it('should throw an error if the bond is being made in the same batch', async () => {
+      const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
+        ...storage,
+        ledger: null,
+      });
+
+      await expect(
+        prepareNominateValidators.call(proc, {
+          validators: [blocked],
+          bonded: new BigNumber(500),
+        })
+      ).rejects.toThrow(expectedError);
+    });
+
+    it('should accept one the stash already nominates, as the chain does', async () => {
+      const proc = procedureMockUtils.getInstance<Params, void, Storage>(
+        mockContext,
+        withNomination([blocked])
+      );
+
+      await expect(
+        prepareNominateValidators.call(proc, { validators: [blocked] })
+      ).resolves.toEqual({
+        transaction: nominateTx,
+        args: [[rawAccountId]],
+        resolver: undefined,
+      });
+    });
   });
 
   it('should throw an error if no nominators are received', async () => {

@@ -104,17 +104,27 @@ export class Staking extends Namespace<Account> {
     };
 
     if (callback) {
-      let controller: Account | null;
+      // `undefined` until the first value of each arrives, in either order
+      let controller: Account | null | undefined;
+      let payee: RewardDestination | null | undefined;
+
+      const notify = (): void => {
+        if (controller === undefined || payee === undefined) {
+          return;
+        }
+
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises
+        callback(assembleResult(payee, controller));
+      };
+
       const contUnsub = await this.getController(newController => {
         controller = newController;
+        notify();
       });
 
       const payeeUnsub = await query.staking.payee(rawAddress, rawPayee => {
-        const payee = rawPayee.unwrapOr(null);
-        const result = assembleResult(payee, controller);
-
-        // eslint-disable-next-line @typescript-eslint/no-floating-promises
-        callback(result);
+        payee = rawPayee.unwrapOr(null);
+        notify();
       });
 
       return () => {
@@ -257,7 +267,9 @@ export class Staking extends Namespace<Account> {
    *   the one it is currently advertising. Defaults to the current settings
    *
    * @returns The commission details, or `null` if the Account is not seeking nominations as a
-   *   validator — or, when an `era` is given, was not in that era's validator set
+   *   validator — or, when an `era` is given, was not in that era's validator set. It is also
+   *   `null` for every Account if the `era` is older than the chain's history depth, because the
+   *   chain deletes the commissions of those eras
    *
    * @note the two are different questions. Without an `era` this reads what the Account is
    *   advertising *now*, which it can change at any time. With one it reads what it was actually

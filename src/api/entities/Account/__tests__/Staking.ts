@@ -333,6 +333,67 @@ describe('Staking namespace', () => {
     });
   });
 
+  describe('method: getPayee, subscribed', () => {
+    type Send = (value: unknown) => void;
+
+    let sendController: Send;
+    let sendPayee: Send;
+    let callback: jest.Mock;
+
+    beforeEach(async () => {
+      callback = jest.fn();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      jest.spyOn(staking, 'getController').mockImplementation((cb: any) => {
+        sendController = cb;
+
+        return Promise.resolve(jest.fn());
+      });
+      dsMockUtils
+        .createQueryMock('staking', 'payee')
+        .mockImplementation((_: unknown, cb: Send): jest.Mock => {
+          sendPayee = (value): void => cb(dsMockUtils.createMockOption(value as never));
+
+          return jest.fn();
+        });
+
+      await staking.getPayee(callback);
+    });
+
+    it('should call back when the controller arrives after the payee', () => {
+      sendPayee(dsMockUtils.createMockRewardDestination('Stash'));
+      // whether it is a stash is not known yet
+      expect(callback).not.toHaveBeenCalled();
+
+      sendController(entityMockUtils.getAccountInstance());
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledWith({
+        account: expect.objectContaining({ address: 'someAddress' }),
+        autoStaked: false,
+      });
+    });
+
+    it('should call back when only the controller changes', () => {
+      sendController(entityMockUtils.getAccountInstance({ address: 'first' }));
+      sendPayee(dsMockUtils.createMockRewardDestination('Controller'));
+      sendController(entityMockUtils.getAccountInstance({ address: 'second' }));
+
+      expect(callback.mock.calls.map(([payee]) => payee.account.address)).toEqual([
+        'first',
+        'second',
+      ]);
+    });
+
+    it('should end with the payee when an Account bonds, in either order', () => {
+      sendController(null);
+      sendPayee(undefined);
+      expect(callback).toHaveBeenLastCalledWith(null);
+
+      sendPayee(dsMockUtils.createMockRewardDestination('Stash'));
+      sendController(entityMockUtils.getAccountInstance());
+      expect(callback).toHaveBeenLastCalledWith(expect.objectContaining({ autoStaked: false }));
+    });
+  });
+
   describe('method: getNomination', () => {
     it('should return the nomination info', async () => {
       const targetAccountId = dsMockUtils.createMockAccountId('someId');

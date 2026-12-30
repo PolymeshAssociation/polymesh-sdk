@@ -147,15 +147,15 @@ describe('bondPolyx procedure', () => {
 
   it('should accept a payee with no Identity', async () => {
     const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, storage);
-    const payee = entityMockUtils.getAccountInstance({ getIdentity: null });
+    const payee = entityMockUtils.getAccountInstance({ getIdentity: null, isEqual: false });
 
     when(stakingRewardDestinationToRawSpy)
       .calledWith({ account: payee }, mockContext)
       .mockReturnValue(rewardDestination);
-    jest.spyOn(actingAccount, 'isEqual').mockReturnValue(false);
 
     const result = await prepareBondPolyx.call(proc, { amount, payee, autoStake: false });
 
+    expect(stakingRewardDestinationToRawSpy).toHaveBeenCalledWith({ account: payee }, mockContext);
     expect(result).toEqual({
       transaction: bondTx,
       args: [rawAmount, rewardDestination],

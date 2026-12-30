@@ -64,49 +64,24 @@ export async function prepareNominateValidators(
     });
   }
 
-  const invalidCommissions = await Promise.all(
-    validators.map(validator => {
-      return validator.staking.getCommission();
-    })
+  const commissions = await Promise.all(
+    validators.map(validator => validator.staking.getCommission())
   );
+  const blocked = validators.filter((_, index) => commissions[index]?.blocked);
 
-  const badValidators = invalidCommissions.reduce(
-    (invalidItems, commission, index) => {
-      if (!commission) {
-        invalidItems.missing.push(index);
-      }
+  if (blocked.length) {
+    /* the chain lets a nominator keep a validator that has blocked nominations since */
+    const nomination = await ledger?.stash.staking.getNomination();
+    const nominated = new Set(nomination?.targets.map(({ address }) => address));
+    const newlyBlocked = blocked.filter(({ address }) => !nominated.has(address));
 
-      if (commission?.blocked) {
-        invalidItems.blocked.push(index);
-      }
-
-      return invalidItems;
-    },
-    { missing: [] as number[], blocked: [] as number[] }
-  );
-
-  if (badValidators.missing.length) {
-    throw new PolymeshError({
-      code: ErrorCode.DataUnavailable,
-      message: 'Commission not found for validator(s)',
-      data: {
-        missingCommissions: badValidators.missing.map(
-          missingIndex => validators[missingIndex]!.address
-        ),
-      },
-    });
-  }
-
-  if (badValidators.blocked.length) {
-    throw new PolymeshError({
-      code: ErrorCode.ValidationError,
-      message: 'Validator(s) have been blocked',
-      data: {
-        blockedValidators: badValidators.blocked.map(
-          blockedIndex => validators[blockedIndex]!.address
-        ),
-      },
-    });
+    if (newlyBlocked.length) {
+      throw new PolymeshError({
+        code: ErrorCode.ValidationError,
+        message: 'Validator(s) have been blocked',
+        data: { blockedValidators: newlyBlocked.map(({ address }) => address) },
+      });
+    }
   }
 
   /* `bonded` stands in for the ledger where the bond is being made in the same batch */
