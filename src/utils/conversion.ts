@@ -165,6 +165,7 @@ import {
   CorporateBallot as MiddlewareCorporateBallot,
   CustomClaimType as MiddlewareCustomClaimType,
   DistributionPayment as MiddlewareDistributionPayment,
+  Era as MiddlewareEra,
   Event as MiddlewareEvent,
   HolderKind,
   Holding,
@@ -180,8 +181,10 @@ import {
   MultiSigProposalVote as MiddlewareMultiSigProposalVote,
   MultiSigSignerStatusEnum,
   Portfolio as MiddlewarePortfolio,
+  Slash as MiddlewareSlash,
   StakingEvent as MiddlewareStakingEvent,
   Subsidy as MiddlewareSubsidy,
+  ValidatorEra as MiddlewareValidatorEra,
   Venue as MiddlewareVenue,
 } from '~/middleware/types';
 import {
@@ -305,10 +308,12 @@ import {
   SignerValue,
   SingleClaimCondition,
   StakingCommission,
+  StakingEraSummary,
   StakingLedger,
   StakingNomination,
   StakingPayee,
   StakingReward,
+  StakingSlash,
   StakingUnlockingEntry,
   StatClaimIssuer,
   StatClaimType,
@@ -329,6 +334,7 @@ import {
   TxGroup,
   TxTag,
   TxTags,
+  ValidatorEraSummary,
   VenueSummary,
   VenueType,
 } from '~/types';
@@ -7094,6 +7100,90 @@ export function middlewareDistributionPaymentToReceivedDistributionPayment(
     paymentDate: new Date(Number(paymentAt)),
     expiryDate:
       expiresAt && expiresAt !== MIDDLEWARE_END_OF_TIME ? new Date(Number(expiresAt)) : null,
+  };
+}
+
+/**
+ * @hidden
+ */
+const optionalPolyx = optionize((amount: string) => new BigNumber(amount).shiftedBy(-6));
+
+/**
+ * @hidden
+ */
+function optionalNumber(value: number | null | undefined): BigNumber | null {
+  // not `optionize`, which passes a zero through as it is
+  return typeof value === 'number' ? new BigNumber(value) : null;
+}
+
+/**
+ * @hidden
+ */
+export function middlewareSlashToStakingSlash(
+  { accountId, validatorId, amount, eraIndex, offenceEraIndex, createdEvent }: MiddlewareSlash,
+  context: Context
+): StakingSlash {
+  return {
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    ...middlewareEventToEventIdentifier(createdEvent!),
+    stash: new Account({ address: accountId }, context),
+    validator: validatorId ? new Account({ address: validatorId }, context) : null,
+    amount: new BigNumber(amount).shiftedBy(-6),
+    era: optionalNumber(eraIndex),
+    offenceEra: optionalNumber(offenceEraIndex),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareEraToStakingEraSummary({
+  eraIndex,
+  validatorPayout,
+  totalStaked,
+  validatorCount,
+  totalPoints,
+  startEvent,
+  endEvent,
+}: MiddlewareEra): StakingEraSummary {
+  return {
+    era: new BigNumber(eraIndex),
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    startedAt: middlewareEventToEventIdentifier(startEvent!),
+    endedAt: optionize(middlewareEventToEventIdentifier)(endEvent),
+    validatorReward: optionalPolyx(validatorPayout),
+    totalStaked: optionalPolyx(totalStaked),
+    validatorCount: optionalNumber(validatorCount),
+    totalPoints: optionalNumber(totalPoints),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareValidatorEraToValidatorEraSummary(
+  {
+    eraIndex,
+    validatorId,
+    ownStake,
+    totalStake,
+    nominatorCount,
+    commission,
+    blocked,
+    points,
+  }: MiddlewareValidatorEra,
+  context: Context
+): ValidatorEraSummary {
+  return {
+    era: new BigNumber(eraIndex),
+    validator: new Account({ address: validatorId }, context),
+    ownStake: new BigNumber(ownStake).shiftedBy(-6),
+    totalStake: new BigNumber(totalStake).shiftedBy(-6),
+    nominatorCount: new BigNumber(nominatorCount),
+    // the chain counts it in parts per billion
+    commission: optionize((value: string) => new BigNumber(value).shiftedBy(-7))(commission),
+    blocked: blocked ?? null,
+    points: optionalNumber(points),
   };
 }
 

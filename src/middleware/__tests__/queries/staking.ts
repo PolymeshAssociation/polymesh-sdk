@@ -1,7 +1,20 @@
 import BigNumber from 'bignumber.js';
+import { print } from 'graphql';
 
-import { stakingRewardsQuery } from '~/middleware/queries/staking';
-import { EventIdEnum, StakingEventsOrderBy } from '~/middleware/types';
+import {
+  erasQuery,
+  slashesQuery,
+  stakingRewardsQuery,
+  stakingRewardTotalsQuery,
+  validatorErasQuery,
+} from '~/middleware/queries/staking';
+import {
+  ErasOrderBy,
+  EventIdEnum,
+  SlashesOrderBy,
+  StakingEventsOrderBy,
+  ValidatorErasOrderBy,
+} from '~/middleware/types';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 
 describe('stakingRewardsQuery', () => {
@@ -76,5 +89,79 @@ describe('stakingRewardsQuery', () => {
     expect(body).toMatch(
       /nodes {\s+stashId\s+identityId\s+amount\s+eraIndex\s+validatorId\s+rewardDestinationAccountId\s+createdEvent {/
     );
+  });
+});
+
+const eraRange = 'eraIndex: {greaterThanOrEqualTo: $eraFrom, lessThanOrEqualTo: $eraTo}';
+
+describe('stakingRewardTotalsQuery', () => {
+  it('should group the rewards of a range of eras by era and validator', () => {
+    const { query, variables } = stakingRewardTotalsQuery({
+      stashId: 'someAddress',
+      eraFrom: 1,
+      eraTo: 2,
+    });
+    const text = print(query);
+
+    expect(text).toContain(eraRange);
+    expect(text).toContain('groupedAggregates(groupBy: [ERA_INDEX, VALIDATOR_ID])');
+    // every variable that is declared must be used
+    expect(text).not.toContain('$start');
+    expect(text).not.toContain('$size');
+    expect(variables).toEqual({
+      stashId: 'someAddress',
+      eraFrom: 1,
+      eraTo: 2,
+      eventId: [EventIdEnum.Reward, EventIdEnum.Rewarded],
+    });
+  });
+});
+
+describe('slashesQuery', () => {
+  it('should read every slash, newest first', () => {
+    const { query, variables } = slashesQuery({}, new BigNumber(1), new BigNumber(2));
+
+    expect(print(query)).toContain('orderBy: [ID_DESC]');
+    expect(print(query)).not.toContain('filter');
+    expect(variables).toEqual({ size: 1, start: 2 });
+  });
+
+  it('should filter by stash, validator and eras', () => {
+    const filters = { accountId: 'stash', validatorId: 'validator', eraFrom: 1, eraTo: 2 };
+    const { query, variables } = slashesQuery(
+      filters,
+      undefined,
+      undefined,
+      SlashesOrderBy.AmountDesc
+    );
+    const text = print(query);
+
+    expect(text).toContain('accountId: {equalTo: $accountId}');
+    expect(text).toContain('validatorId: {equalTo: $validatorId}');
+    expect(text).toContain(eraRange);
+    expect(text).toContain('orderBy: [AMOUNT_DESC, ID_DESC]');
+    expect(variables).toEqual(expect.objectContaining(filters));
+  });
+});
+
+describe('erasQuery & validatorErasQuery', () => {
+  it('should read a range of eras, the latest first', () => {
+    const eras = erasQuery({ eraFrom: 1, eraTo: 2 });
+    const validators = validatorErasQuery({ validatorId: 'validator', eraFrom: 1, eraTo: 2 });
+
+    expect(print(eras.query)).toContain(eraRange);
+    expect(print(eras.query)).toContain('orderBy: [ERA_INDEX_DESC]');
+    expect(print(validators.query)).toContain(eraRange);
+    expect(print(validators.query)).toContain('validatorId: {equalTo: $validatorId}');
+    expect(print(validators.query)).toContain('orderBy: [ERA_INDEX_DESC, VALIDATOR_ID_DESC]');
+  });
+
+  it('should make any other order a total one', () => {
+    expect(print(erasQuery({}, undefined, undefined, ErasOrderBy.TotalStakedAsc).query)).toContain(
+      'orderBy: [TOTAL_STAKED_ASC, ERA_INDEX_ASC]'
+    );
+    expect(
+      print(validatorErasQuery({}, undefined, undefined, ValidatorErasOrderBy.PointsDesc).query)
+    ).toContain('orderBy: [POINTS_DESC, ERA_INDEX_DESC, VALIDATOR_ID_DESC]');
   });
 });

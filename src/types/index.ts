@@ -29,9 +29,11 @@ export {
   AuthTypeEnum,
   CallIdEnum,
   CorporateActionsOrderBy,
+  ClaimsOrderBy,
   CustomClaimTypesOrderBy,
   DistributionPaymentsOrderBy,
   EntryDirection,
+  ErasOrderBy,
   EventIdEnum,
   EventsOrderBy,
   ExtrinsicsOrderBy,
@@ -53,9 +55,11 @@ export {
   PolyxPool,
   PortfoliosOrderBy,
   Scalars,
+  SlashesOrderBy,
   StakingEventsOrderBy,
   SubsidiesOrderBy,
   VenuesOrderBy,
+  ValidatorErasOrderBy,
 } from '~/middleware/types';
 export { ClaimScopeTypeEnum, MiddlewareScope, SettlementDirectionEnum } from '~/middleware/typesV1';
 export { CountryCode, ModuleName, TxTag, TxTags };

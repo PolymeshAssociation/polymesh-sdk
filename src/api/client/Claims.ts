@@ -41,6 +41,7 @@ import {
   bigNumberToU32,
   bytesToString,
   claimTypeInputToMiddlewareClaimTypeDetails,
+  middlewareClaimToClaimData,
   scopeToMiddlewareScope,
   signerToString,
   toCustomClaimTypeWithIdentity,
@@ -174,6 +175,77 @@ export class Claims {
       size,
       start,
     });
+  }
+
+  /**
+   * Retrieve claims as a flat list, the latest first. {@link getIdentitiesWithClaims} groups them by
+   *   target instead, and {@link getTargetingClaims} by issuer
+   *
+   * @param opts.targets - only the claims about these Identities
+   * @param opts.issuers - only the claims these Identities made
+   * @param opts.scope - only the claims with this scope
+   * @param opts.claimTypes - only the claims of these types
+   * @param opts.includeExpired - whether to include expired claims. Defaults to true
+   * @param opts.orderBy - how to order the results. The read's own unique key is appended to whatever
+   *   is passed, so paging cannot repeat or skip a row
+   *
+   * @note supports pagination, and `count` is the number of claims
+   * @note uses the middlewareV2
+   * @note revoked claims are left out. An empty list of targets or issuers matches no claim
+   */
+  public async getClaims(
+    opts: MiddlewarePaginationOptions & {
+      targets?: (string | Identity)[];
+      issuers?: (string | Identity)[];
+      scope?: Scope;
+      claimTypes?: ClaimTypeInput[];
+      includeExpired?: boolean;
+      orderBy?: ClaimsOrderBy | ClaimsOrderBy[];
+    } = {}
+  ): Promise<ResultSet<ClaimData>> {
+    const { context } = this;
+    const {
+      targets,
+      issuers,
+      scope,
+      claimTypes,
+      includeExpired = true,
+      orderBy = [ClaimsOrderBy.CreatedEventIdDesc, ClaimsOrderBy.IdDesc],
+      size,
+      start,
+    } = opts;
+
+    // the query drops a filter with an empty list, and would read every claim
+    if (targets?.length === 0 || issuers?.length === 0) {
+      return { data: [], next: null, count: new BigNumber(0) };
+    }
+
+    const {
+      data: {
+        claims: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'claims'>>(
+      claimsQuery(
+        {
+          dids: targets?.map(signerToString),
+          trustedClaimIssuers: issuers?.map(signerToString),
+          scope: scope ? await scopeToMiddlewareScope(scope, context) : undefined,
+          includeExpired,
+          ...claimTypeInputToMiddlewareClaimTypeDetails(claimTypes),
+        },
+        size,
+        start,
+        orderBy
+      )
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(claim => middlewareClaimToClaimData(claim, context)),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
   }
 
   /**

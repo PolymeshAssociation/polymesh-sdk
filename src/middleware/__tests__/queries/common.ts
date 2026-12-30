@@ -150,6 +150,16 @@ describe('createArgsAndFilters', () => {
     expect(filter).toBe('filter: { stoId: { equalTo: $stoId } }');
   });
 
+  it('should put the comparisons of one column together', () => {
+    const { args, filter } = createArgsAndFilters(
+      { eraIndex: 1, eraFrom: 0 },
+      { eraIndex: 'Int', eraFrom: { type: 'Int', operator: 'greaterThan', column: 'eraIndex' } }
+    );
+
+    expect(args).toContain('$eraIndex: Int!,$eraFrom: Int!');
+    expect(filter).toBe('filter: { eraIndex: { equalTo: $eraIndex,greaterThan: $eraFrom } }');
+  });
+
   it('should accept a comparison other than equalTo', () => {
     const { args, filter } = createArgsAndFilters(
       { amount: '0' },

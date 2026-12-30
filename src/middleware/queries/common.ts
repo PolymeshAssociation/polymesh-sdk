@@ -134,6 +134,10 @@ export interface FilterSpec {
    * GQL comparison to apply. Defaults to `equalTo`
    */
   operator?: string;
+  /**
+   * the column to compare, when the filter is not named after it. Several filters can share one
+   */
+  column?: string;
 }
 
 /**
@@ -149,7 +153,7 @@ export function createArgsAndFilters(
   filter: string;
 } {
   const args: string[] = ['$start: Int', '$size: Int'];
-  const gqlFilters: string[] = [];
+  const conditions = new Map<string, string[]>();
 
   Object.keys(filters).forEach(attribute => {
     /*
@@ -161,12 +165,17 @@ export function createArgsAndFilters(
     }
 
     const spec = typeMap[attribute] ?? {};
-    const { type = 'String', operator = 'equalTo' } =
-      typeof spec === 'string' ? { type: spec } : spec;
+    const {
+      type = 'String',
+      operator = 'equalTo',
+      column = attribute,
+    }: FilterSpec = typeof spec === 'string' ? { type: spec } : spec;
 
     args.push(`$${attribute}: ${type}!`);
-    gqlFilters.push(`${attribute}: { ${operator}: $${attribute} }`);
+    conditions.set(column, [...(conditions.get(column) ?? []), `${operator}: $${attribute}`]);
   });
+
+  const gqlFilters = [...conditions].map(([column, checks]) => `${column}: { ${checks.join()} }`);
 
   return {
     args: `(${args.join()})`,

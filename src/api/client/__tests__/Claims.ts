@@ -98,6 +98,84 @@ describe('Claims Class', () => {
     });
   });
 
+  describe('method: getClaims', () => {
+    const node = {
+      targetId: 'someTarget',
+      issuerId: 'someIssuer',
+      issuanceDate: '1589816265000',
+      lastUpdateDate: '1589816265000',
+      expiry: null,
+      type: ClaimTypeEnum.Accredited,
+      jurisdiction: null,
+      scope: { type: ScopeType.Identity, value: 'someScope' },
+      cddId: null,
+      customClaimTypeId: null,
+    };
+
+    it('should list the claims, the latest first', async () => {
+      dsMockUtils.createApolloQueryMock(
+        claimsQuery({ includeExpired: true }, undefined, undefined, [
+          ClaimsOrderBy.CreatedEventIdDesc,
+          ClaimsOrderBy.IdDesc,
+        ]),
+        { claims: { totalCount: 30, nodes: [node] } }
+      );
+
+      const { data, next, count } = await claims.getClaims();
+
+      expect(data).toEqual([
+        expect.objectContaining({
+          target: expect.objectContaining({ did: 'someTarget' }),
+          issuer: expect.objectContaining({ did: 'someIssuer' }),
+          claim: {
+            type: ClaimType.Accredited,
+            scope: { type: ScopeType.Identity, value: 'someScope' },
+          },
+        }),
+      ]);
+      expect(next).toEqual(new BigNumber(1));
+      expect(count).toEqual(new BigNumber(30));
+    });
+
+    it('should filter and order them', async () => {
+      dsMockUtils.createApolloQueryMock(
+        claimsQuery(
+          {
+            dids: ['someTarget'],
+            trustedClaimIssuers: ['someIssuer'],
+            scope: { type: ScopeType.Identity, value: 'someScope' },
+            claimTypes: [ClaimTypeEnum.Accredited],
+            includeExpired: true,
+          },
+          new BigNumber(1),
+          new BigNumber(0),
+          ClaimsOrderBy.ExpiryAsc
+        ),
+        { claims: { totalCount: 1, nodes: [node] } }
+      );
+
+      const { count } = await claims.getClaims({
+        targets: ['someTarget'],
+        issuers: [entityMockUtils.getIdentityInstance({ did: 'someIssuer' })],
+        scope: { type: ScopeType.Identity, value: 'someScope' },
+        claimTypes: [ClaimType.Accredited],
+        orderBy: ClaimsOrderBy.ExpiryAsc,
+        size: new BigNumber(1),
+        start: new BigNumber(0),
+      });
+
+      expect(count).toEqual(new BigNumber(1));
+    });
+
+    it('should not read every claim when given no targets or issuers', async () => {
+      const none = { data: [], next: null, count: new BigNumber(0) };
+
+      expect(await claims.getClaims({ targets: [] })).toEqual(none);
+      expect(await claims.getClaims({ issuers: [] })).toEqual(none);
+      expect(context.queryMiddleware).not.toHaveBeenCalled();
+    });
+  });
+
   describe('method: getIdentitiesWithClaims', () => {
     beforeAll(() => {
       jest.useFakeTimers();

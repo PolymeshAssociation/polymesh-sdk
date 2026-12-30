@@ -14,9 +14,11 @@ import {
   AssetHoldersOrderBy,
   AssetsOrderBy,
   AssetTransactionsOrderBy,
+  EventIdEnum,
   HoldingsOrderBy,
   NftsOrderBy,
 } from '~/middleware/types';
+import { HolderTransactionDirection } from '~/types';
 import { PaginatedQueryArgs, QueryArgs } from '~/types/utils';
 
 /**
@@ -368,6 +370,36 @@ export interface AssetTransactionFilters {
    * only the transactions an instruction executed when true, and only the others when false
    */
   hasInstruction?: boolean | undefined;
+  /**
+   * only what `holder` and `identityId` received, or only what they sent
+   */
+  direction?: HolderTransactionDirection | undefined;
+  /**
+   * only the transactions made with one of these events. None, or an empty list, reads every one
+   */
+  eventIds?: EventIdEnum[] | undefined;
+}
+
+/**
+ * @hidden
+ *
+ * The clause for the transactions with `$variable` in `column` of either side, or of one side only.
+ *   With a direction, a transfer from the holder to itself is neither. An issuance or a redemption
+ *   has one side only, and the column of the other is null: `distinctFrom` keeps it
+ */
+function transactionSideFilter(
+  column: 'PortfolioId' | 'AccountId' | 'IdentityId',
+  variable: string,
+  direction?: HolderTransactionDirection
+): string {
+  if (!direction) {
+    return `{ or: [{ from${column}: { equalTo: ${variable} } }, { to${column}: { equalTo: ${variable} } }] }`;
+  }
+
+  const [side, other] =
+    direction === HolderTransactionDirection.In ? ['to', 'from'] : ['from', 'to'];
+
+  return `{ ${side}${column}: { equalTo: ${variable} }, ${other}${column}: { distinctFrom: ${variable} } }`;
 }
 
 /**
@@ -386,6 +418,8 @@ export function assetTransactionQuery(
     nonFungible,
     isInternalTransfer,
     hasInstruction,
+    direction,
+    eventIds,
   }: AssetTransactionFilters,
   size?: BigNumber,
   start?: BigNumber,
@@ -425,28 +459,31 @@ export function assetTransactionQuery(
     filters.push(`instructionId: { isNull: ${!hasInstruction} }`);
   }
 
-  if (holder) {
-    const [column, value] =
-      'portfolioId' in holder
-        ? ['PortfolioId', holder.portfolioId]
-        : ['AccountId', holder.accountId];
+  if (eventIds?.length) {
+    args.push('$eventIds: [EventIdEnum!]!');
+    variables.eventIds = eventIds;
+    filters.push('eventId: { in: $eventIds }');
+  }
 
+  if (holder) {
     args.push('$holder: String!');
-    variables.holder = value;
-    sideFilters.push(
-      `{ or: [{ from${column}: { equalTo: $holder } }, { to${column}: { equalTo: $holder } }] }`
-    );
+
+    if ('portfolioId' in holder) {
+      variables.holder = holder.portfolioId;
+      sideFilters.push(transactionSideFilter('PortfolioId', '$holder', direction));
+    } else {
+      variables.holder = holder.accountId;
+      sideFilters.push(transactionSideFilter('AccountId', '$holder', direction));
+    }
   }
 
   if (identityId) {
     args.push('$identityId: String!');
     variables.identityId = identityId;
-    sideFilters.push(
-      '{ or: [{ fromIdentityId: { equalTo: $identityId } }, { toIdentityId: { equalTo: $identityId } }] }'
-    );
+    sideFilters.push(transactionSideFilter('IdentityId', '$identityId', direction));
   }
 
-  // each side condition is an `or`, and an input object can name `or` only once
+  // a side condition can be an `or`, and an input object can name `or` only once
   if (sideFilters.length) {
     filters.push(`and: [${sideFilters.join(', ')}]`);
   }

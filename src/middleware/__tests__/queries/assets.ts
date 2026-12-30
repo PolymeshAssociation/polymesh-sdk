@@ -14,7 +14,13 @@ import {
   nftCollectionHolders,
   nftHoldersQuery,
 } from '~/middleware/queries/assets';
-import { AssetHoldersOrderBy, AssetsOrderBy, AssetTransactionsOrderBy } from '~/middleware/types';
+import {
+  AssetHoldersOrderBy,
+  AssetsOrderBy,
+  AssetTransactionsOrderBy,
+  EventIdEnum,
+} from '~/middleware/types';
+import { HolderTransactionDirection } from '~/types';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 
 describe('assetQuery', () => {
@@ -463,5 +469,35 @@ describe('collectionNftsQuery', () => {
     expect(print(collectionNftsQuery({ assetId: '0x01', portfolioId: 'did/1' }).query)).toContain(
       'holding: {portfolioId: {equalTo: $portfolioId}}'
     );
+  });
+});
+
+describe('assetTransactionQuery by direction and event', () => {
+  const read = (filters: Parameters<typeof assetTransactionQuery>[0]): string =>
+    print(assetTransactionQuery(filters).query);
+
+  it('should keep an issuance, which has no sender, in what an Identity received', () => {
+    expect(read({ identityId: 'did', direction: HolderTransactionDirection.In })).toContain(
+      '{toIdentityId: {equalTo: $identityId}, fromIdentityId: {distinctFrom: $identityId}}'
+    );
+  });
+
+  it('should filter by the side of a portfolio or an Account', () => {
+    expect(
+      read({ holder: { portfolioId: 'did/1' }, direction: HolderTransactionDirection.Out })
+    ).toContain('{fromPortfolioId: {equalTo: $holder}, toPortfolioId: {distinctFrom: $holder}}');
+    expect(
+      read({ holder: { accountId: 'address' }, direction: HolderTransactionDirection.In })
+    ).toContain('{toAccountId: {equalTo: $holder}, fromAccountId: {distinctFrom: $holder}}');
+  });
+
+  it('should filter by a set of events, and by none when the list is empty', () => {
+    const eventIds = [EventIdEnum.Issued, EventIdEnum.Redeemed];
+
+    expect(read({ eventIds })).toContain('eventId: {in: $eventIds}');
+    expect(assetTransactionQuery({ eventIds }).variables).toEqual(
+      expect.objectContaining({ eventIds })
+    );
+    expect(read({ eventIds: [] })).not.toContain('$eventIds');
   });
 });

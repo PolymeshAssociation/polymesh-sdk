@@ -786,4 +786,33 @@ describe('Staking namespace', () => {
       getStakingRewardsSpy.mockRestore();
     });
   });
+
+  describe('methods: getRewardTotals, getSlashes & getValidatorEras', () => {
+    it('should read them for this Account', async () => {
+      const page = { data: [], next: null, count: new BigNumber(0) };
+      const totals = { total: new BigNumber(0), count: new BigNumber(0), breakdown: [] };
+      const opts = { eras: { from: new BigNumber(1) } };
+      const spies = [
+        jest.spyOn(stakingRewardsModule, 'getStakingRewardTotals').mockResolvedValue(totals),
+        jest.spyOn(stakingRewardsModule, 'getSlashes').mockResolvedValue(page),
+        jest.spyOn(stakingRewardsModule, 'getValidatorEras').mockResolvedValue(page),
+      ];
+
+      expect(await staking.getRewardTotals(opts)).toBe(totals);
+      expect(await staking.getSlashes(opts)).toBe(page);
+      expect(await staking.getValidatorEras(opts)).toBe(page);
+      expect(spies.map(spy => spy.mock.calls[0])).toEqual([
+        [mockContext, { stashId: account.address }, opts],
+        [mockContext, account.address, opts],
+        [mockContext, account.address, opts],
+      ]);
+
+      await staking.getRewardTotals();
+      await staking.getSlashes();
+      await staking.getValidatorEras();
+      expect(spies.map(spy => spy.mock.calls[1]![2])).toEqual([{}, {}, {}]);
+
+      spies.forEach(spy => spy.mockRestore());
+    });
+  });
 });

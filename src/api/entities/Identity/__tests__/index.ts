@@ -1482,6 +1482,21 @@ describe('Identity class', () => {
     });
   });
 
+  describe('method: getStakingRewardTotals', () => {
+    it("should add up the rewards of the Identity's stashes", async () => {
+      const identity = new Identity({ did: 'someDid' }, context);
+      const expected = { total: new BigNumber(0), count: new BigNumber(0), breakdown: [] };
+      const totalsSpy = jest
+        .spyOn(stakingRewardsModule, 'getStakingRewardTotals')
+        .mockResolvedValue(expected);
+
+      expect(await identity.getStakingRewardTotals()).toBe(expected);
+      expect(totalsSpy).toHaveBeenCalledWith(context, { identityId: 'someDid' }, {});
+
+      totalsSpy.mockRestore();
+    });
+  });
+
   describe('method: getDistributionPayments', () => {
     const did = 'someDid';
     const node = { targetId: did, amount: '1000000' };

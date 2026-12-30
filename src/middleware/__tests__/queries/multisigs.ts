@@ -130,3 +130,13 @@ describe('multiSigsQuery', () => {
     expect(variables).toEqual(expect.objectContaining({ identityId: 'someDid' }));
   });
 });
+
+describe('multiSigProposalsQuery by ID', () => {
+  it('should read one proposal, zero included', () => {
+    const { query, variables } = multiSigProposalsQuery({ multisigId: 'address', proposalId: 0 });
+
+    expect(print(query)).toContain('$proposalId: Int!');
+    expect(print(query)).toContain('proposalId: {equalTo: $proposalId}');
+    expect(variables).toEqual(expect.objectContaining({ multisigId: 'address', proposalId: 0 }));
+  });
+});

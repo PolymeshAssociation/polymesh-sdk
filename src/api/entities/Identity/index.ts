@@ -8,7 +8,7 @@ import {
 import BigNumber from 'bignumber.js';
 import { chunk, differenceWith, intersectionWith, uniqBy } from 'lodash';
 
-import { getStakingRewards } from '~/api/entities/common/stakingRewards';
+import { getStakingRewards, getStakingRewardTotals } from '~/api/entities/common/stakingRewards';
 import { AssetPermissions } from '~/api/entities/Identity/AssetPermissions';
 import { IdentityAuthorizations } from '~/api/entities/Identity/IdentityAuthorizations';
 import { Portfolios } from '~/api/entities/Identity/Portfolios';
@@ -86,6 +86,7 @@ import {
   Role,
   StakingReward,
   StakingRewardsOptions,
+  StakingRewardTotals,
   SubCallback,
   TargetTreatment,
   UnsubCallback,
@@ -1268,6 +1269,21 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    */
   public getStakingRewards(opts: StakingRewardsOptions = {}): Promise<ResultSet<StakingReward>> {
     return getStakingRewards(this.context, { identityId: this.did }, opts);
+  }
+
+  /**
+   * Add up the staking rewards the chain has paid to the stash Accounts of this Identity, in all and
+   *   by era and validator. A reward counts for the Identity the stash had when it was paid
+   *
+   * @param opts.eras - only the rewards for the eras in this range
+   * @param opts.validator - only the rewards of this validator's payouts
+   *
+   * @note uses the middleware V2
+   */
+  public getStakingRewardTotals(
+    opts: Pick<StakingRewardsOptions, 'eras' | 'validator'> = {}
+  ): Promise<StakingRewardTotals> {
+    return getStakingRewardTotals(this.context, { identityId: this.did }, opts);
   }
 
   /**

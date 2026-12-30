@@ -404,6 +404,20 @@ export interface HistoricNftTransaction extends BaseHistoricAssetTransaction {
 export type HistoricHolderTransaction = HistoricAssetTransaction | HistoricNftTransaction;
 
 /**
+ * Which way a transaction moved an Asset, as seen by its holder
+ */
+export enum HolderTransactionDirection {
+  /**
+   * into the holder, issuances included
+   */
+  In = 'In',
+  /**
+   * out of the holder, redemptions included
+   */
+  Out = 'Out',
+}
+
+/**
  * The options the history of the transactions of a holder is read with
  */
 export type HolderTransactionHistoryOptions = MiddlewarePaginationOptions & {
@@ -431,6 +445,16 @@ export type HolderTransactionHistoryOptions = MiddlewarePaginationOptions & {
    *   such as issuances, redemptions, portfolio movements and direct transfers, when false
    */
   hasInstruction?: boolean;
+  /**
+   * (optional) only what the holder received, or only what it sent. A transfer between two sides of
+   *   the holder itself, such as a portfolio movement in the history of an Identity, is neither
+   */
+  direction?: HolderTransactionDirection;
+  /**
+   * (optional) only the transactions of these kinds, by the event each was made with, such as
+   *   `EventIdEnum.Issued`. An empty list filters nothing out
+   */
+  eventIds?: EventIdEnum[];
   /**
    * (optional) how to order the rows. `id` is the block and the index of the event in it, so it is
    *   chain order. Newest first (`AssetTransactionsOrderBy.IdDesc`) by default

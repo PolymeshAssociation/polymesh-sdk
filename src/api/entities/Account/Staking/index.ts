@@ -3,7 +3,12 @@ import { AccountId, RewardDestination } from '@polkadot/types/interfaces';
 import { PalletStakingNominations, PalletStakingValidatorPrefs } from '@polkadot/types/lookup';
 import BigNumber from 'bignumber.js';
 
-import { getStakingRewards } from '~/api/entities/common/stakingRewards';
+import {
+  getSlashes,
+  getStakingRewards,
+  getStakingRewardTotals,
+  getValidatorEras,
+} from '~/api/entities/common/stakingRewards';
 import { Account, Namespace, PolymeshError } from '~/internal';
 import {
   AccountExposure,
@@ -15,8 +20,13 @@ import {
   StakingPayee,
   StakingReward,
   StakingRewardsOptions,
+  StakingRewardTotals,
+  StakingSlash,
+  StakingSlashesOptions,
   SubCallback,
   UnsubCallback,
+  ValidatorErasOptions,
+  ValidatorEraSummary,
 } from '~/types';
 import {
   accountIdToString,
@@ -415,5 +425,46 @@ export class Staking extends Namespace<Account> {
    */
   public getRewards(opts: StakingRewardsOptions = {}): Promise<ResultSet<StakingReward>> {
     return getStakingRewards(this.context, { stashId: this.parent.address }, opts);
+  }
+
+  /**
+   * Add up the staking rewards the chain has paid to this Account as a stash, in all and by era and
+   *   validator
+   *
+   * @param opts.eras - only the rewards for the eras in this range
+   * @param opts.validator - only the rewards of this validator's payouts
+   *
+   * @note uses the middleware V2
+   */
+  public getRewardTotals(
+    opts: Pick<StakingRewardsOptions, 'eras' | 'validator'> = {}
+  ): Promise<StakingRewardTotals> {
+    return getStakingRewardTotals(this.context, { stashId: this.parent.address }, opts);
+  }
+
+  /**
+   * Retrieve the POLYX the chain has slashed from this Account as a stash, a page at a time, newest
+   *   first by default
+   *
+   * @note uses the middleware V2
+   * @note supports pagination
+   * @note a slash is here once it is applied. A deferred one can still be cancelled until then
+   */
+  public getSlashes(opts: StakingSlashesOptions = {}): Promise<ResultSet<StakingSlash>> {
+    return getSlashes(this.context, this.parent.address, opts);
+  }
+
+  /**
+   * Retrieve the eras this Account was a validator in, with its stake, commission and points in
+   *   each, the latest first by default. {@link getExposure} and {@link getCommission} read one era
+   *   from the chain, which only keeps the recent ones
+   *
+   * @note uses the middleware V2
+   * @note supports pagination
+   */
+  public getValidatorEras(
+    opts: ValidatorErasOptions = {}
+  ): Promise<ResultSet<ValidatorEraSummary>> {
+    return getValidatorEras(this.context, this.parent.address, opts);
   }
 }
