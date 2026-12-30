@@ -5355,6 +5355,35 @@ describe('middlewareAssetTransactionToHistoricHolderTransaction', () => {
 });
 
 describe('middlewareInstructionToHistoricInstruction', () => {
+  it('should leave out of the parties an Account the middleware has no Identity for', () => {
+    const { parties } = middlewareInstructionToHistoricInstruction(
+      {
+        id: '1',
+        createdEvent: { block: { blockId: 1, hash: '0x01', datetime: '2026-01-01T00:00:00' } },
+        status: InstructionStatusEnum.Executed,
+        type: InstructionType.SettleOnAffirmation,
+        legs: {
+          nodes: [
+            {
+              legType: LegTypeEnum.Fungible,
+              assetId: '0x12341234123412341234123412341234',
+              amount: '1000000',
+              fromId: null,
+              fromAccountId: DUMMY_ACCOUNT_ID,
+              toId: 'someDid',
+              toPortfolioId: 'someDid/0',
+            },
+          ],
+        },
+        mediators: [],
+        affirmations: { nodes: [] },
+      } as unknown as Instruction,
+      dsMockUtils.getContextInstance()
+    );
+
+    expect(parties.map(({ did }) => did)).toEqual(['someDid']);
+  });
+
   it('should convert a middleware Instruction object to a HistoricInstruction', () => {
     const instructionId1 = new BigNumber(1);
     const instructionId2 = new BigNumber(2);

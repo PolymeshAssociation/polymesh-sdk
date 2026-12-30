@@ -247,16 +247,17 @@ describe('buildHistoricalInstructionsQueryFilter', () => {
     expect(result.variables.status).toEqual(status);
   });
 
-  it('should find what a party still has to affirm, only while it can be affirmed', async () => {
+  it('should find what an Identity still has to affirm, as custodian or as owner, only while it can be affirmed', async () => {
     const result = await buildHistoricalInstructionsQueryFilter(
       { pendingParty: 'someDid' },
       context
     );
 
     expect(result.args).toBe('($start: Int,$size: Int,$pendingParty: String!)');
-    // a rejected instruction keeps its pending affirmations in the middleware
+    // a rejected instruction keeps its pending affirmations in the middleware, and so does one that
+    //   failed at its end block, which can only be rejected
     expect(result.filter).toBe(
-      'filter: { and: [{ status: { in: [Created, Failed] } }, { affirmations: { some: { isMediator: { equalTo: false }, status: { equalTo: Pending }, identityId: { equalTo: $pendingParty } } } }] }'
+      'filter: { and: [{ or: [{ status: { in: [Created, Locked] } }, { status: { equalTo: Failed }, type: { notEqualTo: SettleOnBlock } }] }, { affirmations: { some: { isMediator: { equalTo: false }, status: { equalTo: Pending }, or: [{ portfolio: { custodianId: { equalTo: $pendingParty } } }, { identityId: { equalTo: $pendingParty }, not: { portfolio: { custodianId: { isNull: false } } } }] } } }] }'
     );
     expect(result.variables).toMatchObject({ pendingParty: 'someDid' });
   });
@@ -274,7 +275,7 @@ describe('buildHistoricalInstructionsQueryFilter', () => {
       .mockReturnValue({ portfolioId: 'otherDid/0' });
 
     const expectedFilter =
-      'filter: { and: [{ status: { in: [Created, Failed] } }, { affirmations: { some: { isMediator: { equalTo: false }, status: { equalTo: Pending }, or: [{ portfolioId: { in: $pendingPortfolios } }, { accountId: { in: $pendingAccounts } }] } } }] }';
+      'filter: { and: [{ or: [{ status: { in: [Created, Locked] } }, { status: { equalTo: Failed }, type: { notEqualTo: SettleOnBlock } }] }, { affirmations: { some: { isMediator: { equalTo: false }, status: { equalTo: Pending }, or: [{ portfolioId: { in: $pendingPortfolios } }, { accountId: { in: $pendingAccounts } }] } } }] }';
 
     let result = await buildHistoricalInstructionsQueryFilter(
       { pendingHolder: ['someAddress', 'otherDid'] },
@@ -308,7 +309,11 @@ describe('buildHistoricalInstructionsQueryFilter', () => {
     const now = new Date('2026-01-01T12:00:00.000Z');
 
     beforeEach(() => {
-      jest.useFakeTimers({ now });
+      // the clock of this computer is a day ahead of the chain's
+      jest.useFakeTimers({ now: now.getTime() + 24 * 60 * 60 * 1000 });
+      dsMockUtils.createQueryMock('timestamp', 'now', {
+        returnValue: dsMockUtils.createMockMoment(new BigNumber(now.getTime())),
+      });
       dsMockUtils.setConstMock('settlement', 'maximumLockPeriod', {
         returnValue: dsMockUtils.createMockU64(new BigNumber(60 * 60 * 1000)),
       });
@@ -334,7 +339,7 @@ describe('buildHistoricalInstructionsQueryFilter', () => {
         '($start: Int,$size: Int,$pendingMediator: String!,$now: Datetime!)'
       );
       expect(result.filter).toBe(
-        'filter: { and: [{ status: { in: [Created, Failed] } }, { affirmations: { some: { isMediator: { equalTo: true }, identityId: { equalTo: $pendingMediator }, or: [{ status: { equalTo: Pending } }, { expiry: { lessThanOrEqualTo: $now } }] } } }] }'
+        'filter: { and: [{ or: [{ status: { in: [Created, Locked] } }, { status: { equalTo: Failed }, type: { notEqualTo: SettleOnBlock } }] }, { affirmations: { some: { isMediator: { equalTo: true }, identityId: { equalTo: $pendingMediator }, or: [{ status: { equalTo: Pending } }, { expiry: { lessThanOrEqualTo: $now } }] } } }] }'
       );
       expect(result.variables).toMatchObject({
         pendingMediator: 'someDid',
@@ -378,6 +383,22 @@ describe('buildHistoricalInstructionsQueryFilter', () => {
         unlockedAfter: '2026-01-01T11:50:00.000',
         lockedBefore: '2026-01-01T10:50:00.000',
       });
+    });
+
+    it('should only read the time of the chain for the filters that need it', async () => {
+      const nowMock = dsMockUtils.createQueryMock('timestamp', 'now', {
+        returnValue: dsMockUtils.createMockMoment(new BigNumber(now.getTime())),
+      });
+      nowMock.mockClear();
+
+      await buildHistoricalInstructionsQueryFilter({ pendingParty: 'someDid' }, context);
+      expect(nowMock).not.toHaveBeenCalled();
+
+      await buildHistoricalInstructionsQueryFilter(
+        { pendingMediator: 'someDid', readyFor: InstructionReadiness.Lock },
+        context
+      );
+      expect(nowMock).toHaveBeenCalledTimes(1);
     });
 
     it('should declare what two filters share only once', async () => {

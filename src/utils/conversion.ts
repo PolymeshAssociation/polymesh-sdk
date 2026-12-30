@@ -5190,7 +5190,8 @@ export function middlewareInstructionToHistoricInstruction(
   const holderAffirmations = affirmations.filter(({ isMediator }) => !isMediator);
   // the sides of an off-chain leg have no affirmation, and a receipt can be claimed by anyone
   const parties = new Set([
-    ...legs.flatMap(({ fromId, toId }) => [fromId!, toId!]),
+    // the middleware has no Identity for an Account it can't resolve to one
+    ...legs.flatMap(({ fromId, toId }) => [fromId, toId]).filter((did): did is string => !!did),
     ...holderAffirmations.map(({ identityId }) => identityId),
   ]);
 

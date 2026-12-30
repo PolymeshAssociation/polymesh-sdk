@@ -336,11 +336,11 @@ export interface HistoricalInstructionFilters extends MiddlewarePaginationOption
    */
   party?: string | Identity;
   /**
-   * An Identity that still has to affirm, for at least one of its portfolios or Accounts. Only
-   *   Instructions that can still be affirmed are matched
+   * An Identity that still has to affirm, for at least one of its Accounts or the portfolios in its
+   *   custody. Only Instructions that can still be affirmed are matched
    *
-   * @note this goes by who owns the portfolio, not by its custodian. To find what a custodian has
-   *   to affirm, pass the portfolios in its custody as `pendingHolder`
+   * @note a portfolio is in the custody of its owner, unless it was given to another Identity. The
+   *   owner can't affirm for it then, so only its custodian is matched
    * @note an off-chain leg is affirmed with a receipt and not by a holder, so an Instruction that
    *   only waits for receipts is not matched
    */
@@ -353,7 +353,8 @@ export interface HistoricalInstructionFilters extends MiddlewarePaginationOption
   pendingHolder?: AssetHolderLike | AssetHolderLike[];
   /**
    * A mediator that still has to affirm, or whose affirmation has expired. Only Instructions that
-   *   can still be affirmed are matched
+   *   can still be affirmed are matched, which includes locked ones: they can only be locked again
+   *   with affirmations that have not expired
    */
   pendingMediator?: string | Identity;
   /**

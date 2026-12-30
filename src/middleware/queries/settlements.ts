@@ -27,6 +27,7 @@ import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 import {
   assetHolderLikeToMiddlewareHolder,
   bigNumberToMiddlewareSequenceId,
+  momentToDate,
   u64ToBigNumber,
 } from '~/utils/conversion';
 import {
@@ -459,9 +460,10 @@ interface InstructionConditions {
 
 /**
  * The instructions that can still be affirmed. A rejected one keeps its pending affirmations in the
- *   middleware
+ *   middleware, and so does one that failed at its end block, which can only be rejected. A mediator
+ *   can affirm a locked one again, which it has to if its affirmation expires before a relock
  */
-const affirmableClause = `{ status: { in: [${InstructionStatusEnum.Created}, ${InstructionStatusEnum.Failed}] } }`;
+const affirmableClause = `{ or: [{ status: { in: [${InstructionStatusEnum.Created}, ${InstructionStatusEnum.Locked}] } }, { status: { equalTo: ${InstructionStatusEnum.Failed} }, type: { notEqualTo: ${InstructionTypeEnum.SettleOnBlock} } }] }`;
 
 /**
  * @hidden
@@ -470,6 +472,23 @@ const affirmableClause = `{ status: { in: [${InstructionStatusEnum.Created}, ${I
  */
 function middlewareMoment(time: number): { type: string; value: string } {
   return { type: 'Datetime!', value: new Date(time).toISOString().replace(/Z$/, '') };
+}
+
+/**
+ * @hidden
+ *
+ * The time by the chain, which is what it compares locks and expiries with. This computer's clock can
+ *   be off. It is only read for the filters that compare with it, and 0 for the rest
+ */
+async function chainTime(
+  { readyFor, pendingMediator }: HistoricalInstructionFilters,
+  context: Context
+): Promise<number> {
+  if (!readyFor && !pendingMediator) {
+    return 0;
+  }
+
+  return momentToDate(await context.polymeshApi.query.timestamp.now()).getTime();
 }
 
 /**
@@ -488,8 +507,9 @@ function pendingAffirmationConditions(
   const holderPending = `isMediator: { equalTo: false }, ${pendingStatus}`;
 
   if (pendingParty) {
+    // the chain asks a portfolio's custodian to affirm, and its owner only if it has none
     clauses.push(
-      `{ affirmations: { some: { ${holderPending}, identityId: { equalTo: $pendingParty } } } }`
+      `{ affirmations: { some: { ${holderPending}, or: [{ portfolio: { custodianId: { equalTo: $pendingParty } } }, { identityId: { equalTo: $pendingParty }, not: { portfolio: { custodianId: { isNull: false } } } }] } } }`
     );
     variables.pendingParty = { type: 'String!', value: asDid(pendingParty) };
   }
@@ -689,7 +709,7 @@ export const buildHistoricalInstructionsQueryFilter = async (
     baseFilter.push(`legs: { some: { ${legsFilter.join(', ')} } }`);
   }
 
-  const now = Date.now();
+  const now = await chainTime(filters, context);
   const conditions = [
     pendingAffirmationConditions(filters, now, context),
     ...(readyFor ? [await readinessConditions(readyFor, now, context)] : []),
