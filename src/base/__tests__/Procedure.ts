@@ -289,6 +289,34 @@ describe('Procedure class', () => {
       });
     });
 
+    it('should only check whether the Account is frozen if the procedure acts for its Identity', async () => {
+      const isFrozen = jest.fn().mockResolvedValue(true);
+      const account = entityMockUtils.getAccountInstance();
+      context.getSigningAccount.mockReturnValue({
+        ...account,
+        isFrozen,
+      } as unknown as ReturnType<typeof context.getSigningAccount>);
+
+      const isReportedFrozen = async (authorization: ProcedureAuthorization): Promise<boolean> => {
+        const { accountFrozen } = await new Procedure<void, void>(
+          jest.fn(),
+          authorization
+        ).checkAuthorization(undefined, context);
+
+        return accountFrozen;
+      };
+
+      await expect(isReportedFrozen({ permissions: true })).resolves.toBe(false);
+      await expect(isReportedFrozen({ signerPermissions: true })).resolves.toBe(false);
+      expect(isFrozen).not.toHaveBeenCalled();
+
+      await expect(isReportedFrozen({})).resolves.toBe(true);
+      await expect(isReportedFrozen({ roles: true })).resolves.toBe(true);
+      await expect(
+        isReportedFrozen({ permissions: true, signerPermissions: { transactions: [] } })
+      ).resolves.toBe(true);
+    });
+
     it('should throw an error if the Procedure requires permissions over more than one Asset', () => {
       const prepareFunc = jest.fn();
       const authFunc = jest.fn();

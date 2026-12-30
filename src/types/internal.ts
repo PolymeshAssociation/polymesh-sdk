@@ -374,6 +374,9 @@ export interface ProcedureAuthorization {
   /**
    * general permissions that apply to both Secondary Key Accounts and External
    *   Agent Identities. Overridden by `signerPermissions` and `agentPermissions` respectively
+   *
+   * @note give `true` only for transactions the chain accepts from an Account with no Identity. An Account that is frozen can
+   *   run those, so its freeze is not checked. It is if this and `signerPermissions` are left out
    */
   permissions?: SimplePermissions | true | string | undefined;
   /**

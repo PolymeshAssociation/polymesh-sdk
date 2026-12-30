@@ -78,7 +78,8 @@ export interface ProcedureAuthorizationStatus {
    */
   roles: CheckRolesResult;
   /**
-   * whether the Account is frozen (i.e. can't perform any transactions)
+   * whether the Account is frozen, so it can't run the Procedure. Always `false` for one that doesn't act for the Identity, such as
+   *   a transfer of the Account's own POLYX, staking or a subsidy, as the chain accepts those from a frozen Account
    */
   accountFrozen: boolean;
   /**

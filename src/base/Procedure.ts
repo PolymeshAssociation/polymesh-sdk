@@ -343,6 +343,13 @@ export class Procedure<Args = void, ReturnValue = void, Storage = Record<string,
 
     const account = this._signerMultiSig || ctx.getSigningAccount();
 
+    /*
+     * the chain only looks at a freeze where a call acts for the Identity, and `true` says it doesn't.
+     *   Permissions that were left out say nothing, so the freeze is still checked
+     */
+    const needsNoIdentity =
+      (checkAuthorizationResult.signerPermissions ?? checkAuthorizationResult.permissions) === true;
+
     const [
       { rolesResult, agentPermissionsResult, noIdentity },
       hasSignerPermissions,
@@ -351,7 +358,9 @@ export class Procedure<Args = void, ReturnValue = void, Storage = Record<string,
       this.checkRolesAndAgentPermissions(account, { roles, agentPermissions }, opts?.skipChecks),
       this.checkSignerPermissions(account, signerPermissions, skipSignerPermissionsCheck),
       // a MultiSig signer is not frozen with its MultiSig's Identity, except when it proposes
-      skipAccountFrozenCheck || ctx.actsAsSigningKey ? false : account.isFrozen(),
+      skipAccountFrozenCheck || ctx.actsAsSigningKey || needsNoIdentity
+        ? false
+        : account.isFrozen(),
     ]);
 
     return {
