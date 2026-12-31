@@ -346,6 +346,9 @@ export class Polymesh {
    *   the first Asset before the second creation. The results of the other creations are also the first Asset
    * @note prepare the creation of an Asset just before batching it. If the Account creates another Asset in between, that Asset has the ID, and
    *   the steps that use it can fail, or act on that Asset without an error
+   * @note if the list has a single {@link base/PolymeshTransaction!PolymeshTransaction}, the result is also one, not a batch. Its type is only known to be
+   *   a batch if the list is known to have two or more. Otherwise, use `isPolymeshTransactionBatch` before
+   *   reading what only a batch has, such as `transactions`
    * @note a list that is too large for one transaction is never included in a block. Use {@link splitForBatching} to divide it
    * @note for a MultiSig signer to run a batch as its own Account, pass `actAsSigningKey: true` both here and when preparing each transaction
    */
