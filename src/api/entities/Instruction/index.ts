@@ -1,7 +1,9 @@
+import { DispatchError } from '@polkadot/types/interfaces/system';
 import {
   PolymeshPrimitivesSettlementInstructionStatus,
   PolymeshPrimitivesSettlementLeg,
 } from '@polkadot/types/lookup';
+import { Vec } from '@polkadot/types-codec';
 import { hexAddPrefix, hexStripPrefix, stringToHex, u8aToHex } from '@polkadot/util';
 import BigNumber from 'bignumber.js';
 
@@ -10,6 +12,7 @@ import {
   HistoricInstructionEvent,
   InstructionAffirmation,
   InstructionDetails,
+  InstructionExecutionError,
   InstructionRelockStatus,
   InstructionStatus,
   InstructionStatusResult,
@@ -67,6 +70,7 @@ import {
   ResultSet,
   SignerKeyRingType,
   SubCallback,
+  TransferError,
   UnsubCallback,
 } from '~/types';
 import { InstructionStatus as InternalInstructionStatus } from '~/types/internal';
@@ -77,6 +81,7 @@ import {
   balanceToBigNumber,
   bigNumberToU64,
   dateToMoment,
+  executionReportToErrors,
   identityIdToString,
   instructionMemoToString,
   mediatorAffirmationStatusToStatus,
@@ -1420,6 +1425,45 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
     const rawLegStatus = await settlement.instructionLegStatus(rawId, rawLegId);
 
     return meshLegStatusToLegStatus(rawLegStatus, context);
+  }
+
+  /**
+   * Retrieve the reasons the chain finds, in its current state, not to execute this Instruction
+   *
+   * @note an empty list does not guarantee that the Instruction will execute. The chain checks each leg
+   *   by itself, against the balances and investor counts of now, but executes the legs in order. Two
+   *   legs that each pass can together break a limit on the number of investors, and a leg reported
+   *   here can pass once an earlier one has made room for it
+   * @note not checked: who executes the Instruction, whether its end block was reached, and whether
+   *   one made with `endAfterLock` has been locked, without which the chain won't execute it
+   * @note the reasons are those of the Instruction as a whole, and are not told apart by leg. Check a
+   *   leg by itself with `asset.settlements.canTransfer()`
+   * @note tokens and NFTs that are locked count as available, since an affirmed leg locks its own. For
+   *   a sender that has yet to affirm, `canTransfer()` says whether they are free
+   * @note an Instruction locked for execution is reported as `InvalidInstructionStatusForExecution`,
+   *   although a mediator can execute it until its lock lapses (see {@link getLockedInfo}). The chain
+   *   checks less when executing one, so other reasons may not stop it either
+   * @note on Polymesh 8.1.1, tokens or a holder that an Asset agent has frozen are not reported, though
+   *   the chain refuses the transfer
+   */
+  public async getExecutionReport(): Promise<
+    (TransferError | InstructionExecutionError | string)[]
+  > {
+    const {
+      id,
+      context,
+      context: {
+        polymeshApi: {
+          call: { settlementApi },
+        },
+      },
+    } = this;
+
+    const rawReport = await settlementApi.getExecuteInstructionReport<Vec<DispatchError>>(
+      bigNumberToU64(id, context)
+    );
+
+    return executionReportToErrors(rawReport, context);
   }
 
   /**

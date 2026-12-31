@@ -43,12 +43,14 @@ import {
   AffirmationStatus,
   FungibleLeg,
   InstructionAffirmationOperation,
+  InstructionExecutionError,
   InstructionStatus,
   InstructionType,
   LegStatusType,
   NftLeg,
   OffChainLeg,
   SignerKeyRingType,
+  TransferError,
   UnsubCallback,
 } from '~/types';
 import { InstructionStatus as InternalInstructionStatus } from '~/types/internal';
@@ -2272,6 +2274,28 @@ describe('Instruction class', () => {
         expect(result[0]!.expiry).toBeUndefined();
         expect(result[0]!.identity.did).toEqual(mediatorDid1);
       });
+    });
+  });
+
+  describe('method: getExecutionReport', () => {
+    it('should return the errors in the report of the chain', async () => {
+      const rawReport = dsMockUtils.createMockVec();
+      jest.spyOn(utilsConversionModule, 'bigNumberToU64').mockReturnValue(rawId);
+      const errors = [InstructionExecutionError.UnauthorizedVenue, TransferError.TransfersFrozen];
+
+      const reportMock = dsMockUtils.createCallMock(
+        'settlementApi',
+        'getExecuteInstructionReport',
+        { returnValue: rawReport }
+      );
+      const executionReportToErrorsSpy = jest
+        .spyOn(utilsConversionModule, 'executionReportToErrors')
+        .mockReturnValue(errors);
+
+      await expect(instruction.getExecutionReport()).resolves.toEqual(errors);
+
+      expect(reportMock).toHaveBeenCalledWith(rawId);
+      expect(executionReportToErrorsSpy).toHaveBeenCalledWith(rawReport, context);
     });
   });
 
