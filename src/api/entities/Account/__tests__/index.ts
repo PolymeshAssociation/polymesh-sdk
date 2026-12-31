@@ -1865,6 +1865,47 @@ describe('Account class', () => {
       expect(count).toEqual(new BigNumber(7));
     });
 
+    it('should read no more than the middleware returns at once, so that no page leaves any out', async () => {
+      const allowances = Array.from({ length: 100 }, () => ({
+        assetId,
+        ownerId: 'owner',
+        amount: '5000000',
+        totalSpent: '0',
+        createdEvent: event(1),
+      }));
+      const mock = dsMockUtils.createApolloQueryMock(receivedApprovalCountsQuery(address), {
+        assetAllowances: { totalCount: 150 },
+        nftApprovals: { totalCount: 50 },
+        nftOperatorApprovals: { totalCount: 0 },
+      });
+
+      when(mock)
+        .calledWith(
+          receivedApprovalsQuery({
+            spenderId: address,
+            allowanceSize: 100,
+            allowanceStart: 0,
+            nftSize: 1,
+            nftStart: 0,
+            operatorSize: 1,
+            operatorStart: 0,
+          })
+        )
+        .mockResolvedValue({
+          data: {
+            assetAllowances: { nodes: allowances },
+            nftApprovals: { nodes: [token(4)] },
+            nftOperatorApprovals: { nodes: [] },
+          },
+        });
+
+      const { data, next } = await account.getReceivedApprovals({ size: new BigNumber(200) });
+
+      expect(data).toHaveLength(100);
+      expect(data.every(({ type }) => type === ReceivedApprovalType.Allowance)).toBe(true);
+      expect(next).toEqual(new BigNumber(100));
+    });
+
     it('should leave out a kind of approval that the page does not reach', async () => {
       const allowance = { assetId, ownerId: 'owner', createdEvent: event(1) };
       const counts = dsMockUtils.createApolloQueryMock(receivedApprovalCountsQuery(address), {

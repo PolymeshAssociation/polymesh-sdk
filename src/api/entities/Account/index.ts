@@ -78,7 +78,12 @@ import {
 } from '~/types';
 import { Ensured, tuple } from '~/types/utils';
 import { hexToUuid } from '~/utils';
-import { ASSET_ID_PREFIX, DEFAULT_GQL_PAGE_SIZE, UNLIMITED_ALLOWANCE } from '~/utils/constants';
+import {
+  ASSET_ID_PREFIX,
+  DEFAULT_GQL_PAGE_SIZE,
+  MAX_MIDDLEWARE_PAGE_SIZE,
+  UNLIMITED_ALLOWANCE,
+} from '~/utils/constants';
 import {
   accountIdToString,
   addressToKey,
@@ -972,8 +977,10 @@ export class Account extends Entity<UniqueIdentifiers, string> {
    *   fungible Assets, single NFTs and whole collections, with the owner of each
    *
    * @note uses the middlewareV2
-   * @note supports pagination
-   * @note the allowances come first, then the NFTs, then the collections, each with the latest first
+   * @note supports pagination. A page has at most 100 entries, whatever `size` asks for
+   * @note the allowances come first, then the NFTs, then the collections, each with the latest first.
+   *   An allowance is placed by when its owner first gave this Account one for the Asset, so one that was
+   *   given again after a while is not at the top
    * @note every entry returned is live, but that doesn't mean it can be used in full: an owner can
    *   approve more than it holds
    */
@@ -981,7 +988,11 @@ export class Account extends Entity<UniqueIdentifiers, string> {
     opts: MiddlewarePaginationOptions = {}
   ): Promise<ResultSet<ReceivedApproval>> {
     const { address, context } = this;
-    const size = opts.size?.toNumber() ?? DEFAULT_GQL_PAGE_SIZE;
+    // the middleware caps each kind at this many rows, so a larger page would leave some out
+    const size = Math.min(
+      opts.size?.toNumber() ?? DEFAULT_GQL_PAGE_SIZE,
+      MAX_MIDDLEWARE_PAGE_SIZE.toNumber()
+    );
     const start = opts.start?.toNumber() ?? 0;
 
     const { data: counts } = await context.queryMiddleware<
