@@ -1,4 +1,3 @@
-import { ApolloQueryResult } from '@apollo/client/core';
 import { Option, StorageKey, u64, Vec } from '@polkadot/types';
 import { AccountId32 } from '@polkadot/types/interfaces';
 import {
@@ -1183,26 +1182,11 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
     const { includeVoted } = opts;
     const now = new Date().toISOString();
 
-    const nodes: MiddlewareCorporateBallot[] = [];
-    let start: BigNumber | null = new BigNumber(0);
-
-    while (start) {
-      const page: Promise<ApolloQueryResult<Ensured<Query, 'corporateBallots'>>> =
-        context.queryMiddleware(
-          openBallotsQuery({ identityId: did, now, includeVoted }, MAX_PAGE_SIZE, start)
-        );
-      // each page starts where the one before ended
-      const { data } = await page; // NOSONAR
-      const { corporateBallots } = data;
-
-      nodes.push(...corporateBallots.nodes);
-      const next = calculateNextKey(
-        new BigNumber(corporateBallots.totalCount),
-        corporateBallots.nodes.length,
-        start
-      );
-      start = next ? new BigNumber(next) : null;
-    }
+    const nodes = await queryAllMiddlewarePages(
+      context,
+      (size, start) => openBallotsQuery({ identityId: did, now, includeVoted }, size, start),
+      'corporateBallots'
+    );
 
     const ballots = nodes
       // the middleware has no Corporate Action for a Ballot when it did not index its creation
@@ -1248,9 +1232,21 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    *
    * What this Identity can vote with in a Ballot. The chain uses the balance at the record date, or
    *   the current one for as long as its Checkpoint does not exist
+   *
+   * @note zero if the Corporate Action was removed and the middleware has not processed that yet
    */
   private async getVotingPower(ballot: CorporateBallot): Promise<BigNumber> {
-    const checkpoint = await ballot.checkpoint();
+    let checkpoint;
+
+    try {
+      checkpoint = await ballot.checkpoint();
+    } catch (err) {
+      if (err instanceof PolymeshError && err.code === ErrorCode.DataUnavailable) {
+        return new BigNumber(0);
+      }
+
+      throw err;
+    }
 
     return checkpoint instanceof Checkpoint
       ? checkpoint.balance({ identity: this })

@@ -1,10 +1,18 @@
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
-import { Checkpoint, CheckpointSchedule, Context, CorporateBallot, Identity } from '~/internal';
+import {
+  Checkpoint,
+  CheckpointSchedule,
+  Context,
+  CorporateBallot,
+  Identity,
+  PolymeshError,
+} from '~/internal';
 import { openBallotsQuery } from '~/middleware/queries/corporateActions';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
-import { MAX_PAGE_SIZE } from '~/utils/constants';
+import { ErrorCode } from '~/types';
+import { MAX_MIDDLEWARE_PAGE_SIZE } from '~/utils/constants';
 
 describe('Identity class: getPendingBallots', () => {
   const did = 'someDid';
@@ -89,7 +97,7 @@ describe('Identity class: getPendingBallots', () => {
     dsMockUtils.createApolloQueryMock(
       openBallotsQuery(
         { identityId: did, now: now.toISOString(), includeVoted },
-        MAX_PAGE_SIZE,
+        MAX_MIDDLEWARE_PAGE_SIZE,
         new BigNumber(start)
       ),
       { corporateBallots: { nodes, totalCount } }
@@ -144,15 +152,17 @@ describe('Identity class: getPendingBallots', () => {
   });
 
   it('should read every page, and the ones voted in when asked to', async () => {
-    const page = Array.from({ length: MAX_PAGE_SIZE.toNumber() }, (_, id) => node(id, everyone));
+    const page = Array.from({ length: MAX_MIDDLEWARE_PAGE_SIZE.toNumber() }, (_, id) =>
+      node(id, everyone)
+    );
     const mock = mockPage(page, page.length + 1, 0, true);
 
     when(mock)
       .calledWith(
         openBallotsQuery(
           { identityId: did, now: now.toISOString(), includeVoted: true },
-          MAX_PAGE_SIZE,
-          MAX_PAGE_SIZE
+          MAX_MIDDLEWARE_PAGE_SIZE,
+          MAX_MIDDLEWARE_PAGE_SIZE
         )
       )
       .mockResolvedValue({
@@ -166,6 +176,39 @@ describe('Identity class: getPendingBallots', () => {
     expect(ballots).toHaveLength(page.length + 1);
     expect(ballots[0]!.hasVoted).toBe(false);
     expect(ballots[page.length]!.hasVoted).toBe(true);
+  });
+
+  it('should leave out a Ballot whose Corporate Action has just been removed', async () => {
+    mockPage([node(1, everyone), node(2, everyone)], 2);
+    checkpointSpy.mockRejectedValueOnce(
+      new PolymeshError({ code: ErrorCode.DataUnavailable, message: 'It no longer exists' })
+    );
+
+    const ballots = await identity.getPendingBallots();
+
+    expect(ballots.map(({ ballot: { id } }) => id.toNumber())).toEqual([2]);
+  });
+
+  it('should let any other error through', async () => {
+    const message = 'disconnected';
+    const errors = [
+      new Error(message),
+      new PolymeshError({ code: ErrorCode.UnexpectedError, message }),
+    ];
+
+    for (const error of errors) {
+      mockPage([node(1, everyone)], 1);
+      checkpointSpy.mockRejectedValueOnce(error);
+      await expect(identity.getPendingBallots()).rejects.toThrow(message);
+    }
+  });
+
+  it('should stop if the middleware returns fewer Ballots than it counts', async () => {
+    mockPage([], 5);
+
+    await expect(identity.getPendingBallots()).rejects.toThrow(
+      'The middleware returned fewer rows than it reported'
+    );
   });
 
   it('should return nothing when no Ballot is open', async () => {
