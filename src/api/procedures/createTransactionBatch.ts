@@ -57,7 +57,7 @@ const getEarliestExpiry = (transactions: readonly PolymeshTransactionBase[]): Da
  *
  * @throws if a step after the second creation names that ID
  */
-async function assertStepsNameTheirOwnAsset(
+export async function assertStepsNameTheirOwnAsset(
   { processedTransactions, tags }: Storage,
   context: Context
 ): Promise<void> {

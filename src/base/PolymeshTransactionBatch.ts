@@ -98,8 +98,16 @@ export class PolymeshTransactionBatch<
     return this.wrapProposalIfNeeded(baseTx);
   }
 
-  // eslint-disable-next-line require-jsdoc
-  protected getBaseTransaction(): SubmittableExtrinsic<'promise', ISubmittableResult> {
+  /**
+   * @hidden
+   *
+   * @param start - index of the first transaction to batch. Defaults to the first of all
+   * @param end - index after the last transaction to batch. Defaults to the last of all
+   */
+  protected getBaseTransaction(
+    start?: number,
+    end?: number
+  ): SubmittableExtrinsic<'promise', ISubmittableResult> {
     const {
       context: {
         polymeshApi: {
@@ -109,7 +117,7 @@ export class PolymeshTransactionBatch<
     } = this;
 
     return utility.batchAll(
-      this.transactionData.map(({ transaction, args }) => transaction(...args))
+      this.transactionData.slice(start, end).map(({ transaction, args }) => transaction(...args))
     );
   }
 

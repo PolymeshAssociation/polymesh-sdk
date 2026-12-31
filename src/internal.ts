@@ -172,6 +172,7 @@ export { waivePermissions } from '~/api/procedures/waivePermissions';
 export { quitSubsidy, QuitSubsidyParams } from '~/api/procedures/quitSubsidy';
 export { modifyAllowance, ModifyAllowanceParams } from '~/api/procedures/modifyAllowance';
 export { createTransactionBatch } from '~/api/procedures/createTransactionBatch';
+export { splitForBatching } from '~/api/procedures/splitForBatching';
 export { createMultiSigAccount } from '~/api/procedures/createMultiSig';
 export { acceptPrimaryKeyRotation } from '~/api/procedures/acceptPrimaryKeyRotation';
 export { addAssetMediators } from '~/api/procedures/addAssetMediators';

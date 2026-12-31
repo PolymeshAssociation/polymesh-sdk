@@ -4,7 +4,8 @@ import { SigningManager } from '@polymeshassociation/signing-manager-types';
 import { when } from 'jest-when';
 
 import { Polymesh } from '~/api/client/Polymesh';
-import { PolymeshError, PolymeshTransactionBatch } from '~/internal';
+import * as splitForBatchingModule from '~/api/procedures/splitForBatching';
+import { PolymeshError, PolymeshTransaction, PolymeshTransactionBatch } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { ErrorCode, TransactionArray } from '~/types';
 import * as internalUtils from '~/utils/internal';
@@ -497,6 +498,26 @@ describe('Polymesh Class', () => {
       });
 
       expect(tx).toBe(expectedTransaction);
+    });
+  });
+
+  describe('method: splitForBatching', () => {
+    it('should return the groups the transactions are divided into', async () => {
+      const polymesh = await Polymesh.connect({ nodeUrl: 'wss://some.url' });
+      const context = dsMockUtils.getContextInstance();
+
+      const transactions = ['foo', 'bar'] as unknown as PolymeshTransaction<void>[];
+      const opts = { signingAccount: 'someAddress' };
+      const groups = [['foo'], ['bar']] as unknown as PolymeshTransaction<void>[][];
+
+      const splitSpy = jest
+        .spyOn(splitForBatchingModule, 'splitForBatching')
+        .mockResolvedValue(groups);
+
+      await expect(polymesh.splitForBatching({ transactions }, opts)).resolves.toBe(groups);
+      expect(splitSpy).toHaveBeenCalledWith({ transactions }, context, opts);
+
+      splitSpy.mockRestore();
     });
   });
 });

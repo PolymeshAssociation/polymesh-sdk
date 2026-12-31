@@ -119,8 +119,33 @@ const createReplacementSignature = (fullMatch, funcName, type) => {
   return replacementContent + blankLines;
 };
 
-const createReplacementImport = (_, importStatement) =>
-  `${importStatement}import { CreateTransactionBatchParams, GenericPolymeshTransaction, ProcedureOpts } from '~/types';\n`;
+const signatureTypes = [
+  'CreateTransactionBatchParams',
+  'GenericPolymeshTransaction',
+  'ProcedureOpts',
+];
+
+/**
+ * Get the names that a file already imports
+ */
+const getImportedNames = fileContent =>
+  ts
+    .createSourceFile('temp', fileContent)
+    .statements.filter(ts.isImportDeclaration)
+    .flatMap(({ importClause }) => importClause?.namedBindings?.elements ?? [])
+    .map(({ name }) => name.text);
+
+/**
+ * Add the types used in the replaced signatures, leaving out those the file imports itself
+ */
+const createReplacementImport = (match, importStatement, _offset, fileContent) => {
+  const importedNames = getImportedNames(fileContent);
+  const missingTypes = signatureTypes.filter(name => !importedNames.includes(name));
+
+  return missingTypes.length
+    ? `${importStatement}import { ${missingTypes.join(', ')} } from '~/types';\n`
+    : match;
+};
 
 const results = replace.sync({
   files: 'src/**/*.ts',
