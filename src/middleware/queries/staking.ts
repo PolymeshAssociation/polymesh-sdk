@@ -117,11 +117,13 @@ export interface StakingRewardTotalsResponse {
   stakingEvents: {
     totalCount: number;
     aggregates: { sum: { amount: string | null } };
+  };
+  /**
+   * the rewards with both an era and a validator
+   */
+  attributed: {
     groupedAggregates: {
-      /**
-       * the era and the validator, each null for the rewards with none
-       */
-      keys: [string | null, string | null];
+      keys: [era: string, validator: string];
       sum: { amount: string };
     }[];
   };
@@ -131,19 +133,23 @@ export interface StakingRewardTotalsResponse {
  * @hidden
  *
  * Add up the staking rewards of a stash or of an Identity, in all and by era and validator
+ *
+ * @note the middleware rejects a query that groups by a null, so the rewards with no era or validator,
+ *   such as those before 7.0, are only in the overall sum
  */
 export function stakingRewardTotalsQuery(
   filters: StakingRewardFilters
 ): QueryOptions<StakingRewardFilters & { eventId: EventIdEnum[] }> {
   const rewardFilters = { ...filters, eventId: [EventIdEnum.Reward, EventIdEnum.Rewarded] };
-  const { args, filter } = createArgsAndFilters(rewardFilters, {
-    ...rewardFilterTypes,
-    ...eraFilterTypes,
+  const typeMap = { ...rewardFilterTypes, ...eraFilterTypes };
+  const { args, filter } = createArgsAndFilters(rewardFilters, typeMap, { paged: false });
+  const { filter: attributedFilter } = createArgsAndFilters(rewardFilters, typeMap, {
+    clauses: ['and: [{ eraIndex: { isNull: false } }, { validatorId: { isNull: false } }]'],
   });
 
   const query = gql`
     query StakingRewardTotalsQuery
-      ${args.replace('($start: Int,$size: Int,', '(')}
+      ${args}
      {
       stakingEvents(${filter}) {
         totalCount
@@ -152,6 +158,8 @@ export function stakingRewardTotalsQuery(
             amount
           }
         }
+      }
+      attributed: stakingEvents(${attributedFilter}) {
         groupedAggregates(groupBy: [ERA_INDEX, VALIDATOR_ID]) {
           keys
           sum {

@@ -136,20 +136,28 @@ export async function getStakingRewardTotals(
     stakingRewardTotalsQuery({ ...filters, ...rewardFilters(context, opts) })
   );
   const {
-    stakingEvents: { totalCount, aggregates, groupedAggregates },
+    stakingEvents: { totalCount, aggregates },
+    attributed: { groupedAggregates },
   } = data as unknown as StakingRewardTotalsResponse;
 
-  const breakdown = groupedAggregates.map(({ keys: [era, validator], sum: { amount } }) => ({
-    era: era === null ? null : new BigNumber(era),
-    validator: validator ? new Account({ address: validator }, context) : null,
+  // the sum of no rows is null
+  const total = new BigNumber(aggregates.sum.amount ?? 0).shiftedBy(-6);
+  const attributed = groupedAggregates.map(({ keys: [era, validator], sum: { amount } }) => ({
+    era: new BigNumber(era),
+    validator: new Account({ address: validator }, context),
     amount: new BigNumber(amount).shiftedBy(-6),
   }));
 
+  // what is left is from the rewards the middleware knows no era or no validator of
+  const remainder = total.minus(BigNumber.sum(0, ...attributed.map(({ amount }) => amount)));
+
   return {
-    // the sum of no rows is null
-    total: new BigNumber(aggregates.sum.amount ?? 0).shiftedBy(-6),
+    total,
     count: new BigNumber(totalCount),
-    breakdown: sortBy(breakdown, ({ era }) => era?.toNumber() ?? -1),
+    breakdown: [
+      ...(remainder.gt(0) ? [{ era: null, validator: null, amount: remainder }] : []),
+      ...sortBy(attributed, ({ era }) => era.toNumber()),
+    ],
   };
 }
 

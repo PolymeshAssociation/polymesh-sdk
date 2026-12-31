@@ -163,10 +163,12 @@ describe('staking history over a range of eras', () => {
         stakingEvents: {
           totalCount: 4,
           aggregates: { sum: { amount: '6000000' } },
+        },
+        // the middleware rejects a query with a null group key, so these are never null
+        attributed: {
           groupedAggregates: [
             { keys: ['10', validator], sum: { amount: '3000000' } },
             { keys: ['2', validator], sum: { amount: '2000000' } },
-            { keys: [null, null], sum: { amount: '1000000' } },
           ],
         },
       }
@@ -187,13 +189,25 @@ describe('staking history over a range of eras', () => {
     ]);
   });
 
+  it('should have no row for unattributed rewards when every reward has an era and a validator', async () => {
+    dsMockUtils.createApolloQueryMock(stakingRewardTotalsQuery({ stashId: validator }), {
+      stakingEvents: { totalCount: 1, aggregates: { sum: { amount: '3000000' } } },
+      attributed: { groupedAggregates: [{ keys: ['10', validator], sum: { amount: '3000000' } }] },
+    });
+
+    const { breakdown } = await getStakingRewardTotals(context, { stashId: validator });
+
+    expect(breakdown).toHaveLength(1);
+    expect(breakdown[0]!.era).toEqual(new BigNumber(10));
+  });
+
   it('should give a total of zero when there are no rewards', async () => {
     dsMockUtils.createApolloQueryMock(stakingRewardTotalsQuery({ identityId: 'someDid' }), {
       stakingEvents: {
         totalCount: 0,
         aggregates: { sum: { amount: null } },
-        groupedAggregates: [],
       },
+      attributed: { groupedAggregates: [] },
     });
 
     expect(await getStakingRewardTotals(context, { identityId: 'someDid' })).toEqual({

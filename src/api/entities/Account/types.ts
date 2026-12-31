@@ -380,11 +380,11 @@ export interface StakingReward extends EventIdentifier {
  */
 export interface StakingRewardTotal {
   /**
-   * null for the rewards the middleware knows no era of
+   * null for the rewards the middleware knows no era or no validator of
    */
   era: BigNumber | null;
   /**
-   * null for the rewards the middleware knows no validator of, such as those before 7.0
+   * null for the rewards the middleware knows no era or no validator of, such as those before 7.0
    */
   validator: Account | null;
   /**
@@ -403,7 +403,8 @@ export interface StakingRewardTotals {
    */
   count: BigNumber;
   /**
-   * `total` split by era and validator, the earliest era first
+   * `total` split by era and validator, the earliest era first. The rewards the middleware knows no era
+   *   or no validator of are added up in one row, before the others, with both null
    */
   breakdown: StakingRewardTotal[];
 }
