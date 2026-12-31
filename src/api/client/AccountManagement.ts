@@ -175,11 +175,17 @@ export class AccountManagement {
 
   /**
    * Disassociate the signing Account from its Identity. This operation can only be done if the signing Account is a secondary Account
+   *
+   * @throws if the signing Account holds Assets or NFTs, or runs a validator. The Assets have to be moved out first,
+   *   in an earlier transaction
    */
   public leaveIdentity: NoArgsProcedureMethod<void>;
 
   /**
    * Remove a list of secondary Accounts associated with the signing Identity
+   *
+   * @throws if one of the Accounts holds Assets or NFTs, or runs a validator. The Assets have to be moved out first,
+   *   in an earlier transaction
    */
   public removeSecondaryAccounts: ProcedureMethod<RemoveSecondaryAccountsParams, void>;
 

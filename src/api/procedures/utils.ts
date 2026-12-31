@@ -391,8 +391,8 @@ export function assertSecondaryAccounts(
 /**
  * @hidden
  *
- * Assert that the chain would let every Account leave its Identity. It keeps count of the Assets and NFT
- *   collections each one holds and of the validators it runs, and refuses while there are any
+ * Assert that the chain would let every Account leave its Identity. It keeps count of the Assets with a
+ *   balance and the NFTs each one holds, and of the validators it runs, and refuses while there are any
  */
 export async function assertAccountsNotInUse(accounts: Account[], context: Context): Promise<void> {
   const rawCounts = await context.polymeshApi.query.identity.accountKeyRefCount.multi(
