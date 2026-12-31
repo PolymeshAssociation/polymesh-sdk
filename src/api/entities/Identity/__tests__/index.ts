@@ -814,8 +814,11 @@ describe('Identity class', () => {
         createdEvent,
         signers: {
           nodes: [
-            { signerValue: 'a', status: 'Approved' },
-            { signerValue: 'b', status: 'Authorized' },
+            { signerType: 'Account', signerValue: 'a', status: 'Approved' },
+            { signerType: 'Account', signerValue: 'b', status: 'Authorized' },
+            // an Identity could be a signer before 7.0
+            { signerType: 'Identity', signerValue: '0x01', status: 'Approved' },
+            { signerType: 'Identity', signerValue: '0x02', status: 'Authorized' },
           ],
         },
       };

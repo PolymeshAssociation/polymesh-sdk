@@ -14,7 +14,8 @@ export interface MultiSigDetails {
 export interface MultiSigSummary extends MultiSigDetails {
   multiSig: MultiSig;
   /**
-   * Accounts that were asked to be signers and have not accepted yet
+   * Accounts that were asked to be signers and have not accepted yet. An Identity, which could be a
+   *   signer before 7.0, is in neither list of signers
    */
   pendingSigners: Account[];
   /**

@@ -181,6 +181,7 @@ import {
   MultiSigProposalVote as MiddlewareMultiSigProposalVote,
   MultiSigSignerStatusEnum,
   Portfolio as MiddlewarePortfolio,
+  SignerTypeEnum,
   Slash as MiddlewareSlash,
   StakingEvent as MiddlewareStakingEvent,
   Subsidy as MiddlewareSubsidy,
@@ -3959,9 +3960,12 @@ export function middlewareMultiSigToMultiSigSummary(
 ): Omit<MultiSigSummary, 'admin' | 'payer'> {
   const { accountId, creatorId, signaturesRequired, signers, createdEvent } = middlewareMultiSig;
 
+  // before 7.0 an Identity could be a signer, and an entry for one can still be there
   const accountsWith = (wanted: MultiSigSignerStatusEnum): Account[] =>
     signers.nodes
-      .filter(({ status }) => status === wanted)
+      .filter(
+        ({ signerType, status }) => signerType === SignerTypeEnum.Account && status === wanted
+      )
       .map(({ signerValue: address }) => new Account({ address }, context));
 
   return {

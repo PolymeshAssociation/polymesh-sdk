@@ -317,6 +317,7 @@ export function multiSigsQuery(
           signaturesRequired
           signers(filter: { status: { notEqualTo: Removed } }, orderBy: [CREATED_EVENT_ID_ASC, ID_ASC]) {
             nodes {
+              signerType
               signerValue
               status
             }
