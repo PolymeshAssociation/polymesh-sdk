@@ -270,6 +270,12 @@ describe('consumeJoinOrRotateAuthorization procedure', () => {
     });
 
     const transaction = dsMockUtils.createTxMock('identity', 'acceptPrimaryKey');
+    jest
+      .spyOn(utilsConversionModule, 'stringToAccountId')
+      .mockImplementation(address => dsMockUtils.createMockAccountId(address));
+    dsMockUtils.createQueryMock('identity', 'accountKeyRefCount', {
+      multi: [dsMockUtils.createMockU64(new BigNumber(0))],
+    });
 
     const issuer = entityMockUtils.getIdentityInstance();
     const target = entityMockUtils.getAccountInstance({

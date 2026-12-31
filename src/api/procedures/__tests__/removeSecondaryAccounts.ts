@@ -6,7 +6,7 @@ import { prepareRemoveSecondaryAccounts } from '~/api/procedures/removeSecondary
 import { Context } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
-import { RemoveSecondaryAccountsParams, Signer, SignerType, SignerValue } from '~/types';
+import { ErrorCode, RemoveSecondaryAccountsParams, Signer, SignerType, SignerValue } from '~/types';
 import * as utilsConversionModule from '~/utils/conversion';
 import * as utilsInternalModule from '~/utils/internal';
 
@@ -43,6 +43,10 @@ describe('removeSecondaryAccounts procedure', () => {
     args = {
       accounts,
     };
+
+    dsMockUtils.createQueryMock('identity', 'accountKeyRefCount', {
+      multi: [dsMockUtils.createMockU64(new BigNumber(0))],
+    });
   });
 
   afterEach(() => {
@@ -116,5 +120,23 @@ describe('removeSecondaryAccounts procedure', () => {
         ...args,
       })
     ).rejects.toThrow('One of the Accounts is not a secondary Account for the Identity');
+  });
+
+  it('should throw an error naming the Accounts that are in use', async () => {
+    const accounts = ['unused', 'inUse'].map(address =>
+      entityMockUtils.getAccountInstance({ address, isEqual: false })
+    );
+    getSecondaryAccountPermissionsSpy.mockReturnValue(accounts.map(account => ({ account })));
+    stringToAccountIdSpy.mockImplementation(address => dsMockUtils.createMockAccountId(address));
+    dsMockUtils.createQueryMock('identity', 'accountKeyRefCount', {
+      multi: [0, 2].map(count => dsMockUtils.createMockU64(new BigNumber(count))),
+    });
+
+    const proc = procedureMockUtils.getInstance<RemoveSecondaryAccountsParams, void>(mockContext);
+
+    await expect(prepareRemoveSecondaryAccounts.call(proc, { accounts })).rejects.toMatchObject({
+      code: ErrorCode.UnmetPrerequisite,
+      data: { accounts: ['inUse'] },
+    });
   });
 });

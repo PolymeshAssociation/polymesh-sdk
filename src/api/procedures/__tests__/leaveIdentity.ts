@@ -1,8 +1,11 @@
+import BigNumber from 'bignumber.js';
+
 import { prepareLeaveIdentity } from '~/api/procedures/leaveIdentity';
 import { Context, PolymeshError } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
 import { ErrorCode } from '~/types';
+import * as utilsConversionModule from '~/utils/conversion';
 import * as utilsInternalModule from '~/utils/internal';
 
 jest.mock(
@@ -27,6 +30,12 @@ describe('leaveIdentity procedure', () => {
 
   beforeEach(() => {
     mockContext = dsMockUtils.getContextInstance();
+    jest
+      .spyOn(utilsConversionModule, 'stringToAccountId')
+      .mockImplementation(address => dsMockUtils.createMockAccountId(address));
+    dsMockUtils.createQueryMock('identity', 'accountKeyRefCount', {
+      multi: [dsMockUtils.createMockU64(new BigNumber(0))],
+    });
   });
 
   afterEach(() => {
@@ -98,5 +107,22 @@ describe('leaveIdentity procedure', () => {
     const result = await prepareLeaveIdentity.call(proc);
 
     expect(result).toEqual({ transaction: leaveIdentityAsKeyTransaction, resolver: undefined });
+  });
+
+  it('should throw an error if the Account is in use', () => {
+    const address = 'someAddress';
+    const account = entityMockUtils.getAccountInstance({ address });
+    getSecondaryAccountPermissionsSpy.mockReturnValue([{ account }]);
+    mockContext.getSigningAccount.mockReturnValue(account);
+    dsMockUtils.createQueryMock('identity', 'accountKeyRefCount', {
+      multi: [dsMockUtils.createMockU64(new BigNumber(1))],
+    });
+
+    const proc = procedureMockUtils.getInstance<void, void>(mockContext);
+
+    return expect(prepareLeaveIdentity.call(proc)).rejects.toMatchObject({
+      code: ErrorCode.UnmetPrerequisite,
+      data: { accounts: [address] },
+    });
   });
 });

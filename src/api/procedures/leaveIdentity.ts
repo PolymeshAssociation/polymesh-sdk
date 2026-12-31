@@ -1,3 +1,4 @@
+import { assertAccountsNotInUse } from '~/api/procedures/utils';
 import { PolymeshError, Procedure } from '~/internal';
 import { ErrorCode, TxTags } from '~/types';
 import { ExtrinsicParams, TransactionSpec } from '~/types/internal';
@@ -41,6 +42,8 @@ export async function prepareLeaveIdentity(
       message: 'Only secondary Accounts are allowed to leave an Identity',
     });
   }
+
+  await assertAccountsNotInUse([actingAccount], context);
 
   return { transaction: tx.identity.leaveIdentityAsKey, resolver: undefined };
 }
