@@ -56,6 +56,7 @@ import {
   VenuesOrderBy,
 } from '~/middleware/types';
 import {
+  AffirmationStatus,
   Asset,
   CheckRolesResult,
   DefaultPortfolio,
@@ -134,6 +135,7 @@ import {
   getAccounts,
   getAssetIdForMiddleware,
   getAssetIdFromMiddleware,
+  getHolderAffirmationStatuses,
   getSecondaryAccountPermissions,
   queryAllMiddlewarePages,
   requestPaginated,
@@ -999,7 +1001,10 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
     );
 
     const [affirmationStatuses, instructionStatuses] = await Promise.all([
-      settlement.userAffirmations.multi(affirmationKeys.map(({ args }) => args)),
+      getHolderAffirmationStatuses(
+        affirmationKeys.map(({ args }) => args),
+        context
+      ),
       settlement.instructionStatuses.multi(instructionIds),
     ]);
 
@@ -1012,7 +1017,7 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
         id,
         affirmationStatus: affirmationStatuses[index]!,
       })),
-      ({ id, affirmationStatus }) => `${id.toString()}-${affirmationStatus.type}`
+      ({ id, affirmationStatus }) => `${id.toString()}-${affirmationStatus}`
     );
 
     uniqueAffirmations.forEach(({ id, affirmationStatus }) => {
@@ -1021,7 +1026,7 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
 
       if (status.isFailed) {
         failed.push(instruction);
-      } else if (affirmationStatus.isAffirmed) {
+      } else if (affirmationStatus === AffirmationStatus.Affirmed) {
         affirmed.push(instruction);
       } else if (status.isPending) {
         pending.push(instruction);

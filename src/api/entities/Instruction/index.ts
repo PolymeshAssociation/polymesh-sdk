@@ -55,6 +55,7 @@ import {
   AffirmAsMediatorParams,
   AffirmInstructionParams,
   AssetHolder,
+  AssetHolderLike,
   DefaultPortfolio,
   ErrorCode,
   ExecuteManualInstructionParams,
@@ -77,6 +78,9 @@ import { InstructionStatus as InternalInstructionStatus } from '~/types/internal
 import { Ensured } from '~/types/utils';
 import { isOffChainLeg } from '~/utils';
 import {
+  assetHolderIdToMeshAssetHolder,
+  assetHolderLikeToAssetHolder,
+  assetHolderLikeToAssetHolderId,
   assetIdToString,
   balanceToBigNumber,
   bigNumberToU64,
@@ -108,6 +112,7 @@ import {
 import {
   calculateNextKey,
   createProcedureMethod,
+  getHolderAffirmationStatuses,
   queryAllMiddlewarePages,
   requestMulti,
   requestPaginated,
@@ -153,6 +158,17 @@ const offChainLegToAffirmationStatus = ({
   offChainReceipts,
 }: Pick<MiddlewareLeg, 'offChainReceipts'>): AffirmationStatus =>
   offChainReceipts.nodes.length ? AffirmationStatus.Affirmed : AffirmationStatus.Pending;
+
+/**
+ * @hidden
+ */
+const holderToInstructionAffirmation = (
+  holder: AssetHolder,
+  status: AffirmationStatus
+): InstructionAffirmation =>
+  holder instanceof Account
+    ? { party: holder, status }
+    : { party: holder.owner, portfolio: holder, status };
 
 /**
  * Represents a settlement Instruction to be executed on a certain Venue
@@ -770,25 +786,50 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
 
     const data = entries.map(([{ args }, meshAffirmationStatus]) => {
       const [, rawAccountHolder] = args;
-      const accountHolder = meshAssetHolderToAssetHolder(rawAccountHolder, context);
-      const status = meshAffirmationStatusToAffirmationStatus(meshAffirmationStatus);
-      if (accountHolder instanceof Account) {
-        return {
-          party: accountHolder,
-          status,
-        };
-      }
-      return {
-        party: accountHolder.owner,
-        portfolio: accountHolder,
-        status,
-      };
+
+      return holderToInstructionAffirmation(
+        meshAssetHolderToAssetHolder(rawAccountHolder, context),
+        meshAffirmationStatusToAffirmationStatus(meshAffirmationStatus)
+      );
     });
 
     return {
       data,
       next,
     };
+  }
+
+  /**
+   * Retrieve the affirmations of the given holders from the chain, in the order the holders are given
+   *
+   * @param args.holders - Portfolios or Accounts on the legs of this Instruction
+   *
+   * @note the status of a holder that is not on the legs is `Unknown`
+   * @note {@link getAffirmations} uses the middleware when there is one, so an affirmation made moments
+   *   ago can be missing from it
+   *
+   * @throws if the Instruction was executed or rejected, as the chain then deletes its affirmations
+   */
+  public async getHolderAffirmations(args: {
+    holders: AssetHolderLike[];
+  }): Promise<InstructionAffirmation[]> {
+    const { id, context } = this;
+
+    const rawId = bigNumberToU64(id, context);
+    const holders = args.holders.map(holder => assetHolderLikeToAssetHolder(holder, context));
+
+    const [statuses] = await Promise.all([
+      getHolderAffirmationStatuses(
+        holders.map(holder => [
+          assetHolderIdToMeshAssetHolder(assetHolderLikeToAssetHolderId(holder), context),
+          rawId,
+        ]),
+        context
+      ),
+      this.assertNotPruned(),
+    ]);
+
+    return holders.map((holder, index) => holderToInstructionAffirmation(holder, statuses[index]!));
   }
 
   /**

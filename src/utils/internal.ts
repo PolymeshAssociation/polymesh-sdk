@@ -14,6 +14,7 @@ import { BlockHash } from '@polkadot/types/interfaces/chain';
 import {
   PalletAssetAssetDetails,
   PalletCorporateActionsCorporateAction,
+  PolymeshPrimitivesAssetAssetHolder,
   PolymeshPrimitivesAssetAssetId,
   PolymeshPrimitivesIdentityId,
   PolymeshPrimitivesSecondaryKeyKeyRecord,
@@ -58,6 +59,7 @@ import { latestSqVersionQuery } from '~/middleware/queries/common';
 import { Claim as MiddlewareClaim, ClaimTypeEnum, Connection, Query } from '~/middleware/types';
 import { MiddlewareScope } from '~/middleware/typesV1';
 import {
+  AffirmationStatus,
   Asset,
   AssetHolderLike,
   AssetStat,
@@ -146,6 +148,7 @@ import {
   claimIssuerToMeshClaimIssuer,
   corporateActionIdentifierToCaId,
   identityIdToString,
+  meshAffirmationStatusToAffirmationStatus,
   meshCorporateBallotMetaToCorporateBallotMeta,
   meshPermissionsToPermissionsV2,
   middlewareScopeToScope,
@@ -1500,6 +1503,23 @@ export async function isReceiverAffirmationRequired(
   );
 
   return !isAutomatic;
+}
+
+/**
+ * @hidden
+ *
+ * Read from the chain, in one request, how each holder stands on an Instruction. A holder that is not
+ *   on the legs, or whose Instruction was pruned, is `Unknown`
+ */
+export async function getHolderAffirmationStatuses(
+  affirmations: [PolymeshPrimitivesAssetAssetHolder, u64][],
+  context: Context
+): Promise<AffirmationStatus[]> {
+  const { settlement } = context.polymeshApi.query;
+
+  const rawStatuses = await settlement.userAffirmations.multi(affirmations);
+
+  return rawStatuses.map(meshAffirmationStatusToAffirmationStatus);
 }
 
 /**
