@@ -52,6 +52,7 @@ import {
   assembleHolderBalance,
   balanceEntriesByAssetId,
   createProcedureMethod,
+  getHolderBalances,
   getIdentity,
   groupHeldNfts,
   requestPaginated,
@@ -253,11 +254,13 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
     // absent before Polymesh 8.1.1, where nothing can be frozen
     const frozenAssets = asOptionalApi(portfolio.portfolioFrozenAssets);
 
-    const [exists, rawTotals, rawLocked, rawFrozen] = await Promise.all([
+    const [exists, balances] = await Promise.all([
       this.exists(),
-      portfolio.portfolioAssetBalances.multi(keys),
-      portfolio.portfolioLockedAssets.multi(keys),
-      frozenAssets?.multi(keys) ?? [],
+      getHolderBalances(requestedAssets, keys, {
+        totals: portfolio.portfolioAssetBalances,
+        locked: portfolio.portfolioLockedAssets,
+        frozen: frozenAssets,
+      }),
     ]);
 
     if (!exists) {
@@ -267,16 +270,7 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
       });
     }
 
-    return requestedAssets.map((asset, index) => {
-      const frozen = rawFrozen[index];
-
-      return assembleHolderBalance(
-        asset,
-        balanceToBigNumber(rawTotals[index]!),
-        balanceToBigNumber(rawLocked[index]!),
-        frozen ? balanceToBigNumber(frozen) : new BigNumber(0)
-      );
-    });
+    return balances;
   }
 
   /**
@@ -379,25 +373,18 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
       throw new PolymeshError({ code: ErrorCode.DataUnavailable, message: notExistsMessage });
     }
 
-    const keys = entries.map(([{ args }]) => tuple(rawPortfolioId, args[1]));
-    const [locked, frozen] = keys.length
-      ? await Promise.all([
-          portfolio.portfolioLockedAssets.multi(keys),
-          frozenAssets?.multi(keys) ?? [],
-        ])
-      : [[], []];
-
     return {
-      data: entries.map(([{ args }, balance], index) => {
-        const rawFrozen = frozen[index];
-
-        return assembleHolderBalance(
-          new FungibleAsset({ assetId: assetIdToString(args[1]) }, context),
-          balanceToBigNumber(balance),
-          balanceToBigNumber(locked[index]!),
-          rawFrozen ? balanceToBigNumber(rawFrozen) : new BigNumber(0)
-        );
-      }),
+      data: await getHolderBalances(
+        entries.map(
+          ([{ args }]) => new FungibleAsset({ assetId: assetIdToString(args[1]) }, context)
+        ),
+        entries.map(([{ args }]) => tuple(rawPortfolioId, args[1])),
+        {
+          totals: entries.map(([, balance]) => balance),
+          locked: portfolio.portfolioLockedAssets,
+          frozen: frozenAssets,
+        }
+      ),
       next,
     };
   }

@@ -1,5 +1,5 @@
 import { StorageKey, u64 } from '@polkadot/types';
-import { AccountId32, Balance } from '@polkadot/types/interfaces';
+import { AccountId32 } from '@polkadot/types/interfaces';
 import {
   PolymeshPrimitivesAssetAssetId,
   PolymeshPrimitivesNftNftOwnerStatus,
@@ -115,6 +115,7 @@ import {
   balanceEntriesByAssetId,
   calculateNextKey,
   getAssetIdFromMiddleware,
+  getHolderBalances,
   getIdentityFromKeyRecord,
   getSecondaryAccountPermissions,
   groupHeldNfts,
@@ -1081,21 +1082,10 @@ export class Account extends Entity<UniqueIdentifiers, string> {
         tuple(rawAccountId, stringToAssetId(id, context))
       );
 
-      const [totalBalances, lockedBalances, frozenBalances] = await Promise.all([
-        asset.assetBalance.multi(multiParams),
-        asset.lockedBalance.multi(multiParams),
-        frozenBalance?.multi(multiParams) ?? [],
-      ]);
-
-      return queriedAssets.map((queriedAsset, index) => {
-        const rawFrozen = frozenBalances[index];
-
-        return assembleHolderBalance(
-          queriedAsset,
-          balanceToBigNumber(totalBalances[index] as Balance),
-          balanceToBigNumber(lockedBalances[index] as Balance),
-          rawFrozen ? balanceToBigNumber(rawFrozen) : new BigNumber(0)
-        );
+      return getHolderBalances(queriedAssets, multiParams, {
+        totals: asset.assetBalance,
+        locked: asset.lockedBalance,
+        frozen: frozenBalance,
       });
     }
 
@@ -1151,22 +1141,18 @@ export class Account extends Entity<UniqueIdentifiers, string> {
       paginationOpts,
     });
 
-    const keys = entries.map(([{ args }]) => tuple(rawAccountId, args[1]));
-    const [locked, frozen] = keys.length
-      ? await Promise.all([asset.lockedBalance.multi(keys), frozenBalance?.multi(keys) ?? []])
-      : [[], []];
-
     return {
-      data: entries.map(([{ args }, balance], index) => {
-        const rawFrozen = frozen[index];
-
-        return assembleHolderBalance(
-          new FungibleAsset({ assetId: assetIdToString(args[1]) }, context),
-          balanceToBigNumber(balance),
-          balanceToBigNumber(locked[index]!),
-          rawFrozen ? balanceToBigNumber(rawFrozen) : new BigNumber(0)
-        );
-      }),
+      data: await getHolderBalances(
+        entries.map(
+          ([{ args }]) => new FungibleAsset({ assetId: assetIdToString(args[1]) }, context)
+        ),
+        entries.map(([{ args }]) => tuple(rawAccountId, args[1])),
+        {
+          totals: entries.map(([, balance]) => balance),
+          locked: asset.lockedBalance,
+          frozen: frozenBalance,
+        }
+      ),
       next,
     };
   }

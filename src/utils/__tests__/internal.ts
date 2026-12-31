@@ -147,6 +147,7 @@ import {
   prepareStorageForCustomType,
   queryAllMiddlewarePages,
   queryMiddlewarePages,
+  readMulti,
   removePadding,
   requestAtBlock,
   requestMulti,
@@ -4006,6 +4007,23 @@ describe('assembleAssetQuery', () => {
 
     expect(f).toBeInstanceOf(FungibleAsset);
     expect(n).toBeInstanceOf(NftCollection);
+  });
+});
+
+describe('readMulti', () => {
+  it('should split the keys by what a read takes, and keep their order', async () => {
+    const keys = Array.from({ length: 2500 }, (_, key) => key);
+    const read = jest.fn((some: number[]) => Promise.resolve(some.map(key => key * 2)));
+
+    expect(await readMulti(read, keys)).toEqual(keys.map(key => key * 2));
+    expect(read.mock.calls.map(([some]) => some.length)).toEqual([1000, 1000, 500]);
+  });
+
+  it('should read nothing without keys', async () => {
+    const read = jest.fn();
+
+    expect(await readMulti(read, [])).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
   });
 });
 
