@@ -194,6 +194,7 @@ import { cloneDeep, map, merge, upperFirst } from 'lodash';
 
 import { HistoricPolyxTransaction } from '~/api/entities/Account/types';
 import { BallotMotion } from '~/api/entities/CorporateBallot/types';
+import { EntityKinds } from '~/base/EntityKinds';
 import { EthSigner } from '~/base/types';
 import { Account, AuthorizationRequest, Context, Identity } from '~/internal';
 import {
@@ -990,6 +991,7 @@ function configureContext(opts: ContextOptions): void {
     getMiddlewareMetadata: jest.fn().mockResolvedValue(opts.getMiddlewareMetadata),
     isCurrentNodeArchive: jest.fn().mockResolvedValue(opts.isCurrentNodeArchive),
     ss58Format: opts.ss58Format,
+    entityKinds: new EntityKinds(),
     disconnect: jest.fn(),
     getDividendDistributionsForAssets: jest
       .fn()

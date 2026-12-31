@@ -18,6 +18,8 @@ export const createMultiSigResolver =
     const [record] = filterEventRecords(receipt, 'multiSig', 'MultiSigCreated');
 
     const address = accountIdToString(record!.data[1]);
+    context.entityKinds.setIsMultiSig(address, true);
+
     return new MultiSig({ address }, context);
   };
 

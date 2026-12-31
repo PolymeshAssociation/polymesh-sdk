@@ -954,6 +954,7 @@ describe('NftCollection class', () => {
       let result = await nftCollection.exists();
 
       expect(result).toBe(true);
+      expect(context.entityKinds.isCollection(assetId)).toBe(true);
 
       dsMockUtils.createQueryMock('nft', 'collectionAsset', {
         returnValue: new BigNumber(0),

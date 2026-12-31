@@ -469,7 +469,13 @@ export class NftCollection extends BaseAsset {
     const rawAssetId = assetToMeshAssetId(this, context);
     const rawTokenId = await nft.collectionAsset(rawAssetId);
 
-    return !rawTokenId.isZero();
+    const exists = !rawTokenId.isZero();
+
+    if (exists) {
+      context.entityKinds.setIsCollection(this.id, true);
+    }
+
+    return exists;
   }
 
   /**

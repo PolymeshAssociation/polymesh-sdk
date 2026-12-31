@@ -1751,6 +1751,7 @@ describe('Identity class', () => {
       [PolymeshPrimitivesSecondaryKeyPermissions, Context]
     >;
     let getSecondaryAccountPermissionsSpy: jest.SpyInstance;
+    let getAccountsSpy: jest.SpyInstance;
     let accountIdToStringSpy: jest.SpyInstance<string, [AccountId]>;
 
     beforeAll(() => {
@@ -1776,7 +1777,7 @@ describe('Identity class', () => {
       ];
       accountIdToStringSpy = jest.spyOn(utilsConversionModule, 'accountIdToString');
       accountIdToStringSpy.mockReturnValue(accountId);
-      getAccountSpy = jest.spyOn(utilsInternalModule, 'getAccount');
+      getAccountsSpy = jest.spyOn(utilsInternalModule, 'getAccounts');
     });
 
     afterAll(() => {
@@ -1801,7 +1802,7 @@ describe('Identity class', () => {
       dsMockUtils.createQueryMock('identity', 'didKeys', {
         entries: [[rawDidRecord.args, true]],
       });
-      when(getAccountSpy).calledWith({ address: accountId }, context).mockResolvedValue(account);
+      when(getAccountsSpy).calledWith([accountId], context).mockResolvedValue([account]);
 
       meshPermissionsToPermissionsSpy.mockReturnValue({
         assets: null,

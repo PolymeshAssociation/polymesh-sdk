@@ -1,4 +1,4 @@
-import { Option, StorageKey, u64, Vec } from '@polkadot/types';
+import { Option, u64, Vec } from '@polkadot/types';
 import { AccountId32 } from '@polkadot/types/interfaces';
 import {
   PolymeshPrimitivesIdentityDidRecord,
@@ -129,6 +129,7 @@ import {
   calculateNextKey,
   createProcedureMethod,
   getAccount,
+  getAccounts,
   getAssetIdForMiddleware,
   getAssetIdFromMiddleware,
   getSecondaryAccountPermissions,
@@ -1421,26 +1422,14 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
       }
     }
 
-    const keyToAccount = async (
-      key: StorageKey<[PolymeshPrimitivesIdentityId, AccountId32]>
-    ): Promise<Account | MultiSig> => {
-      const [, value] = key.args;
-
-      const account = await getAccount(
-        {
-          address: accountIdToString(value),
-        },
-        this.context
-      );
-
-      return account;
-    };
-
     const { entries: keys, lastKey: next } = await requestPaginated(identity.didKeys, {
       arg: did,
       paginationOpts: opts,
     });
-    const accounts = await Promise.all(keys.map(([key]) => keyToAccount(key)));
+    const accounts = await getAccounts(
+      keys.map(([key]) => accountIdToString(key.args[1])),
+      context
+    );
 
     if (cb) {
       context.assertSupportsSubscription();
