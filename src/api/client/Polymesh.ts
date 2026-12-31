@@ -338,7 +338,8 @@ export class Polymesh {
    *   for the results of running the batch
    * @note if a signing Account is not specified, the default one will be used (the one returned by `sdk.accountManagement.getSigningAccount()`)
    * @note all fees in the resulting batch must be paid by the calling Account, regardless of any exceptions that would normally be made for
-   *   the individual transactions (such as subsidies or accepting invitations to join an Identity)
+   *   the individual transactions (such as accepting invitations to join an Identity). A subsidizer only pays for a batch that
+   *   {@link base/PolymeshTransactionBatch!PolymeshTransactionBatch.supportsSubsidy | supports it}
    * @note if the batch is a MultiSig proposal and no expiry is given for it, it lapses on the earliest `multiSigOpts.expiry` the
    *   transactions in it were prepared with
    * @note transactions that create an Asset are all prepared with the ID of the next one, which only the first Asset in the batch gets. It throws if

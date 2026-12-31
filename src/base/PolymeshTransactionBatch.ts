@@ -200,8 +200,8 @@ export class PolymeshTransactionBatch<
   }
 
   /**
-   * Splits this batch into its individual transactions to be run separately. This is useful if the caller is being subsidized,
-   *   since batches cannot be run by subsidized Accounts
+   * Splits this batch into its individual transactions to be run separately. This is useful if the caller is being subsidized
+   *   and the batch can't be. See {@link supportsSubsidy}
    *
    * @note the transactions returned by this method must be run in the same order they appear in the array to guarantee the same behavior. If run out of order,
    *   an error will be thrown. One that was broadcast counts as run once its `watch` has resolved. The result that would be obtained by running the batch is returned by running the last transaction in the array
