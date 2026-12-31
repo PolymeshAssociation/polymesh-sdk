@@ -509,6 +509,7 @@ interface ContextOptions {
   getEthRuntimePalletsAddress?: string;
   getEthChainId?: BigNumber;
   supportsEthFeeDelegation?: boolean;
+  requiresDestinationPermission?: boolean;
 }
 
 interface SigningManagerOptions {
@@ -866,6 +867,7 @@ const defaultContextOptions: ContextOptions = {
   getEthRuntimePalletsAddress: '0x6d6f646c70792f70616464720000000000000000',
   getEthChainId: new BigNumber(1641818),
   supportsEthFeeDelegation: false,
+  requiresDestinationPermission: true,
 };
 let contextOptions: ContextOptions = defaultContextOptions;
 const defaultSigningManagerOptions: SigningManagerOptions = {
@@ -1010,6 +1012,7 @@ function configureContext(opts: ContextOptions): void {
     getEthRuntimePalletsAddress: jest.fn().mockResolvedValue(opts.getEthRuntimePalletsAddress),
     getEthChainId: jest.fn().mockReturnValue(opts.getEthChainId),
     supportsEthFeeDelegation: jest.fn().mockReturnValue(opts.supportsEthFeeDelegation),
+    requiresDestinationPermission: jest.fn().mockReturnValue(opts.requiresDestinationPermission),
   } as unknown as MockContext;
 
   contextInstance.clone = jest.fn().mockReturnValue(contextInstance);

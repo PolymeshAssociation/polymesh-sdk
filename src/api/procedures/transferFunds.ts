@@ -319,7 +319,8 @@ export async function getAuthorization(
   this: Procedure<TransferFundsParams, Instruction | undefined, Storage>
 ): Promise<ProcedureAuthorization> {
   const {
-    storage: { fromHolder, signingDid },
+    context,
+    storage: { fromHolder, toHolder, fromDid, toDid, signingDid },
   } = this;
 
   let roles: ProcedureAuthorization['roles'];
@@ -333,14 +334,17 @@ export async function getAuthorization(
     roles = isCustodian || 'The signing Identity must be the custodian of the origin Portfolio';
   }
 
+  // between two Identities the chain affirms for the destination if the caller can, and otherwise
+  // leaves the Instruction pending, so only a move within one Identity needs permission over it
+  const needsDestination = fromDid === toDid && context.requiresDestinationPermission();
+  const holders = needsDestination ? [fromHolder, toHolder] : [fromHolder];
+
   return {
     roles,
     permissions: {
       transactions: [TxTags.settlement.TransferFunds],
       assets: [],
-      // the destination is never required - the chain affirms it opportunistically, leaving the
-      // Instruction pending rather than failing when the caller can't affirm it
-      portfolios: [fromHolder].filter(isPortfolioAssetHolder),
+      portfolios: holders.filter(isPortfolioAssetHolder),
     },
   };
 }

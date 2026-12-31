@@ -1157,12 +1157,9 @@ describe('transferFunds procedure', () => {
         id: new BigNumber(2),
         isCustodiedBy: true,
       });
-
-      asAssetIdSpy.mockClear();
-      asAssetIdSpy.mockResolvedValue('12341234-1234-1234-1234-123412341234');
     });
 
-    it('should require the source Portfolio permission and custody, without the destination', async () => {
+    it('should require permission over both Portfolios, and custody of the source, within one Identity', async () => {
       const proc = procedureMockUtils.getInstance<
         TransferFundsParams,
         Instruction | undefined,
@@ -1182,14 +1179,31 @@ describe('transferFunds procedure', () => {
         roles: true,
         permissions: {
           transactions: [TxTags.settlement.TransferFunds],
-          portfolios: [fromPortfolioHolder],
+          portfolios: [fromPortfolioHolder, toPortfolioHolder],
           assets: [],
         },
       });
+    });
 
-      // the destination is never a hard requirement, so its affirmation requirement doesn't
-      // need to be fetched
-      expect(asAssetIdSpy).not.toHaveBeenCalled();
+    it('should require the source alone on a chain that does not check the destination', async () => {
+      mockContext.requiresDestinationPermission.mockReturnValue(false);
+
+      const proc = procedureMockUtils.getInstance<
+        TransferFundsParams,
+        Instruction | undefined,
+        Storage
+      >(mockContext, {
+        fromHolder: fromPortfolioHolder,
+        toHolder: toPortfolioHolder,
+        fromDid: 'someDid',
+        toDid: 'someDid',
+        signingDid: 'someDid',
+        signingAccount: 'someAccount',
+      });
+
+      const { permissions } = await getAuthorization.call(proc);
+
+      expect(permissions).toEqual(expect.objectContaining({ portfolios: [fromPortfolioHolder] }));
     });
 
     it('should return a failure message if the signing Identity is not the custodian of the source Portfolio', async () => {
@@ -1214,7 +1228,7 @@ describe('transferFunds procedure', () => {
         roles: 'The signing Identity must be the custodian of the origin Portfolio',
         permissions: {
           transactions: [TxTags.settlement.TransferFunds],
-          portfolios: [fromPortfolioHolder],
+          portfolios: [fromPortfolioHolder, toPortfolioHolder],
           assets: [],
         },
       });
@@ -1222,7 +1236,7 @@ describe('transferFunds procedure', () => {
       expect(fromPortfolioHolder.isCustodiedBy).toHaveBeenCalledWith({ identity: 'someDid' });
     });
 
-    it('should not require custody when the source is an Account', async () => {
+    it('should require permission over the destination alone, and no custody, when the source is an Account of the same Identity', async () => {
       const fromHolder = entityMockUtils.getAccountInstance({ address: 'someAccount' });
 
       const proc = procedureMockUtils.getInstance<
@@ -1243,7 +1257,7 @@ describe('transferFunds procedure', () => {
       await expect(boundFunc()).resolves.toEqual({
         permissions: {
           transactions: [TxTags.settlement.TransferFunds],
-          portfolios: [],
+          portfolios: [toPortfolioHolder],
           assets: [],
         },
       });
