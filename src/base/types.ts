@@ -185,15 +185,16 @@ export enum PayingAccountType {
   /**
    * the paying Account is paying for a specific transaction because of
    *   chain-specific constraints (e.g. the caller is accepting an invitation to an Identity
-   *   and cannot have any funds to pay for it by definition)
+   *   and cannot have any funds to pay for it by definition). This is also the type for a vote on a
+   *   MultiSig proposal, paid for by the MultiSig's payer, or by the MultiSig itself if it has none
    */
   Other = 'Other',
   /**
-   * the caller Account is responsible of paying the fees
+   * the caller Account is responsible of paying the fees. For a MultiSig proposal, that is the MultiSig
    */
   Caller = 'Caller',
   /**
-   * The creator of the MultiSig is responsible for paying the fees
+   * The creator of the MultiSig is responsible for paying the fees of a proposal
    */
   MultiSigCreator = 'MultiSigCreator',
 }
