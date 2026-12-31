@@ -3,6 +3,7 @@ import BigNumber from 'bignumber.js';
 import gql from 'graphql-tag';
 
 import {
+  createArgsAndFilters,
   eventIdentifierFields,
   getSizeAndOffset,
   orderByClause,
@@ -23,7 +24,11 @@ export function subsidiesQuery(
   start?: BigNumber,
   orderBy?: SubsidiesOrderBy | SubsidiesOrderBy[]
 ): QueryOptions<PaginatedQueryArgs<SubsidiesFilters>> {
-  const hasAccepted = filters.isAccepted !== undefined;
+  const { args, filter } = createArgsAndFilters(
+    { ...filters },
+    { isAccepted: 'Boolean' },
+    { clauses: ['isRemoved: { equalTo: false }'] }
+  );
   const ordering = orderByClause(
     orderBy,
     [SubsidiesOrderBy.IdAsc],
@@ -31,15 +36,9 @@ export function subsidiesQuery(
   );
 
   const query = gql`
-    query SubsidiesQuery($payingAccountId: String!, $size: Int, $start: Int${
-      hasAccepted ? ', $isAccepted: Boolean!' : ''
-    }) {
+    query SubsidiesQuery${args} {
       subsidies(
-        filter: {
-          payingAccountId: { equalTo: $payingAccountId }
-          isRemoved: { equalTo: false }
-          ${hasAccepted ? 'isAccepted: { equalTo: $isAccepted }' : ''}
-        }
+        ${filter}
         first: $size
         offset: $start
         orderBy: [${ordering}]
@@ -61,10 +60,6 @@ export function subsidiesQuery(
 
   return {
     query,
-    variables: {
-      payingAccountId: filters.payingAccountId,
-      ...(hasAccepted && { isAccepted: filters.isAccepted }),
-      ...getSizeAndOffset(size, start),
-    },
+    variables: { ...filters, ...getSizeAndOffset(size, start) },
   };
 }

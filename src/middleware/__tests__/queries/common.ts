@@ -184,6 +184,22 @@ describe('createArgsAndFilters', () => {
   it('should emit no filter block when nothing is supplied', () => {
     expect(createArgsAndFilters({}, {}).filter).toBe('');
   });
+
+  it('should add the conditions that always apply', () => {
+    const clauses = ['deletedAt: { isNull: true }'];
+
+    expect(createArgsAndFilters({}, {}, { clauses }).filter).toBe(
+      'filter: { deletedAt: { isNull: true } }'
+    );
+    expect(createArgsAndFilters({ name: 'a' }, {}, { clauses }).filter).toBe(
+      'filter: { deletedAt: { isNull: true },name: { equalTo: $name } }'
+    );
+  });
+
+  it('should leave out the paging arguments of a query that takes none', () => {
+    expect(createArgsAndFilters({ name: 'a' }, {}, { paged: false }).args).toBe('($name: String!)');
+    expect(createArgsAndFilters({}, {}, { paged: false }).args).toBe('');
+  });
 });
 
 describe('orderByClause', () => {

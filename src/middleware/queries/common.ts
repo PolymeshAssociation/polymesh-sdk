@@ -113,14 +113,6 @@ export function latestSqVersionQuery(): QueryOptions {
 }
 
 /**
- * Create args and filters to be supplied to GQL query
- *
- * @param filters - filters to be applied
- * @param typeMap - Map defining the types corresponding to each attribute. All missing attributes whose types are not defined are considered to be `String`
- *
- * @hidden
- */
-/**
  * @hidden
  *
  * How a filter attribute is turned into a GQL variable and comparison
@@ -144,15 +136,23 @@ export interface FilterSpec {
  * @hidden
  *
  * Build the GQL argument list and `filter:` block for the attributes actually supplied
+ *
+ * @param filters - filters to be applied
+ * @param typeMap - the type of each attribute, or how it is compared. One that is missing is a `String`
+ *   compared with `equalTo`
+ * @param opts.clauses - conditions that always apply, as GQL. They must not name a column that is also
+ *   filtered on
+ * @param opts.paged - whether the query takes `$start` and `$size`. Defaults to true
  */
 export function createArgsAndFilters(
   filters: Record<string, unknown>,
-  typeMap: Record<string, string | FilterSpec>
+  typeMap: Record<string, string | FilterSpec>,
+  { clauses = [], paged = true }: { clauses?: string[]; paged?: boolean } = {}
 ): {
   args: string;
   filter: string;
 } {
-  const args: string[] = ['$start: Int', '$size: Int'];
+  const args: string[] = paged ? ['$start: Int', '$size: Int'] : [];
   const conditions = new Map<string, string[]>();
 
   Object.keys(filters).forEach(attribute => {
@@ -175,10 +175,13 @@ export function createArgsAndFilters(
     conditions.set(column, [...(conditions.get(column) ?? []), `${operator}: $${attribute}`]);
   });
 
-  const gqlFilters = [...conditions].map(([column, checks]) => `${column}: { ${checks.join()} }`);
+  const gqlFilters = [
+    ...clauses,
+    ...[...conditions].map(([column, checks]) => `${column}: { ${checks.join()} }`),
+  ];
 
   return {
-    args: `(${args.join()})`,
+    args: args.length ? `(${args.join()})` : '',
     filter: gqlFilters.length ? `filter: { ${gqlFilters.join()} }` : '',
   };
 }

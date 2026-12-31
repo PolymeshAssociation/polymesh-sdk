@@ -3,6 +3,7 @@ import BigNumber from 'bignumber.js';
 import gql from 'graphql-tag';
 
 import {
+  createArgsAndFilters,
   eventIdentifierFields,
   getSizeAndOffset,
   orderByClause,
@@ -58,31 +59,21 @@ export function portfoliosQuery(
   start?: BigNumber,
   orderBy?: PortfoliosOrderBy | PortfoliosOrderBy[]
 ): QueryOptions<PaginatedQueryArgs<PortfoliosFilters>> {
-  const { identityId, custodianId, search } = filters;
-
-  const args = ['$size: Int', '$start: Int'];
-  const clauses = ['deletedAt: { isNull: true }'];
-
-  if (identityId) {
-    args.push('$identityId: String!');
-    clauses.push('identityId: { equalTo: $identityId }');
-  }
-  if (custodianId) {
-    args.push('$custodianId: String!');
-    clauses.push('custodianId: { equalTo: $custodianId }');
-  }
-  if (search) {
-    args.push('$search: String!');
-    clauses.push('name: { includesInsensitive: $search }');
-  }
+  // an empty search matches every name
+  const variables = { ...filters, search: filters.search || undefined };
+  const { args, filter } = createArgsAndFilters(
+    variables,
+    { search: { operator: 'includesInsensitive', column: 'name' } },
+    { clauses: ['deletedAt: { isNull: true }'] }
+  );
 
   const unique = [PortfoliosOrderBy.IdentityIdAsc, PortfoliosOrderBy.NumberAsc];
   const ordering = orderByClause(orderBy, unique);
 
   const query = gql`
-    query PortfoliosQuery(${args.join(', ')}) {
+    query PortfoliosQuery${args} {
       portfolios(
-        filter: { ${clauses.join(', ')} }
+        ${filter}
         first: $size
         offset: $start
         orderBy: [${ordering}]
@@ -103,11 +94,6 @@ export function portfoliosQuery(
 
   return {
     query,
-    variables: removeUndefinedValues({
-      identityId,
-      custodianId,
-      ...(search && { search }),
-      ...getSizeAndOffset(size, start),
-    }),
+    variables: removeUndefinedValues({ ...variables, ...getSizeAndOffset(size, start) }),
   };
 }
