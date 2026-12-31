@@ -130,7 +130,8 @@ export class Subsidy extends Entity<UniqueIdentifiers, HumanReadable> {
   /**
    * Terminate this Subsidy relationship. The beneficiary Account will be forced to pay for their own transactions
    *
-   * @note both the beneficiary and the subsidizer are allowed to unilaterally quit the Subsidy
+   * @note both the beneficiary and the subsidizer are allowed to unilaterally quit the Subsidy, except that
+   *   a beneficiary with an Ethereum key can't, so the subsidizer has to
    */
   public quit: NoArgsProcedureMethod<void>;
 

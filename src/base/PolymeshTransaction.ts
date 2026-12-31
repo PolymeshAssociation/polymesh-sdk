@@ -2,9 +2,9 @@ import { SubmittableExtrinsic } from '@polkadot/api/types';
 import { ISubmittableResult } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
 
-import { isMultiSigNoWrapTx } from '~/base/utils';
+import { isMultiSigNoWrapTx, isSubsidyManagementTx } from '~/base/utils';
 import { Context, PolymeshError, PolymeshTransactionBase } from '~/internal';
-import { ErrorCode, TxTag, TxTags } from '~/types';
+import { ErrorCode, TxTag } from '~/types';
 import { PolymeshTx, TransactionConstructionData, TransactionSpec } from '~/types/internal';
 import { transactionToTxTag } from '~/utils/conversion';
 
@@ -134,18 +134,14 @@ export class PolymeshTransaction<
 
   // eslint-disable-next-line require-jsdoc
   protected override ignoresSubsidy(): boolean {
-    /*
-     * this is the only extrinsic so far that always has to be
-     *   paid by the caller
-     */
-    return this.tag === TxTags.relayer.RemoveSubsidy;
+    return isSubsidyManagementTx(this.tag);
   }
 
   // eslint-disable-next-line require-jsdoc
   public supportsSubsidy(): boolean {
-    const { tag, context } = this;
+    const { tag, context, multiSig } = this;
 
-    return context.supportsSubsidy({ tag });
+    return !!multiSig || context.supportsSubsidy({ tag });
   }
 
   /**

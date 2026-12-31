@@ -904,6 +904,7 @@ export class Context {
       ModuleName.CorporateAction,
       ModuleName.ExternalAgents,
       ModuleName.Identity,
+      ModuleName.MultiSig,
       ModuleName.Nft,
       ModuleName.Portfolio,
       ModuleName.Settlement,

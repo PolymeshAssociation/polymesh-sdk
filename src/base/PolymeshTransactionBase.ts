@@ -1714,7 +1714,8 @@ export abstract class PolymeshTransactionBase<
    *   AND the caller is being subsidized by a third party, the transaction can't be executed and trying
    *   to do so will result in an error
    *
-   * @note this depends on the type of transaction itself (e.g. `staking.bond` can't be subsidized, but `asset.createAsset` can)
+   * @note this depends on the type of transaction itself (e.g. `staking.bond` can't be subsidized, but `asset.createAsset` can).
+   *   A MultiSig proposal always can, whatever it proposes
    */
   public abstract supportsSubsidy(): void;
 
@@ -1738,8 +1739,8 @@ export abstract class PolymeshTransactionBase<
   /**
    * @hidden
    *
-   * Return whether the transaction ignores any existing subsidizer relationships
-   *   and is always paid by the caller
+   * Return whether the transaction ignores any existing subsidizer relationships, so that the
+   *   Account that would pay without them always does
    */
   protected ignoresSubsidy(): boolean {
     /*
@@ -1799,6 +1800,7 @@ export abstract class PolymeshTransactionBase<
 
     if (type === PayingAccountType.Subsidy) {
       const { allowance } = payingAccountData;
+
       this.assertTransactionSupportsSubsidy();
 
       if (allowance.lt(total)) {
@@ -2076,7 +2078,7 @@ export abstract class PolymeshTransactionBase<
      *   the proposed transaction nor a subsidy of the signer has a part in it
      */
     if (multiSig && asProposal) {
-      return this.getMultiSigPayingAccount(multiSig);
+      return this.applySubsidy(await this.getMultiSigPayingAccount(multiSig));
     }
 
     /*
@@ -2089,36 +2091,47 @@ export abstract class PolymeshTransactionBase<
       isEthDerivedAddress(signingAddress, context.ss58Format) &&
       !context.supportsEthFeeDelegation();
 
-    if (paidForBy && !paysOwnFees) {
+    let payingAccount: PayingAccount = {
+      account: context.getSigningAccount(),
+      type: PayingAccountType.Caller,
+    };
+
+    if (paysOwnFees) {
+      return payingAccount;
+    }
+
+    if (paidForBy) {
       const account =
         paidForBy instanceof Account ? paidForBy : (await paidForBy.getPrimaryAccount()).account;
 
-      return {
-        type: PayingAccountType.Other,
-        account,
-      };
+      payingAccount = { type: PayingAccountType.Other, account };
     }
 
-    const subsidyWithAllowance = paysOwnFees ? null : await context.accountSubsidy();
+    return this.ignoresSubsidy() ? payingAccount : this.applySubsidy(payingAccount);
+  }
 
-    if (subsidyWithAllowance && !this.ignoresSubsidy()) {
-      const {
-        subsidy: { subsidizer: account },
-        allowance,
-      } = subsidyWithAllowance;
+  /**
+   * @hidden
+   *
+   * The chain looks for a subsidy of whichever Account a transaction is charged to, which isn't always
+   *   the caller. If there is one its subsidizer pays, even when the allowance left is too small
+   */
+  private async applySubsidy(payingAccount: PayingAccount): Promise<PayingAccount> {
+    const subsidyWithAllowance = await this.context.accountSubsidy(payingAccount.account);
 
-      return {
-        type: PayingAccountType.Subsidy,
-        account,
-        allowance,
-      };
+    if (!subsidyWithAllowance) {
+      return payingAccount;
     }
 
-    const caller = context.getSigningAccount();
+    const {
+      subsidy: { subsidizer: account },
+      allowance,
+    } = subsidyWithAllowance;
 
     return {
-      account: caller,
-      type: PayingAccountType.Caller,
+      type: PayingAccountType.Subsidy,
+      account,
+      allowance,
     };
   }
 

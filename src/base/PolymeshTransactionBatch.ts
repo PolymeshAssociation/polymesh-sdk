@@ -2,7 +2,7 @@ import { SubmittableExtrinsic } from '@polkadot/api/types';
 import { ISubmittableResult } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
 
-import { handleExtrinsicFailure } from '~/base/utils';
+import { handleExtrinsicFailure, isSubsidyManagementTx } from '~/base/utils';
 import {
   Context,
   MultiSigProposal,
@@ -17,6 +17,7 @@ import {
   MapTxDataWithFees,
   MapTxWithArgs,
   TransactionConstructionData,
+  TxDataWithFees,
 } from '~/types/internal';
 import { MAX_BATCH_SIZE_SUPPORTING_SUBSIDY } from '~/utils/constants';
 import { transactionToTxTag, u32ToBigNumber } from '~/utils/conversion';
@@ -136,12 +137,26 @@ export class PolymeshTransactionBatch<
   /**
    * @note batch can only be subsidized if -
    *   1. Number of transactions in the batch are not more than 7
-   *   2. Every transaction in the batch can be subsidized
+   *   2. Every transaction in the batch can be subsidized, and none of them manages subsidies
+   *
+   * @note a batch proposed to a MultiSig can always be subsidized
    */
   public supportsSubsidy(): boolean {
     return (
-      this.transactionData.length <= MAX_BATCH_SIZE_SUPPORTING_SUBSIDY &&
-      this.transactionData.every(({ tag }) => this.context.supportsSubsidy({ tag }))
+      !!this.multiSig ||
+      (this.transactionData.length <= MAX_BATCH_SIZE_SUPPORTING_SUBSIDY &&
+        !this.getUnsupportedTransactions().length)
+    );
+  }
+
+  /**
+   * @hidden
+   *
+   * The transactions that keep this batch from being subsidized
+   */
+  private getUnsupportedTransactions(): TxDataWithFees[] {
+    return this.transactionData.filter(
+      ({ tag }) => isSubsidyManagementTx(tag) || !this.context.supportsSubsidy({ tag })
     );
   }
 
@@ -153,6 +168,10 @@ export class PolymeshTransactionBatch<
    *   2. Batch contains a transaction that cannot be subsidized
    */
   protected override assertTransactionSupportsSubsidy(): void {
+    if (this.supportsSubsidy()) {
+      return;
+    }
+
     if (this.transactionData.length > MAX_BATCH_SIZE_SUPPORTING_SUBSIDY) {
       throw new PolymeshError({
         code: ErrorCode.UnmetPrerequisite,
@@ -162,18 +181,14 @@ export class PolymeshTransactionBatch<
         },
       });
     }
-    const unsupportedTxs = this.transactionData.filter(
-      ({ tag }) => !this.context.supportsSubsidy({ tag })
-    );
-    if (unsupportedTxs.length) {
-      throw new PolymeshError({
-        code: ErrorCode.UnmetPrerequisite,
-        message: 'Some of the transactions cannot be run by a subsidized Account',
-        data: {
-          transactions: unsupportedTxs,
-        },
-      });
-    }
+
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: 'Some of the transactions cannot be run by a subsidized Account',
+      data: {
+        transactions: this.getUnsupportedTransactions(),
+      },
+    });
   }
 
   /**

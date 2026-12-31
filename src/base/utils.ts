@@ -15,6 +15,7 @@ import {
   ArrayTransactionArgument,
   ComplexTransactionArgument,
   ErrorCode,
+  ModuleName,
   MultiSigTx,
   PlainTransactionArgument,
   SimpleEnumTransactionArgument,
@@ -1227,6 +1228,14 @@ const multiSigNoWrapTxs: TxTag[] = [
 export const isMultiSigNoWrapTx = (tag: TxTag): boolean => {
   return multiSigNoWrapTxs.includes(tag);
 };
+
+/**
+ * @hidden
+ * @returns `true` if a transaction manages subsidies. The chain never charges one to a subsidy, and refuses one in a
+ *   batch that would be
+ */
+export const isSubsidyManagementTx = (tag: TxTag): boolean =>
+  (tag.split('.')[0] as ModuleName) === ModuleName.Relayer;
 
 /**
  * @hidden

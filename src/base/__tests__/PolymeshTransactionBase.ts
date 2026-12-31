@@ -19,7 +19,15 @@ import { fakePromise, fakePromises } from '~/testUtils';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
 import { createMockSigningPayload, MockTxStatus } from '~/testUtils/mocks/dataSources';
 import { Mocked } from '~/testUtils/types';
-import { ErrorCode, MultiSig, PayingAccountType, TransactionStatus, TxTags } from '~/types';
+import {
+  Account,
+  ErrorCode,
+  Identity,
+  MultiSig,
+  PayingAccountType,
+  TransactionStatus,
+  TxTags,
+} from '~/types';
 import { tuple } from '~/types/utils';
 import { DUMMY_ACCOUNT_ID, MAX_BATCH_SIZE_SUPPORTING_SUBSIDY } from '~/utils/constants';
 import * as utilsConversionModule from '~/utils/conversion';
@@ -2107,6 +2115,97 @@ describe('Polymesh Transaction Base class', () => {
       expect(payingAccountDataDefault.account.address).toBe('payerAddress');
     });
 
+    const mockSubsidyOf = (beneficiary: string, subsidizer: string, allowance = 1000): void => {
+      (context.accountSubsidy as jest.Mock).mockImplementation(({ address }: Account) =>
+        Promise.resolve(
+          address === beneficiary
+            ? {
+                subsidy: entityMockUtils.getSubsidyInstance({ subsidizer }),
+                allowance: new BigNumber(allowance),
+              }
+            : null
+        )
+      );
+    };
+
+    describe('when the Account that is charged has a subsidy', () => {
+      const payer = (): Identity =>
+        entityMockUtils.getIdentityInstance({
+          did: 'payerDid',
+          getPrimaryAccount: {
+            account: entityMockUtils.getAccountInstance({ address: 'payerAddress' }),
+            permissions: null as never,
+          },
+        });
+
+      const buildTx = (
+        spec: { multiSig?: MultiSig; paidForBy?: Identity },
+        transaction: ReturnType<typeof dsMockUtils.createTxMock> = dsMockUtils.createTxMock(
+          'identity',
+          'joinIdentityAsKey',
+          { gas: rawGasFees[0]! }
+        )
+      ): PolymeshTransaction<void> => {
+        dsMockUtils.createTxMock('multiSig', 'createProposal');
+
+        return new PolymeshTransaction<void>(
+          { ...txSpec, transaction, args: [] as never, resolver: undefined, ...spec },
+          context
+        );
+      };
+
+      const multiSigPaidBy = (getPayer: Identity | null): MultiSig =>
+        entityMockUtils.getMultiSigInstance({ address: DUMMY_ACCOUNT_ID, getPayer });
+
+      it.each([
+        [
+          'a MultiSig with no payer',
+          DUMMY_ACCOUNT_ID,
+          (): object => ({ multiSig: multiSigPaidBy(null) }),
+        ],
+        [
+          "a MultiSig's payer",
+          'payerAddress',
+          (): object => ({ multiSig: multiSigPaidBy(payer()) }),
+        ],
+        ['a third party', 'payerAddress', (): object => ({ paidForBy: payer() })],
+      ])('should name the subsidizer of %s', async (_, beneficiary, getSpec) => {
+        mockSubsidyOf(beneficiary, 'subsidizer');
+
+        const { payingAccountData } = await buildTx(getSpec()).getTotalFees();
+
+        expect(payingAccountData).toMatchObject({
+          type: PayingAccountType.Subsidy,
+          account: { address: 'subsidizer' },
+          allowance: new BigNumber(1000),
+        });
+      });
+
+      it('should check the allowance for a proposal, but not whether what is proposed can be subsidized', async () => {
+        mockSubsidyOf(DUMMY_ACCOUNT_ID, 'subsidizer', 1);
+        context.supportsSubsidy.mockReturnValue(false);
+
+        const tx = buildTx({ multiSig: multiSigPaidBy(null) });
+
+        expect(tx.supportsSubsidy()).toBe(true);
+        await expect(tx.runAsProposal()).rejects.toThrow(
+          "Insufficient subsidy allowance to pay this transaction's fees"
+        );
+      });
+
+      it('should charge the caller for managing subsidies', async () => {
+        mockSubsidyOf('0xdummy', 'subsidizer');
+
+        const { payingAccountData } = await buildTx(
+          {},
+          dsMockUtils.createTxMock('relayer', 'approveSubsidy', { gas: rawGasFees[0]! })
+        ).getTotalFees();
+
+        expect(payingAccountData.type).toBe(PayingAccountType.Caller);
+        expect(payingAccountData.account.address).toBe('0xdummy');
+      });
+    });
+
     it.each(['paidForBy', 'subsidy'])(
       "should use the MultiSig's payer for a proposal, and not the signer's %s",
       async other => {
@@ -2126,10 +2225,7 @@ describe('Polymesh Transaction Base class', () => {
         });
 
         if (other === 'subsidy') {
-          (context.accountSubsidy as jest.Mock).mockResolvedValue({
-            subsidy: entityMockUtils.getSubsidyInstance({ subsidizer: otherPayer.address }),
-            allowance: new BigNumber(1000),
-          });
+          mockSubsidyOf('0xdummy', otherPayer.address);
         }
 
         // eslint-disable-next-line @typescript-eslint/no-unused-vars

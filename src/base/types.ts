@@ -179,7 +179,8 @@ export type TransactionArgument = {
  */
 export enum PayingAccountType {
   /**
-   * the paying Account is currently subsidizing the caller
+   * the paying Account is currently subsidizing the caller, or whichever Account would otherwise pay,
+   *   such as a MultiSig
    */
   Subsidy = 'Subsidy',
   /**

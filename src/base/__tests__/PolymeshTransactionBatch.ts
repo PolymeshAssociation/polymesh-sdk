@@ -305,6 +305,79 @@ describe('Polymesh Transaction Batch class', () => {
 
       expect(tx.supportsSubsidy()).toBe(false);
     });
+
+    describe('when the batch manages subsidies', () => {
+      const buildBatch = (multiSig: MultiSig | null = null): PolymeshTransactionBatch<void> => {
+        dsMockUtils.createTxMock('utility', 'batchAll');
+
+        return new PolymeshTransactionBatch<void>(
+          {
+            ...txSpec,
+            transactions: [
+              {
+                transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+                args: tuple('A_TICKER'),
+              },
+              {
+                transaction: dsMockUtils.createTxMock('relayer', 'approveSubsidy'),
+                args: tuple('someAddress', 1),
+              },
+            ],
+            resolver: undefined,
+            multiSig,
+          },
+          context
+        );
+      };
+
+      beforeEach(() => {
+        const balance = {
+          free: new BigNumber(100000),
+          locked: new BigNumber(0),
+          total: new BigNumber(100000),
+        };
+        entityMockUtils.configureMocks({ accountOptions: { getBalance: balance } });
+        context = dsMockUtils.getContextInstance({
+          balance,
+          subsidy: {
+            subsidy: entityMockUtils.getSubsidyInstance(),
+            allowance: new BigNumber(1000),
+          },
+        });
+      });
+
+      it('should return false, and running it should name the transactions that do', async () => {
+        const tx = buildBatch();
+
+        expect(tx.supportsSubsidy()).toBe(false);
+
+        await expect(tx.run()).rejects.toMatchObject({
+          message: 'Some of the transactions cannot be run by a subsidized Account',
+          data: { transactions: [{ tag: TxTags.relayer.ApproveSubsidy }] },
+        });
+      });
+
+      it('should still run once split', async () => {
+        const [first, second] = buildBatch().splitTransactions();
+
+        await first!.run();
+        await second!.run();
+
+        expect(second!.status).toBe(TransactionStatus.Succeeded);
+      });
+
+      it('should return true for a proposal, and only check the allowance when it is made', async () => {
+        dsMockUtils.createTxMock('multiSig', 'createProposal', {
+          gas: dsMockUtils.createMockBalance(new BigNumber(2000000000)),
+        });
+        const tx = buildBatch(entityMockUtils.getMultiSigInstance({ address: DUMMY_ACCOUNT_ID }));
+
+        expect(tx.supportsSubsidy()).toBe(true);
+        await expect(tx.runAsProposal()).rejects.toThrow(
+          "Insufficient subsidy allowance to pay this transaction's fees"
+        );
+      });
+    });
   });
 
   describe('method: splitTransactions', () => {
