@@ -221,7 +221,8 @@ export class Account extends Entity<UniqueIdentifiers, string> {
    *   credited whenever it cannot
    *
    * @note for a derived address the fallback Account is reported even once the Account is mapped,
-   *   since mapping does not move funds that arrived beforehand
+   *   since mapping does not move funds that arrived beforehand. Its POLYX is recovered with
+   *   {@link api/client/AccountManagement!AccountManagement.recoverEvmPolyx | recoverEvmPolyx}
    */
   public async getEvmAddressDetails(): Promise<EvmAddressDetails> {
     const { address, context } = this;

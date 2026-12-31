@@ -14,6 +14,7 @@ import {
   leaveIdentity,
   modifySignerPermissions,
   modifySignerPermissionsStorage,
+  recoverEvmPolyx,
   removeSecondaryAccounts,
   revokeSubsidy,
   subsidizeAccount,
@@ -151,6 +152,10 @@ export class AccountManagement {
       },
       context
     );
+    this.recoverEvmPolyx = createProcedureMethod(
+      { getProcedureAndArgs: () => [recoverEvmPolyx, undefined], voidArgs: true },
+      context
+    );
     this.acceptSubsidy = createProcedureMethod(
       { getProcedureAndArgs: args => [acceptSubsidy, args] },
       context
@@ -241,8 +246,8 @@ export class AccountManagement {
    *   is `keccak256` of the Account, which the chain cannot invert on its own. Until it is mapped,
    *   anything sent to the address is credited to the fallback Account reported by
    *   {@link api/entities/Account!Account.getEvmAddressDetails | Account.getEvmAddressDetails}
-   *   instead, and recovering it needs the chain's `revive.dispatchAsFallbackAccount`. Map the
-   *   Account *before* advertising the address or receiving funds at it
+   *   instead. Map the Account *before* advertising the address or receiving funds at it. Mapping
+   *   does not move POLYX that arrived earlier, which {@link recoverEvmPolyx} does
    *
    * @note this takes a deposit from the signing Account. It can't be recovered while the chain
    *   refuses to unmap Accounts, as Polymesh 8.2.1 does (see {@link unmapEvmAccount}). Its amount is
@@ -268,6 +273,29 @@ export class AccountManagement {
    * @throws if the signing Account is not mapped
    */
   public unmapEvmAccount: NoArgsProcedureMethod<void>;
+
+  /**
+   * Move the POLYX sent to the signing Account's derived Ethereum address while it was not mapped to
+   *   the signing Account
+   *
+   * Such POLYX is held by the fallback Account reported by
+   *   {@link api/entities/Account!Account.getEvmAddressDetails | Account.getEvmAddressDetails}, whose
+   *   balance is what this recovers. All of its free balance is moved, whether or not the signing
+   *   Account has been mapped since
+   *
+   * @note the signing Account pays the fees from the POLYX it already has, not from what is
+   *   recovered. The chain refuses this from an Account that has a subsidizer, so the subsidy has to
+   *   be removed first
+   *
+   * @note signed by a signer of a MultiSig, this is a proposal to recover the POLYX of the MultiSig.
+   *   Pass `actAsSigningKey: true` to recover the signer's own
+   *
+   * @note in a batch, prepare this with the same signing Account as the batch
+   *
+   * @throws if the signing Account is Ethereum-derived — it has no fallback Account
+   * @throws if the fallback Account has no free POLYX
+   */
+  public recoverEvmPolyx: NoArgsProcedureMethod<void>;
 
   /**
    * Approves a subsidy request

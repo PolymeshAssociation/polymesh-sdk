@@ -1,4 +1,5 @@
 /* eslint-disable require-await */
+import { SubmittableExtrinsic } from '@polkadot/api/types';
 import { ISubmittableResult } from '@polkadot/types/types';
 import { identity } from 'lodash';
 
@@ -88,6 +89,45 @@ async function assertStepsNameTheirOwnAsset(
 /**
  * @hidden
  *
+ * The chain takes the POLYX from the fallback Account of whoever signs, but the call names the Account it
+ *   goes to, which is the one it was prepared for
+ *
+ * @throws if the batch would send the POLYX recovered for its own Account to another one
+ */
+async function assertRecoversOwnPolyx(
+  { processedTransactions, tags }: Storage,
+  context: Context
+): Promise<void> {
+  const recoveries = processedTransactions.filter(
+    (_, index) => tags[index] === TxTags.revive.DispatchAsFallbackAccount
+  );
+
+  if (!recoveries.length) {
+    return;
+  }
+
+  const { address } = await context.getActingAccount();
+
+  const isForAnother = recoveries.some(({ args }) => {
+    const [transferAll] = args as [SubmittableExtrinsic<'promise'>];
+    const [destination] = transferAll.args;
+
+    return destination!.toString() !== address;
+  });
+
+  if (isForAnother) {
+    throw new PolymeshError({
+      code: ErrorCode.ValidationError,
+      message:
+        'The recovery of POLYX sent to an EVM address must be prepared for the same Account as the batch it is in',
+      data: { address },
+    });
+  }
+}
+
+/**
+ * @hidden
+ *
  * A transaction is checked against the Account it was prepared to act as (a MultiSig, or its
  *   signer's own), so it can't be batched to run as the other
  */
@@ -118,6 +158,7 @@ export async function prepareCreateTransactionBatch<ReturnValues extends unknown
   } = this.storage;
 
   await assertStepsNameTheirOwnAsset(this.storage, this.context);
+  await assertRecoversOwnPolyx(this.storage, this.context);
 
   // Combine all preRunValidation functions into one
   const combinedPreRunValidation = preRunValidations.some(v => v !== undefined)

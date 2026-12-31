@@ -53,6 +53,8 @@ import {
   CorporateActionTargets,
   DistributionParticipant,
   DividendDistributionDetails,
+  EvmAddressDetails,
+  EvmAddressType,
   ExtrinsicData,
   GroupPermissions,
   IdentityBalance,
@@ -239,6 +241,7 @@ interface AccountOptions extends EntityOptions {
   key?: string;
   isFrozen?: EntityGetter<boolean>;
   getBalance?: EntityGetter<Partial<AccountBalance>>;
+  getEvmAddressDetails?: EntityGetter<EvmAddressDetails>;
   getIdentity?: EntityGetter<Identity | null>;
   getTransactionHistory?: EntityGetter<ExtrinsicData[]>;
   hasPermissions?: EntityGetter<boolean>;
@@ -727,6 +730,7 @@ const MockAccountClass = createMockEntityClass<AccountOptions>(
     key!: string;
     isFrozen!: jest.Mock;
     getBalance!: jest.Mock;
+    getEvmAddressDetails!: jest.Mock;
     getIdentity!: jest.Mock;
     getTransactionHistory!: jest.Mock;
     hasPermissions!: jest.Mock;
@@ -766,6 +770,7 @@ const MockAccountClass = createMockEntityClass<AccountOptions>(
       this.key = opts.key;
       this.isFrozen = createEntityGetterMock(opts.isFrozen);
       this.getBalance = createEntityGetterMock(opts.getBalance);
+      this.getEvmAddressDetails = createEntityGetterMock(opts.getEvmAddressDetails);
       this.getIdentity = createEntityGetterMock(opts.getIdentity);
       this.getTransactionHistory = createEntityGetterMock(opts.getTransactionHistory);
       this.hasPermissions = createEntityGetterMock(opts.hasPermissions);
@@ -795,6 +800,12 @@ const MockAccountClass = createMockEntityClass<AccountOptions>(
       total: new BigNumber(110),
       reserved: new BigNumber(0),
       frozen: new BigNumber(0),
+    },
+    getEvmAddressDetails: {
+      address: '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd',
+      type: EvmAddressType.Native,
+      isMapped: true,
+      fallbackAccount: null,
     },
     getTransactionHistory: [],
     getIdentity: getIdentityInstance(),
@@ -2065,6 +2076,7 @@ const MockMultiSigClass = createMockEntityClass<MultiSigOptions>(
     key!: string;
     isFrozen!: jest.Mock;
     getBalance!: jest.Mock;
+    getEvmAddressDetails!: jest.Mock;
     getIdentity!: jest.Mock;
     getTransactionHistory!: jest.Mock;
     hasPermissions!: jest.Mock;
@@ -2091,6 +2103,7 @@ const MockMultiSigClass = createMockEntityClass<MultiSigOptions>(
       this.key = opts.key;
       this.isFrozen = createEntityGetterMock(opts.isFrozen);
       this.getBalance = createEntityGetterMock(opts.getBalance);
+      this.getEvmAddressDetails = createEntityGetterMock(opts.getEvmAddressDetails);
       this.getIdentity = createEntityGetterMock(opts.getIdentity);
       this.getTransactionHistory = createEntityGetterMock(opts.getTransactionHistory);
       this.hasPermissions = createEntityGetterMock(opts.hasPermissions);
@@ -2111,6 +2124,12 @@ const MockMultiSigClass = createMockEntityClass<MultiSigOptions>(
       total: new BigNumber(110),
       reserved: new BigNumber(0),
       frozen: new BigNumber(0),
+    },
+    getEvmAddressDetails: {
+      address: '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd',
+      type: EvmAddressType.Native,
+      isMapped: true,
+      fallbackAccount: null,
     },
     getTransactionHistory: [],
     getIdentity: getIdentityInstance(),

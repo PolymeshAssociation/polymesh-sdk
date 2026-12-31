@@ -207,6 +207,52 @@ describe('createTransactionBatch procedure', () => {
     });
   });
 
+  describe('batches that recover POLYX sent to an EVM address', () => {
+    const prepareRecovery = (destination: string): Promise<unknown> => {
+      const accountId = dsMockUtils.createMockAccountId(destination);
+      const proc = procedureMockUtils.getInstance<
+        CreateTransactionBatchParams<ReturnValues>,
+        ReturnValues,
+        Storage
+      >(mockContext, {
+        processedTransactions: [
+          { transaction: tx1, args: ['name'] },
+          {
+            transaction: dsMockUtils.createTxMock('revive', 'dispatchAsFallbackAccount'),
+            args: [{ args: [accountId] }],
+          },
+        ] as unknown as Storage['processedTransactions'],
+        tags: [TxTags.asset.RegisterUniqueTicker, TxTags.revive.DispatchAsFallbackAccount],
+        resolvers: [],
+        preRunValidations: [],
+      });
+
+      return prepareCreateTransactionBatch.call(proc as never);
+    };
+
+    beforeEach(() => {
+      mockContext.getSigningAccount.mockReturnValue(
+        entityMockUtils.getAccountInstance({ address: 'signer' })
+      );
+      mockContext.getActingAccount.mockResolvedValue(
+        entityMockUtils.getAccountInstance({ address: 'multiSig' })
+      );
+    });
+
+    it('should allow a recovery prepared for the Account the batch acts as', async () => {
+      await expect(prepareRecovery('multiSig')).resolves.toBeDefined();
+    });
+
+    it('should throw if a recovery was prepared for another Account', async () => {
+      await expect(prepareRecovery('signer')).rejects.toMatchObject({
+        code: ErrorCode.ValidationError,
+        message:
+          'The recovery of POLYX sent to an EVM address must be prepared for the same Account as the batch it is in',
+        data: { address: 'multiSig' },
+      });
+    });
+  });
+
   describe('getAuthorization', () => {
     it('should return the appropriate roles and permissions', () => {
       const tags = [
@@ -254,6 +300,9 @@ describe('createTransactionBatch procedure', () => {
         return (getAuthorization as (this: typeof proc) => ProcedureAuthorization).call(proc);
       };
 
+      expect(
+        getPermissions([TxTags.revive.MapAccount, TxTags.revive.DispatchAsFallbackAccount])
+      ).toEqual({ permissions: true });
       expect(getPermissions([TxTags.staking.Bond, TxTags.staking.Nominate])).toEqual({
         permissions: true,
       });

@@ -274,6 +274,20 @@ describe('AccountManagement class', () => {
     });
   });
 
+  describe('method: recoverEvmPolyx', () => {
+    it('should prepare the procedure with the correct arguments and context, and return the resulting transaction', async () => {
+      const expectedTransaction = 'someTransaction' as unknown as PolymeshTransaction<void>;
+
+      when(procedureMockUtils.getPrepareMock())
+        .calledWith({ args: undefined, transformer: undefined }, context, {})
+        .mockResolvedValue(expectedTransaction);
+
+      const tx = await accountManagement.recoverEvmPolyx();
+
+      expect(tx).toBe(expectedTransaction);
+    });
+  });
+
   describe('method: getAccountByEvmAddress', () => {
     const ss58Format = new BigNumber(42);
     const evmAddress = '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd';

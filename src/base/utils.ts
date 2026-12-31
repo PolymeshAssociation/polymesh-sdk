@@ -1251,6 +1251,7 @@ const noIdentityTxs = new Set<TxTag>([
   TxTags.relayer.RemoveSubsidy,
   TxTags.relayer.RevokeSubsidy,
   TxTags.relayer.UpdatePolyxLimit,
+  TxTags.revive.DispatchAsFallbackAccount,
   TxTags.revive.MapAccount,
   TxTags.revive.UnmapAccount,
 ]);
