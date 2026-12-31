@@ -1,4 +1,5 @@
-import { TX_GROUP_TO_TAGS_MAP, TxTags, UNGROUPED_PERMISSIONABLE_TX_TAGS } from '~/types';
+import { isNoIdentityTx } from '~/base/utils';
+import { TX_GROUP_TO_TAGS_MAP, TxTag, TxTags, UNGROUPED_PERMISSIONABLE_TX_TAGS } from '~/types';
 import { isPermissionable } from '~/utils';
 
 /**
@@ -114,6 +115,13 @@ describe('transaction groups', () => {
 
     expect(UNGROUPED_PERMISSIONABLE_TX_TAGS.filter(tag => grouped.has(tag))).toEqual([]);
     expect(notPermissionable.filter(tag => permissionable.includes(tag))).toEqual([]);
+  });
+
+  it('should ask for no permission where the chain asks for no Identity', () => {
+    const noIdentityTags = (allTags as TxTag[]).filter(isNoIdentityTx);
+
+    expect(noIdentityTags).not.toEqual([]);
+    expect(noIdentityTags.filter(isPermissionable)).toEqual([]);
   });
 
   it('should tell which transactions need a permission', () => {
