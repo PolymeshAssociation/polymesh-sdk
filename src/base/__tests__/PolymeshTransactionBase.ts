@@ -354,6 +354,36 @@ describe('Polymesh Transaction Base class', () => {
       expect(tx.status).toBe(TransactionStatus.Aborted);
     });
 
+    it('should still report the block of a transaction that lands in one while the client disconnects', async () => {
+      let isDisconnected = false;
+      const closingContext = new Proxy(context, {
+        get: (target, prop: keyof Context): unknown => {
+          if (isDisconnected) {
+            throw new PolymeshError({ code: ErrorCode.FatalError, message: 'Disconnected' });
+          }
+
+          return target[prop];
+        },
+      });
+      const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker', {
+        autoResolve: false,
+      });
+      const tx = new PolymeshTransaction(
+        { ...txSpec, transaction, args: tuple('LANDS_LATE'), resolver: undefined },
+        closingContext
+      );
+
+      tx.run().catch(noop);
+      await fakePromise(3);
+
+      isDisconnected = true;
+      dsMockUtils.updateTxStatus(transaction, dsMockUtils.MockTxStatus.InBlock);
+      await fakePromise();
+
+      expect(tx.status).toBe(TransactionStatus.InBlock);
+      expect(tx.blockHash).toBeDefined();
+    });
+
     it('should report the failure in the block before rejecting with it', async () => {
       const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker', {
         autoResolve: false,

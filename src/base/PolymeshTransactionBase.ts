@@ -1172,6 +1172,8 @@ export abstract class PolymeshTransactionBase<
    */
   private runViaSubscription(submission: SubscriptionSubmission): Promise<ISubmittableResult> {
     const { subscribe, getTxHash } = submission;
+    // read up front, as the Context throws while a disconnection waits for what is pending
+    const { polymeshApi } = this.context;
 
     return new Promise((resolve, reject) => {
       let settingBlockData = Promise.resolve();
@@ -1196,7 +1198,7 @@ export abstract class PolymeshTransactionBase<
              *   one resolves
              */
             settingBlockData = defusePromise(
-              this.context.polymeshApi.rpc.chain.getBlock(inBlockHash).then(({ block }) => {
+              polymeshApi.rpc.chain.getBlock(inBlockHash).then(({ block }) => {
                 this.blockHash = hashToString(inBlockHash);
                 this.blockNumber = u32ToBigNumber(block.header.number.unwrap());
 
