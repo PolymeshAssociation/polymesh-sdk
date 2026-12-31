@@ -1,5 +1,5 @@
 import BigNumber from 'bignumber.js';
-import { isEqual, uniqBy, uniqWith } from 'lodash';
+import { chunk, isEqual, uniqBy, uniqWith } from 'lodash';
 
 import {
   Context,
@@ -16,8 +16,10 @@ import {
 import { ClaimsOrderBy, CustomClaimTypesOrderBy, Query } from '~/middleware/types';
 import {
   ClaimData,
+  ClaimLookup,
   ClaimOperation,
   ClaimScope,
+  ClaimType,
   ClaimTypeInput,
   CustomClaim,
   CustomClaimType,
@@ -35,15 +37,21 @@ import {
   ScopedClaim,
   ScopeType,
 } from '~/types';
-import { Ensured } from '~/types/utils';
-import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
+import { Ensured, tuple } from '~/types/utils';
+import { DEFAULT_GQL_PAGE_SIZE, MAX_PAGE_SIZE } from '~/utils/constants';
 import {
   bigNumberToU32,
   bytesToString,
   claimTypeInputToMiddlewareClaimTypeDetails,
+  claimTypeToMeshClaimType,
+  identityIdToString,
+  meshClaimToClaim,
   middlewareClaimToClaimData,
+  momentToDate,
+  scopeToMeshScope,
   scopeToMiddlewareScope,
   signerToString,
+  stringToIdentityId,
   toCustomClaimTypeWithIdentity,
   toIdentityWithClaimsArray,
   u32ToBigNumber,
@@ -459,7 +467,7 @@ export class Claims {
   /**
    * @hidden
    */
-  private async getClaimsFromChain(
+  private async getTargetingClaimsFromChain(
     context: Context,
     did: string,
     trustedClaimIssuers: (string | Identity)[] | undefined,
@@ -574,7 +582,69 @@ export class Claims {
       };
     }
 
-    return this.getClaimsFromChain(context, did, trustedClaimIssuers, includeExpired);
+    return this.getTargetingClaimsFromChain(context, did, trustedClaimIssuers, includeExpired);
+  }
+
+  /**
+   * Read one or several claims from the chain, each by the Identity it is about, its issuer, its type and
+   *   its scope. A claim that was just added, edited or revoked is up to date, which it may not be yet in the
+   *   reads that use the middleware
+   *
+   * @returns the claims in the order they were asked for, with `null` for each one that doesn't exist
+   *
+   * @note expired claims are included. `expiry` says when a claim expires
+   */
+  public async getClaimsFromChain(args: { claims: ClaimLookup[] }): Promise<(ClaimData | null)[]> {
+    const {
+      context,
+      context: {
+        polymeshApi: {
+          query: { identity },
+        },
+      },
+    } = this;
+
+    const keys = await Promise.all(
+      args.claims.map(async ({ target, issuer, claim }) => {
+        const scope = claim.type === ClaimType.CustomerDueDiligence ? undefined : claim.scope;
+
+        return tuple(
+          {
+            target: stringToIdentityId(signerToString(target), context),
+            claimType: claimTypeToMeshClaimType(
+              claim.type === ClaimType.Custom ? claim : claim.type,
+              context
+            ),
+          },
+          {
+            issuer: stringToIdentityId(signerToString(issuer), context),
+            scope: scope ? await scopeToMeshScope(scope, context) : null,
+          }
+        );
+      })
+    );
+
+    // a `.multi` read takes at most MAX_PAGE_SIZE keys
+    const rawClaims = await Promise.all(
+      chunk(keys, MAX_PAGE_SIZE.toNumber()).map(keyChunk => identity.claims.multi(keyChunk))
+    );
+
+    return rawClaims.flat().map((rawClaim, index) => {
+      if (rawClaim.isNone) {
+        return null;
+      }
+
+      const { claimIssuer, issuanceDate, lastUpdateDate, expiry, claim } = rawClaim.unwrap();
+
+      return {
+        target: new Identity({ did: signerToString(args.claims[index]!.target) }, context),
+        issuer: new Identity({ did: identityIdToString(claimIssuer) }, context),
+        issuedAt: momentToDate(issuanceDate),
+        lastUpdatedAt: momentToDate(lastUpdateDate),
+        expiry: expiry.isSome ? momentToDate(expiry.unwrap()) : null,
+        claim: meshClaimToClaim(claim),
+      };
+    });
   }
 
   /**

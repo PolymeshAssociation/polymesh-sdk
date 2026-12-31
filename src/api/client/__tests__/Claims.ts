@@ -1,3 +1,9 @@
+import { Option } from '@polkadot/types';
+import {
+  PolymeshPrimitivesIdentityClaim,
+  PolymeshPrimitivesIdentityClaimClaimType,
+  PolymeshPrimitivesIdentityId,
+} from '@polkadot/types/lookup';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
@@ -21,6 +27,7 @@ import {
   ClaimOperation,
   ClaimTarget,
   ClaimType,
+  CountryCode,
   IdentityWithClaims,
   ResultSet,
   Scope,
@@ -993,6 +1000,121 @@ describe('Claims Class', () => {
       });
 
       expect(result.data).toHaveLength(2);
+    });
+  });
+
+  describe('method: getClaimsFromChain', () => {
+    const target = 'targetDid';
+    const issuer = 'issuerDid';
+    const scope: Scope = { type: ScopeType.Identity, value: 'scopeDid' };
+    const issuedAt = new Date('2026-01-01');
+    const lastUpdatedAt = new Date('2026-02-01');
+    const expiry = new Date('2020-01-01');
+    // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+    const toMoment = (date: Date) => dsMockUtils.createMockMoment(new BigNumber(date.getTime()));
+    const toRawClaim = (
+      claim: Parameters<typeof dsMockUtils.createMockClaim>[0],
+      expiresAt?: Date
+    ): Option<PolymeshPrimitivesIdentityClaim> =>
+      dsMockUtils.createMockOption(
+        dsMockUtils.createMockIdentityClaim({
+          claimIssuer: dsMockUtils.createMockIdentityId(issuer),
+          issuanceDate: toMoment(issuedAt),
+          lastUpdateDate: toMoment(lastUpdatedAt),
+          expiry: dsMockUtils.createMockOption(expiresAt ? toMoment(expiresAt) : null),
+          claim: dsMockUtils.createMockClaim(claim),
+        })
+      );
+    const rawScope = dsMockUtils.createMockScope({
+      Identity: dsMockUtils.createMockIdentityId(scope.value),
+    });
+
+    beforeEach(() => {
+      jest
+        .spyOn(utilsConversionModule, 'stringToIdentityId')
+        .mockImplementation(did => `raw-${did}` as unknown as PolymeshPrimitivesIdentityId);
+      jest
+        .spyOn(utilsConversionModule, 'claimTypeToMeshClaimType')
+        .mockImplementation(type => type as unknown as PolymeshPrimitivesIdentityClaimClaimType);
+      jest.spyOn(utilsConversionModule, 'scopeToMeshScope').mockResolvedValue(rawScope);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('should return each claim, with `null` for one that does not exist', async () => {
+      const claimsMock = dsMockUtils.createQueryMock('identity', 'claims', {
+        multi: [
+          toRawClaim(
+            { Jurisdiction: [dsMockUtils.createMockCountryCode(CountryCode.Ca), rawScope] },
+            expiry
+          ),
+          dsMockUtils.createMockOption(),
+          toRawClaim({
+            Custom: [dsMockUtils.createMockU32(new BigNumber(1)), dsMockUtils.createMockOption()],
+          }),
+        ],
+      });
+      const customClaimTypeId = new BigNumber(1);
+      const dates = { issuedAt, lastUpdatedAt };
+      const dids = {
+        target: expect.objectContaining({ did: target }),
+        issuer: expect.objectContaining({ did: issuer }),
+      };
+
+      const result = await claims.getClaimsFromChain({
+        claims: [
+          { target, issuer, claim: { type: ClaimType.Jurisdiction, scope } },
+          {
+            target: entityMockUtils.getIdentityInstance({ did: target }),
+            issuer: entityMockUtils.getIdentityInstance({ did: issuer }),
+            claim: { type: ClaimType.CustomerDueDiligence },
+          },
+          { target, issuer, claim: { type: ClaimType.Custom, customClaimTypeId } },
+        ],
+      });
+
+      expect(result).toEqual([
+        {
+          ...dids,
+          ...dates,
+          expiry,
+          claim: { type: ClaimType.Jurisdiction, code: CountryCode.Ca, scope },
+        },
+        null,
+        {
+          ...dids,
+          ...dates,
+          expiry: null,
+          claim: { type: ClaimType.Custom, customClaimTypeId, scope: undefined },
+        },
+      ]);
+
+      const rawTarget = `raw-${target}`;
+      const rawIssuer = `raw-${issuer}`;
+
+      expect(claimsMock.multi).toHaveBeenCalledWith([
+        [
+          { target: rawTarget, claimType: ClaimType.Jurisdiction },
+          { issuer: rawIssuer, scope: rawScope },
+        ],
+        [
+          { target: rawTarget, claimType: ClaimType.CustomerDueDiligence },
+          { issuer: rawIssuer, scope: null },
+        ],
+        [
+          { target: rawTarget, claimType: { type: ClaimType.Custom, customClaimTypeId } },
+          { issuer: rawIssuer, scope: null },
+        ],
+      ]);
+    });
+
+    it('should not read the chain for an empty list', async () => {
+      const claimsMock = dsMockUtils.createQueryMock('identity', 'claims', { multi: [] });
+
+      await expect(claims.getClaimsFromChain({ claims: [] })).resolves.toEqual([]);
+      expect(claimsMock.multi).not.toHaveBeenCalled();
     });
   });
 

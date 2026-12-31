@@ -266,6 +266,31 @@ export interface ClaimData<ClaimType = Claim> {
   claim: ClaimType;
 }
 
+/**
+ * What sets a claim apart from the others the same issuer made about the same Identity: its type and
+ *   its scope. Any {@link Claim} can be passed as one. The country of a Jurisdiction claim is not
+ *   part of it, since there can only be one per scope
+ */
+export type ClaimKey =
+  | { type: Exclude<ClaimType, ClaimType.CustomerDueDiligence | ClaimType.Custom>; scope: Scope }
+  | { type: ClaimType.CustomerDueDiligence }
+  | { type: ClaimType.Custom; customClaimTypeId: BigNumber; scope?: Scope | undefined };
+
+export interface ClaimLookup {
+  /**
+   * Identity the claim is about
+   */
+  target: string | Identity;
+  /**
+   * Identity that made the claim
+   */
+  issuer: string | Identity;
+  /**
+   * which of the issuer's claims about the target
+   */
+  claim: ClaimKey;
+}
+
 export type StatClaimType = ClaimType.Accredited | ClaimType.Affiliate | ClaimType.Jurisdiction;
 
 export interface StatJurisdictionClaimInput {

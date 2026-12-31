@@ -2643,7 +2643,7 @@ export function meshClaimToClaim(claim: PolymeshPrimitivesIdentityClaimClaim): C
     const [rawId, scope] = claim.asCustom;
     return {
       type: ClaimType.Custom,
-      scope: meshScopeToScope(scope.unwrapOrDefault()),
+      scope: scope.isSome ? meshScopeToScope(scope.unwrap()) : undefined,
       customClaimTypeId: u32ToBigNumber(rawId),
     };
   }
