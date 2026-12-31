@@ -217,8 +217,9 @@ export interface PolkadotConfig {
    *   connect, since `cryptoWaitReady()` resolves to `false` instead of rejecting
    *
    * @note this also leaves the backend uninitialized, since `cryptoWaitReady()` is what
-   *   initializes it. Read only usage is unaffected, but `sr25519` has no JS fallback, so a
-   *   signing manager using it must call `cryptoWaitReady()` itself (`LocalSigningManager` does)
+   *   initializes it. Read only usage is unaffected, and so is signing with `@polkadot/util-crypto` 14.
+   *   A signing manager that uses version 13 or older has no JS fallback for `sr25519`, so it must
+   *   call `cryptoWaitReady()` itself (`LocalSigningManager` does)
    */
   initWasm?: boolean;
 

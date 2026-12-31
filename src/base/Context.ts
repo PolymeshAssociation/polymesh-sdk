@@ -267,10 +267,11 @@ export class Context {
       return;
     }
 
-    // polkadot initializes the WASM backend lazily via this call, and `sr25519` has no JS fallback
+    // polkadot initializes the WASM backend lazily via this call. A signing manager that still uses
+    // `@polkadot/util-crypto` 13 or older can't sign with `sr25519` without it. From 14 on, it is signed in JS
     if (!(await cryptoWaitReady())) {
       console.warn(
-        'The WASM crypto backend could not be initialized in this environment. Signing with an sr25519 key will not work'
+        'The WASM crypto backend could not be initialized in this environment. Signing with an sr25519 key will not work if the signing manager uses @polkadot/util-crypto 13 or older'
       );
     }
 
