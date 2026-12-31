@@ -167,11 +167,12 @@ describe('Claims Class', () => {
       expect(count).toEqual(new BigNumber(1));
     });
 
-    it('should not read every claim when given no targets or issuers', async () => {
+    it('should not read every claim when given no targets, issuers or types', async () => {
       const none = { data: [], next: null, count: new BigNumber(0) };
 
       expect(await claims.getClaims({ targets: [] })).toEqual(none);
       expect(await claims.getClaims({ issuers: [] })).toEqual(none);
+      expect(await claims.getClaims({ claimTypes: [] })).toEqual(none);
       expect(context.queryMiddleware).not.toHaveBeenCalled();
     });
   });

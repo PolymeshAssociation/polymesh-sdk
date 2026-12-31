@@ -216,7 +216,7 @@ export class Claims {
     } = opts;
 
     // the query drops a filter with an empty list, and would read every claim
-    if (targets?.length === 0 || issuers?.length === 0) {
+    if ([targets, issuers, claimTypes].some(filter => filter?.length === 0)) {
       return { data: [], next: null, count: new BigNumber(0) };
     }
 
