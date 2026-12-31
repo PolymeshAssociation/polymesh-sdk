@@ -11302,6 +11302,16 @@ describe('middlewareAssetToAssetSummary', () => {
     );
   });
 
+  it("should give a REIT the SDK's name, not the chain's", () => {
+    const context = dsMockUtils.getContextInstance();
+    const { assetType } = middlewareAssetToAssetSummary(
+      { ...base, type: 'REIT' } as unknown as MiddlewareAsset,
+      context
+    );
+
+    expect(assetType).toBe(KnownAssetType.Reit);
+  });
+
   it('should count the NFTs of a collection, and fill in what the middleware lacks', () => {
     const context = dsMockUtils.getContextInstance();
     const result = middlewareAssetToAssetSummary(

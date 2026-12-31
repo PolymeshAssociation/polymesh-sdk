@@ -5405,6 +5405,15 @@ export function expiryToMoment(expiry: Date | undefined, context: Context): Mome
 
 /**
  * @hidden
+ *
+ * The middleware keeps the chain's name of a known type, which is not the SDK's for a REIT
+ */
+function middlewareAssetTypeToAssetType(type: string | null | undefined): string {
+  return type === 'REIT' ? KnownAssetType.Reit : type ?? '';
+}
+
+/**
+ * @hidden
  */
 export function middlewareAssetToAssetSummary(
   {
@@ -5429,7 +5438,7 @@ export function middlewareAssetToAssetSummary(
       : new FungibleAsset({ assetId }, context),
     name: name ?? '',
     ticker: ticker ?? null,
-    assetType: type ?? '',
+    assetType: middlewareAssetTypeToAssetType(type),
     nonFungible: isNftCollection,
     isDivisible,
     isFrozen,
