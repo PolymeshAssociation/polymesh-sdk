@@ -7,10 +7,18 @@ import { Option } from '@polkadot/types-codec';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
-import { Context, Entity, FungibleAsset, PolymeshTransaction, TickerReservation } from '~/internal';
+import {
+  Context,
+  Entity,
+  FungibleAsset,
+  PolymeshError,
+  PolymeshTransaction,
+  TickerReservation,
+} from '~/internal';
 import { dsMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
 import {
+  ErrorCode,
   KnownAssetType,
   SecurityIdentifierType,
   TickerReservationStatus,
@@ -359,19 +367,98 @@ describe('TickerReservation class', () => {
         });
       });
 
-      it('should stop the new subscription if unsubscribed while the link is changing', async () => {
+      it('should stop the new subscription if unsubscribed while it is being made', async () => {
         const unsub = await subscribe(rawLink(firstId));
 
+        let open: (unsubscribe: UnsubCallback) => void;
+        queryMultiMock.mockReturnValueOnce(
+          new Promise(resolve => {
+            open = resolve;
+          })
+        );
+
         subscriptions[0]!.emit([rawNone, rawNone, ownedBy('ownerDid')]);
+        await flush();
         unsub();
+
+        const stop = jest.fn();
+        open!(stop);
         await flush();
 
-        expect(subscriptions).toHaveLength(2);
-        subscriptions.forEach(({ unsub: stop }) => expect(stop).toHaveBeenCalledTimes(1));
+        expect(subscriptions[0]!.unsub).toHaveBeenCalledTimes(1);
+        expect(stop).toHaveBeenCalledTimes(1);
 
-        subscriptions[1]!.emit([rawNone, rawNone, rawNone]);
+        const [, emit] = queryMultiMock.mock.calls[1]!;
+        emit([rawNone, rawNone, rawNone]);
 
         expect(callback).not.toHaveBeenCalled();
+      });
+
+      describe('when the new subscription fails', () => {
+        beforeEach(() => {
+          jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+        });
+
+        afterEach(() => {
+          jest.useRealTimers();
+        });
+
+        const failToFollow = async (): Promise<UnsubCallback> => {
+          const unsub = await subscribe(rawLink(firstId));
+
+          queryMultiMock.mockRejectedValueOnce(new Error('WebSocket is not connected'));
+          subscriptions[0]!.emit([rawNone, rawNone, ownedBy('ownerDid')]);
+          await flush();
+
+          expect(subscriptions).toHaveLength(1);
+
+          return unsub;
+        };
+
+        it('should try again, and follow a link that changed in the meantime', async () => {
+          await failToFollow();
+
+          await jest.advanceTimersByTimeAsync(3000);
+
+          expect(subscriptions).toHaveLength(2);
+
+          subscriptions[1]!.emit([registeredTo('someDid'), rawLink(secondId), rawNone]);
+          await flush();
+          subscriptions[2]!.emit([registeredTo('someDid'), rawLink(secondId), ownedBy('newDid')]);
+
+          expect(callback).toHaveBeenCalledTimes(1);
+          expect(callback).toHaveBeenCalledWith(
+            expect.objectContaining({
+              status: TickerReservationStatus.AssetCreated,
+              assetId: hexToUuid(secondId),
+            })
+          );
+          expect(subscriptions.map(({ unsub }) => unsub.mock.calls.length)).toEqual([1, 1, 0]);
+        });
+
+        it('should not try again once the client is disconnected', async () => {
+          const unsub = await failToFollow();
+          const attempts = queryMultiMock.mock.calls.length;
+
+          queryMultiMock.mockRejectedValue(
+            new PolymeshError({ code: ErrorCode.FatalError, message: 'Client disconnected' })
+          );
+          await jest.advanceTimersByTimeAsync(9000);
+          unsub();
+
+          expect(queryMultiMock).toHaveBeenCalledTimes(attempts + 1);
+          expect(jest.getTimerCount()).toBe(0);
+        });
+
+        it('should not try again once unsubscribed', async () => {
+          const unsub = await failToFollow();
+
+          unsub();
+          await jest.advanceTimersByTimeAsync(3000);
+
+          expect(subscriptions).toHaveLength(1);
+          expect(subscriptions[0]!.unsub).toHaveBeenCalledTimes(1);
+        });
       });
     });
   });

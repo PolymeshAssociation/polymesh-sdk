@@ -1010,17 +1010,26 @@ interface SubscriptionScanOptions {
 /**
  * @hidden
  *
- * Make a subscription, trying again after a delay for as long as it fails and is still wanted
+ * Whether an error is the one a `Context` throws for any use of it once the client is disconnected
+ */
+const isDisconnectedError = (err: unknown): boolean =>
+  err instanceof PolymeshError && err.code === ErrorCode.FatalError;
+
+/**
+ * @hidden
+ *
+ * Make a subscription, trying again after a delay for as long as it fails and is still wanted. The
+ *   client being disconnected ends it, as long as `subscribe` reads what it needs from the `Context`
  *
  * @returns a function to unsubscribe with, or `undefined` if it was stopped before it succeeded
  */
-const subscribeWithRetry = async (
+export const subscribeWithRetry = async (
   subscribe: () => Promise<UnsubCallback>,
   {
-    retryDelayMs,
+    retryDelayMs = DEFAULT_SUBSCRIPTION_OPTIONS.retryDelayMs,
     isStopped,
-    onFailure,
-  }: { retryDelayMs: number; isStopped: () => boolean; onFailure: (err: unknown) => void }
+    onFailure = noop,
+  }: { retryDelayMs?: number; isStopped: () => boolean; onFailure?: (err: unknown) => void }
 ): Promise<UnsubCallback | undefined> => {
   let unsub: UnsubCallback | undefined;
 
@@ -1030,6 +1039,11 @@ const subscribeWithRetry = async (
       unsub = await subscribe(); // NOSONAR
     } catch (err) {
       onFailure(err);
+
+      if (isDisconnectedError(err)) {
+        return undefined;
+      }
+
       await delay(retryDelayMs); // NOSONAR
     }
   }
@@ -1073,8 +1087,6 @@ export const subscribeForTransactionFinalization = (
     progress = {},
   }: SubscriptionScanOptions = {}
 ): Promise<SubmittableResult> => {
-  const { chain } = context.polymeshApi.rpc;
-
   return new Promise<SubmittableResult>((resolve, reject) => {
     let lastFinalizedBlock = startingBlock;
     let settled = false;
@@ -1188,7 +1200,7 @@ export const subscribeForTransactionFinalization = (
       progress.lastError = err;
       finalizedBlocksSeen += 1;
 
-      if (finalizedBlocksSeen >= maxFinalizedBlocks) {
+      if (finalizedBlocksSeen >= maxFinalizedBlocks || isDisconnectedError(err)) {
         giveUp();
       }
     };
@@ -1199,14 +1211,14 @@ export const subscribeForTransactionFinalization = (
 
     unsubscribers.push(
       // the scan of best heads is advisory, so it goes on without them in the meantime
-      subscribeWithRetry(() => chain.subscribeNewHeads(inTurn(scanBest)), {
-        ...retryOptions,
-        onFailure: noop,
-      }),
-      subscribeWithRetry(() => chain.subscribeFinalizedHeads(inTurn(scanFinalized)), {
-        ...retryOptions,
-        onFailure: onFinalizedFailure,
-      })
+      subscribeWithRetry(
+        () => context.polymeshApi.rpc.chain.subscribeNewHeads(inTurn(scanBest)),
+        retryOptions
+      ),
+      subscribeWithRetry(
+        () => context.polymeshApi.rpc.chain.subscribeFinalizedHeads(inTurn(scanFinalized)),
+        { ...retryOptions, onFailure: onFinalizedFailure }
+      )
     );
   });
 };

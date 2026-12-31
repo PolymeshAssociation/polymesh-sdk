@@ -823,6 +823,31 @@ describe('pollForTransactionFinalization', () => {
         expect(subscribeMock).toHaveBeenCalledTimes(3);
       });
 
+      it('should stop trying once the client is disconnected', async () => {
+        const disconnected = new PolymeshError({
+          code: ErrorCode.FatalError,
+          message: 'Client disconnected',
+        });
+        const mocks = (['subscribeNewHeads', 'subscribeFinalizedHeads'] as const).map(name =>
+          dsMockUtils.createRpcMock('chain', name).mockRejectedValue(disconnected)
+        );
+
+        await expect(
+          subscribeForTransactionFinalization(
+            extrinsicHashMatcher(txHash),
+            startingBlock,
+            context,
+            jest.fn(),
+            { maxFinalizedBlocks: Infinity, retryDelayMs: 0 }
+          )
+        ).rejects.toMatchObject({
+          code: ErrorCode.TransactionTimeout,
+          data: { error: disconnected },
+        });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        mocks.forEach(mock => expect(mock).toHaveBeenCalledTimes(1));
+      });
+
       it('should stop trying when the signal is aborted', async () => {
         const mocks = (['subscribeNewHeads', 'subscribeFinalizedHeads'] as const).map(name =>
           dsMockUtils.createRpcMock('chain', name).mockRejectedValue(subscribeError)
