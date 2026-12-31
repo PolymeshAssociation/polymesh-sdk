@@ -1,5 +1,5 @@
 import BigNumber from 'bignumber.js';
-import { chunk, isEqual, uniqBy, uniqWith } from 'lodash';
+import { isEqual, uniqBy, uniqWith } from 'lodash';
 
 import {
   Context,
@@ -38,16 +38,14 @@ import {
   ScopeType,
 } from '~/types';
 import { Ensured, tuple } from '~/types/utils';
-import { DEFAULT_GQL_PAGE_SIZE, MAX_PAGE_SIZE } from '~/utils/constants';
+import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 import {
   bigNumberToU32,
   bytesToString,
   claimTypeInputToMiddlewareClaimTypeDetails,
   claimTypeToMeshClaimType,
-  identityIdToString,
-  meshClaimToClaim,
+  meshIdentityClaimToClaimData,
   middlewareClaimToClaimData,
-  momentToDate,
   scopeToMeshScope,
   scopeToMiddlewareScope,
   signerToString,
@@ -61,6 +59,7 @@ import {
   createProcedureMethod,
   getDid,
   queryAllMiddlewarePages,
+  readMulti,
 } from '~/utils/internal';
 
 /**
@@ -624,27 +623,17 @@ export class Claims {
       })
     );
 
-    // a `.multi` read takes at most MAX_PAGE_SIZE keys
-    const rawClaims = await Promise.all(
-      chunk(keys, MAX_PAGE_SIZE.toNumber()).map(keyChunk => identity.claims.multi(keyChunk))
+    const rawClaims = await readMulti(rawKeys => identity.claims.multi(rawKeys), keys);
+
+    return rawClaims.map((rawClaim, index) =>
+      rawClaim.isSome
+        ? meshIdentityClaimToClaimData(
+            signerToString(args.claims[index]!.target),
+            rawClaim.unwrap(),
+            context
+          )
+        : null
     );
-
-    return rawClaims.flat().map((rawClaim, index) => {
-      if (rawClaim.isNone) {
-        return null;
-      }
-
-      const { claimIssuer, issuanceDate, lastUpdateDate, expiry, claim } = rawClaim.unwrap();
-
-      return {
-        target: new Identity({ did: signerToString(args.claims[index]!.target) }, context),
-        issuer: new Identity({ did: identityIdToString(claimIssuer) }, context),
-        issuedAt: momentToDate(issuanceDate),
-        lastUpdatedAt: momentToDate(lastUpdateDate),
-        expiry: expiry.isSome ? momentToDate(expiry.unwrap()) : null,
-        claim: meshClaimToClaim(claim),
-      };
-    });
   }
 
   /**

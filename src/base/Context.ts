@@ -78,11 +78,10 @@ import {
   corporateActionIdentifierToCaId,
   distributionToDividendDistributionParams,
   identityIdToString,
-  meshClaimToClaim,
   meshCorporateActionToCorporateActionParams,
+  meshIdentityClaimToClaimData,
   middlewareClaimToClaimData,
   middlewareEventToEventIdentifier,
-  momentToDate,
   posRatioToBigNumber,
   signerToString,
   stringToAccountId,
@@ -1085,23 +1084,14 @@ export class Context {
       entries.forEach(([key, optClaim]) => {
         const { target } = key.args[0];
 
-        const {
-          claimIssuer,
-          issuanceDate,
-          lastUpdateDate,
-          expiry: rawExpiry,
-          claim,
-        } = optClaim.unwrap();
-        const expiry = !rawExpiry.isEmpty ? momentToDate(rawExpiry.unwrap()) : null;
-        if ((!includeExpired && (expiry === null || expiry > new Date())) || includeExpired) {
-          data.push({
-            target: new Identity({ did: identityIdToString(target) }, this),
-            issuer: new Identity({ did: identityIdToString(claimIssuer) }, this),
-            issuedAt: momentToDate(issuanceDate),
-            lastUpdatedAt: momentToDate(lastUpdateDate),
-            expiry,
-            claim: meshClaimToClaim(claim),
-          });
+        const claim = meshIdentityClaimToClaimData(
+          identityIdToString(target),
+          optClaim.unwrap(),
+          this
+        );
+
+        if (includeExpired || claim.expiry === null || claim.expiry > new Date()) {
+          data.push(claim);
         }
       });
       return data;
