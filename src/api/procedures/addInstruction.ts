@@ -15,10 +15,10 @@ import {
   assertAssetHolderExists,
   assertHoldersNotFrozen,
   assertVenueExists,
+  canAnswerForHolder,
   getAssetHolderDid,
 } from '~/api/procedures/utils';
 import {
-  Account,
   BaseAsset,
   Context,
   DefaultPortfolio,
@@ -919,27 +919,13 @@ export async function prepareStorage(
 ): Promise<Storage> {
   const { context } = this;
 
-  const [identity, actingAccount] = await Promise.all([
+  const [{ did }, actingAccount] = await Promise.all([
     context.getSigningIdentity(),
     context.getActingAccount(),
   ]);
 
-  const checkIfAssetHolderCanBeAffirmed = async (
-    assetHolder: AssetHolder
-  ): Promise<AssetHolder | null> => {
-    if (assetHolder instanceof Account) {
-      // the chain lets an Account be affirmed for only by the one the call runs as, which is the
-      // MultiSig for one of its signers
-      return assetHolder.address === actingAccount.address ? assetHolder : null;
-    }
-
-    const isCustodied = await assetHolder.isCustodiedBy({ identity });
-    if (isCustodied) {
-      return assetHolder;
-    }
-
-    return null;
-  };
+  const { portfolios: portfolioPermissions } = await actingAccount.getPermissions();
+  const actor = { did, address: actingAccount.address, portfolioPermissions };
 
   const assetHoldersToAffirm = await Promise.all(
     instructions.map(async ({ legs }) => {
@@ -952,18 +938,18 @@ export async function prepareStorage(
             const toAssetHolder = assetHolderLikeToAssetHolder(to, context);
             const legAssetId = await asAssetId(leg.asset, context);
 
-            const [fromHolder, toCanAffirm] = await Promise.all([
-              checkIfAssetHolderCanBeAffirmed(fromAssetHolder),
-              checkIfAssetHolderCanBeAffirmed(toAssetHolder),
+            const [canAffirmFrom, canAffirmTo] = await Promise.all([
+              canAnswerForHolder(fromAssetHolder, actor),
+              canAnswerForHolder(toAssetHolder, actor),
             ]);
 
-            if (fromHolder) {
-              result.push(fromHolder);
+            if (canAffirmFrom) {
+              result.push(fromAssetHolder);
             }
 
             // the chain affirms for a receiver that doesn't have to, and refuses a second affirmation
-            if (toCanAffirm && (await isReceiverAffirmationRequired(to, legAssetId, context))) {
-              result.push(toCanAffirm);
+            if (canAffirmTo && (await isReceiverAffirmationRequired(to, legAssetId, context))) {
+              result.push(toAssetHolder);
             }
           }
           return result;

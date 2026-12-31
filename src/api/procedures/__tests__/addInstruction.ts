@@ -41,6 +41,7 @@ import {
   InstructionEndCondition,
   InstructionType,
   OffChainLeg,
+  PermissionType,
   PortfolioLike,
   RoleType,
   TickerReservationStatus,
@@ -1438,6 +1439,36 @@ describe('addInstruction procedure', () => {
       expect(result).toEqual({
         assetHoldersToAffirm: [[]],
       });
+    });
+
+    it('should leave out a Portfolio that the permissions of the acting Account do not cover', async () => {
+      const proc = procedureMockUtils.getInstance<Params, Instruction[], Storage>(mockContext);
+      const boundFunc = prepareStorage.bind(proc);
+
+      fromPortfolio = entityMockUtils.getNumberedPortfolioInstance({ isCustodiedBy: true });
+      toPortfolio = entityMockUtils.getNumberedPortfolioInstance({ isCustodiedBy: true });
+
+      mockContext.getActingAccount.mockResolvedValue(
+        entityMockUtils.getAccountInstance({
+          getPermissions: {
+            assets: null,
+            transactions: null,
+            transactionGroups: [],
+            portfolios: { type: PermissionType.Include, values: [] },
+          },
+        })
+      );
+
+      when(assetHolderLikeToAssetHolderSpy)
+        .calledWith(from, mockContext)
+        .mockReturnValue(fromPortfolio);
+      when(assetHolderLikeToAssetHolderSpy)
+        .calledWith(to, mockContext)
+        .mockReturnValue(toPortfolio);
+
+      const result = await boundFunc(args);
+
+      expect(result).toEqual({ assetHoldersToAffirm: [[]] });
     });
 
     it("should include the MultiSig's Account, and not the signer's own, for a MultiSig signer", async () => {
