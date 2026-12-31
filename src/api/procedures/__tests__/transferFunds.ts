@@ -65,6 +65,7 @@ describe('transferFunds procedure', () => {
   let asFungibleAssetSpy: jest.SpyInstance;
   let getOwnerSpy: jest.SpyInstance;
   let isLockedSpy: jest.SpyInstance;
+  let areNftsFrozenSpy: jest.SpyInstance;
   let filterEventRecordsSpy: jest.SpyInstance;
 
   let assertHoldersNotFrozenSpy: jest.SpyInstance;
@@ -100,6 +101,7 @@ describe('transferFunds procedure', () => {
     asFungibleAssetSpy = jest.spyOn(utilsInternalModule, 'asFungibleAsset');
     getOwnerSpy = jest.spyOn(Nft.prototype, 'getOwner');
     isLockedSpy = jest.spyOn(Nft.prototype, 'isLocked');
+    areNftsFrozenSpy = jest.spyOn(utilsInternalModule, 'areNftsFrozen');
     filterEventRecordsSpy = jest.spyOn(utilsInternalModule, 'filterEventRecords');
   });
 
@@ -115,6 +117,7 @@ describe('transferFunds procedure', () => {
     // no `SettlementManuallyExecuted` event by default - the created instruction stays pending
     filterEventRecordsSpy.mockReturnValue([]);
     getAssetHolderDidSpy.mockResolvedValue('someDid');
+    areNftsFrozenSpy.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -543,7 +546,7 @@ describe('transferFunds procedure', () => {
           nfts: [new BigNumber(1)],
         })
       ).rejects.toThrow(
-        'Some of the NFTs are not owned by the sender, are locked, or do not exist'
+        'Some of the NFTs are not owned by the sender, are locked or frozen, or do not exist'
       );
     });
 
@@ -577,7 +580,42 @@ describe('transferFunds procedure', () => {
           nfts: [new BigNumber(1)],
         })
       ).rejects.toThrow(
-        'Some of the NFTs are not owned by the sender, are locked, or do not exist'
+        'Some of the NFTs are not owned by the sender, are locked or frozen, or do not exist'
+      );
+    });
+
+    it('should throw an error if an owned NFT is frozen', async () => {
+      const assetId = '12341234-1234-1234-1234-123412341234';
+      const asset = entityMockUtils.getNftCollectionInstance({ assetId });
+
+      asAssetIdSpy.mockResolvedValue(assetId);
+      getOwnerSpy.mockResolvedValue(fromPortfolioHolder as unknown as AssetHolder);
+      isLockedSpy.mockResolvedValue(false);
+      areNftsFrozenSpy.mockResolvedValueOnce([true]);
+      fromPortfolioHolder.isEqual.mockImplementation(other => other === fromPortfolioHolder);
+
+      const proc = procedureMockUtils.getInstance<
+        TransferFundsParams,
+        Instruction | undefined,
+        Storage
+      >(mockContext, {
+        fromHolder: fromPortfolioHolder,
+        toHolder: toPortfolioHolder,
+        fromDid: 'someDid',
+        toDid: 'someDid',
+        signingDid: 'someDid',
+        signingAccount: 'someAccount',
+      });
+
+      await expect(
+        prepareTransferFunds.call(proc, {
+          from: fromPortfolioHolder,
+          to: toPortfolioHolder,
+          asset,
+          nfts: [new BigNumber(1)],
+        })
+      ).rejects.toThrow(
+        'Some of the NFTs are not owned by the sender, are locked or frozen, or do not exist'
       );
     });
 

@@ -100,6 +100,7 @@ describe('redeemNft procedure', () => {
           collection,
           free: [nft],
           locked: [],
+          frozen: [],
           total: new BigNumber(1),
         },
       ],
@@ -140,6 +141,7 @@ describe('redeemNft procedure', () => {
         collection,
         free: [nft],
         locked: [],
+        frozen: [],
         total: new BigNumber(1),
       },
     ]);
@@ -177,6 +179,7 @@ describe('redeemNft procedure', () => {
             collection,
             free: [],
             locked: [],
+            frozen: [],
             total: new BigNumber(0),
           },
         ],
@@ -220,6 +223,7 @@ describe('redeemNft procedure', () => {
             collection,
             free: [otherNft],
             locked: [],
+            frozen: [],
             total: new BigNumber(1),
           },
         ],
@@ -232,6 +236,26 @@ describe('redeemNft procedure', () => {
         id,
       })
     ).rejects.toThrow('Asset Holder does not hold NFT to redeem');
+  });
+
+  it('should throw if the NFT is frozen for its holder', () => {
+    const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
+      fromAssetHolder: entityMockUtils.getNumberedPortfolioInstance({
+        getCollections: [
+          {
+            collection,
+            free: [],
+            locked: [],
+            frozen: [entityMockUtils.getNftInstance({ assetId, id })],
+            total: new BigNumber(1),
+          },
+        ],
+      }),
+    });
+
+    return expect(prepareRedeemNft.call(proc, { collection, id })).rejects.toThrow(
+      'The NFT is frozen for its holder, so it cannot be redeemed'
+    );
   });
 
   describe('getAuthorization', () => {

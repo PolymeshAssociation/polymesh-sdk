@@ -12,6 +12,7 @@ import {
   Nft,
   nftControllerTransfer,
   PolymeshError,
+  toggleFreezeNfts,
   toggleNftOperator,
 } from '~/internal';
 import {
@@ -28,6 +29,7 @@ import {
   CollectionKey,
   ErrorCode,
   EventIdentifier,
+  FreezeNftsParams,
   HistoricNftTransaction,
   IssueNftParams,
   MetadataType,
@@ -121,7 +123,8 @@ export class NftCollection extends BaseAsset {
    *   Identity's Portfolios
    * @note a destination the caller does not control must not require receiver affirmation for the
    *   collection, since a forced transfer cannot affirm on its behalf
-   * @note the transfer ignores a holder freeze, so it can seize NFTs from a frozen holder
+   * @note the transfer ignores a holder freeze, so it can seize NFTs from a frozen holder. It takes
+   *   NFTs that are frozen one by one too, and lifts their freeze
    */
   public controllerTransfer: ProcedureMethod<NftControllerTransferParams, void>;
 
@@ -143,6 +146,26 @@ export class NftCollection extends BaseAsset {
    * @note requires Polymesh 8.1.1 or later, and throws `NotSupported` on an older chain
    */
   public revokeOperator: ProcedureMethod<NftOperatorParams, void>;
+
+  /**
+   * Freeze NFTs for one of their holders, which then cannot send, redeem or move them. Its other NFTs are
+   *   not affected. To stop a holder sending any, use {@link freezeHolder}
+   *
+   * @note only an agent of the collection can freeze NFTs
+   * @note the holder doesn't need to have the NFTs yet. The freeze applies once it does
+   * @note read what is frozen with
+   *   {@link api/entities/Asset/NonFungible/AssetHolders!AssetHolders.getFreezeStatus | assetHolders.getFreezeStatus},
+   *   or the `frozen` list of `getCollections` on the holder
+   * @note requires Polymesh 8.2 or later, and throws `NotSupported` on an older chain
+   */
+  public freezeNfts: ProcedureMethod<FreezeNftsParams, void>;
+
+  /**
+   * Release NFTs frozen with {@link freezeNfts}
+   *
+   * @note requires Polymesh 8.2 or later, and throws `NotSupported` on an older chain
+   */
+  public unfreezeNfts: ProcedureMethod<FreezeNftsParams, void>;
 
   /**
    * Local cache for `getCollectionId`
@@ -200,6 +223,26 @@ export class NftCollection extends BaseAsset {
         getProcedureAndArgs: args => [
           toggleNftOperator,
           { ...args, collection: this, approve: false },
+        ],
+      },
+      context
+    );
+
+    this.freezeNfts = createProcedureMethod(
+      {
+        getProcedureAndArgs: args => [
+          toggleFreezeNfts,
+          { ...args, collection: this, freeze: true },
+        ],
+      },
+      context
+    );
+
+    this.unfreezeNfts = createProcedureMethod(
+      {
+        getProcedureAndArgs: args => [
+          toggleFreezeNfts,
+          { ...args, collection: this, freeze: false },
         ],
       },
       context

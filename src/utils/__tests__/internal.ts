@@ -136,6 +136,7 @@ import {
   getSecondaryAccountPermissions,
   getSlotAtBlock,
   getTickerForAsset,
+  groupHeldNfts,
   hasSameElements,
   isAllowedCharacters,
   isMiddlewareV6Extrinsic,
@@ -4681,5 +4682,72 @@ describe('getSlotAtBlock', () => {
     return expect(getSlotAtBlock(mockContext, new BigNumber(13000))).rejects.toThrow(
       'The block was not authored by BABE, so it names no slot'
     );
+  });
+});
+
+describe('groupHeldNfts', () => {
+  const holder = '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY';
+  const assetIds = ['11111111-1111-8111-8111-111111111111', '22222222-2222-8222-8222-222222222222'];
+  let context: Context;
+
+  const toHeld = (
+    index: number,
+    id: number,
+    isLocked: boolean
+  ): { nft: Nft; isLocked: boolean } => ({
+    nft: new Nft({ assetId: assetIds[index]!, id: new BigNumber(id) }, context),
+    isLocked,
+  });
+  const toIds = (nfts: Nft[]): number[] => nfts.map(({ id }) => id.toNumber());
+
+  beforeAll(() => {
+    dsMockUtils.initMocks();
+  });
+
+  beforeEach(() => {
+    context = dsMockUtils.getContextInstance();
+  });
+
+  afterEach(() => {
+    dsMockUtils.reset();
+  });
+
+  afterAll(() => {
+    dsMockUtils.cleanup();
+  });
+
+  it('should leave frozen NFTs out of the free ones, and list one that is locked too in both', async () => {
+    const frozenNftMock = dsMockUtils.createQueryMock('nft', 'frozenNFT', {
+      multi: [false, true, true, false].map(isFrozen => dsMockUtils.createMockBool(isFrozen)),
+    });
+
+    const result = await groupHeldNfts(
+      holder,
+      [toHeld(0, 1, false), toHeld(0, 2, false), toHeld(1, 3, true), toHeld(1, 4, true)],
+      context
+    );
+
+    expect(
+      result.map(({ collection, free, locked, frozen, total }) => ({
+        id: collection.id,
+        free: toIds(free),
+        locked: toIds(locked),
+        frozen: toIds(frozen),
+        total: total.toNumber(),
+      }))
+    ).toEqual([
+      { id: assetIds[0], free: [1], locked: [], frozen: [2], total: 2 },
+      { id: assetIds[1], free: [], locked: [3, 4], frozen: [3], total: 2 },
+    ]);
+    expect(frozenNftMock.multi).toHaveBeenCalledTimes(1);
+  });
+
+  it('should report nothing frozen on a chain that cannot freeze NFTs', async () => {
+    dsMockUtils.createQueryMock('nft', 'nftHolder');
+
+    const [group] = await groupHeldNfts(holder, [toHeld(0, 1, false)], context);
+
+    expect(toIds(group!.free)).toEqual([1]);
+    expect(group!.frozen).toEqual([]);
   });
 });

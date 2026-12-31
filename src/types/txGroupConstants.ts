@@ -25,6 +25,7 @@ import { TxGroup, TxTag, TxTags } from '~/types';
  * - TxTags.asset.UnfreezePartialTokens
  * - TxTags.nft.ControllerTransfer
  * - TxTags.nft.ControllerTransferTo
+ * - TxTags.nft.SetNftsFrozen
  *
  * @note AcceptAssetOwnershipTransfer has unique permission checking - it verifies that the identity
  * that created the authorization was an agent with AcceptAssetOwnershipTransfer permission so an agent with this
@@ -42,6 +43,7 @@ export const ADVANCED_ASSET_MANAGEMENT_TX_TAGS = [
   TxTags.asset.UnfreezePartialTokens, // Agent
   TxTags.nft.ControllerTransfer, // Agent
   TxTags.nft.ControllerTransferTo, // Agent
+  TxTags.nft.SetNftsFrozen, // Agent
 ] as const satisfies TxTag[];
 
 /**

@@ -54,6 +54,14 @@ export async function prepareRedeemNft(
     query.nft.collectionKeys(rawCollectionId),
   ]);
 
+  if (assetHolderCollection?.frozen.some(heldNft => heldNft.id.eq(id))) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: 'The NFT is frozen for its holder, so it cannot be redeemed',
+      data: { nftId: id.toString() },
+    });
+  }
+
   if (!assetHolderCollection?.free.some(heldNft => heldNft.id.eq(id))) {
     throw new PolymeshError({
       code: ErrorCode.InsufficientBalance,

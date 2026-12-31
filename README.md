@@ -12,7 +12,7 @@
 
 ## Polymesh version
 
-This release is compatible with Polymesh v8.0, v8.1
+This release is compatible with Polymesh v8.0, v8.1, v8.2
 
 ## Getting Started
 
@@ -104,20 +104,20 @@ async function run() {
 Creating transactions is a two-step process. First a procedure is created, which validates the chain is likely to accept the transaction and returns a Procedure object. This procedure is then executed. This includes having the signing manager generate a signature and waiting for block finalization. Some procedures resolve to a relevant entity, such as `createAsset` resolving to the created asset.
 
 ```typescript
-  /**
-   * This step performs validations, and will throw an error if the transaction isn't expected to proceed, e.g., if the `ticker` is already in use
-   */
-  const createAssetProc = await polyClient.assets.createAsset({
-    name: 'My new asset',
-    ticker: 'TICKER',
-    // ... (args omitted for brevity)
-  })
+/**
+ * This step performs validations, and will throw an error if the transaction isn't expected to proceed, e.g., if the `ticker` is already in use
+ */
+const createAssetProc = await polyClient.assets.createAsset({
+  name: 'My new asset',
+  ticker: 'TICKER',
+  // ... (args omitted for brevity)
+});
 
-  /**
-   * The promise will resolve when the transaction is in a finalized block which takes on average 15 seconds. It will throw an error if the transaction fails to finalize.
-   * For example, if the `ticker` was claimed after the procedure was created, but before it was executed, or the signing manager didn't generate a correct signature.
-   */
-  const newAsset = await createAssetProc.run()
+/**
+ * The promise will resolve when the transaction is in a finalized block which takes on average 15 seconds. It will throw an error if the transaction fails to finalize.
+ * For example, if the `ticker` was claimed after the procedure was created, but before it was executed, or the signing manager didn't generate a correct signature.
+ */
+const newAsset = await createAssetProc.run();
 ```
 
 #### Creating MultiSig Proposals

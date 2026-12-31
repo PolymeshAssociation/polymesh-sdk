@@ -397,9 +397,7 @@ describe('moveFunds procedure', () => {
     // the later movement's Asset is found missing first, as a parallel read may be
     const asAssetSpy = jest
       .spyOn(utilsInternalModule, 'asAsset')
-      .mockImplementationOnce(
-        () => new Promise(resolve => setImmediate(() => resolve(fungible)))
-      )
+      .mockImplementationOnce(() => new Promise(resolve => setImmediate(() => resolve(fungible))))
       .mockRejectedValueOnce(notFound);
 
     const items: PortfolioMovement[] = [
@@ -713,8 +711,8 @@ describe('moveFunds procedure', () => {
         did,
         getAssetBalances: [],
         getCollections: [
-          { collection: asset, free: [nftOne], locked: [], total: new BigNumber(1) },
-          { collection: assetTwo, free: [nftTwo], locked: [], total: new BigNumber(1) },
+          { collection: asset, free: [nftOne], locked: [], frozen: [], total: new BigNumber(1) },
+          { collection: assetTwo, free: [nftTwo], locked: [], frozen: [], total: new BigNumber(1) },
         ],
       },
       defaultPortfolioOptions: {

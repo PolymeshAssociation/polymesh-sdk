@@ -29,13 +29,21 @@ export interface PortfolioBalance extends Balance {
 export interface PortfolioCollection {
   collection: NftCollection;
   /**
-   * NFTs available for transferring
+   * NFTs available for transferring, i.e. those that are neither locked nor frozen
    */
   free: Nft[];
   /**
    * NFTs that are locked, such as being involved in a pending instruction
    */
   locked: Nft[];
+  /**
+   * NFTs an Asset agent has frozen, which the holder cannot send, redeem or move. Always empty before
+   *   Polymesh 8.2
+   *
+   * @note an NFT can be frozen while it is locked, in which case it is in both lists
+   * @note a controller transfer ignores this
+   */
+  frozen: Nft[];
   /**
    * Total number of NFTs held for a collection
    */

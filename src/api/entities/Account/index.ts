@@ -66,7 +66,6 @@ import {
   PaginationOptions,
   Permissions,
   PermissionType,
-  PortfolioCollection,
   ReceivedApproval,
   ReceivedApprovalType,
   ResultSet,
@@ -1201,7 +1200,7 @@ export class Account extends Entity<UniqueIdentifiers, string> {
       isLocked: meshNftOwnerStatusToNftOwnerStatus(rawStatus) === NftOwnerStatus.OwnerLocked,
     }));
 
-    return { data: groupHeldNfts(held, context), next };
+    return { data: await groupHeldNfts(this, held, context), next };
   }
 
   /**
@@ -1253,63 +1252,14 @@ export class Account extends Entity<UniqueIdentifiers, string> {
           }
         ).entries(rawAccountId);
 
-    const seenAssetIds = new Set<string>();
+    const held = collectionEntries.map(([{ args: entryArgs }, rawStatus]) => ({
+      nft: new Nft(
+        { id: u64ToBigNumber(entryArgs[2]), assetId: assetIdToString(entryArgs[1]) },
+        context
+      ),
+      isLocked: meshNftOwnerStatusToNftOwnerStatus(rawStatus) === NftOwnerStatus.OwnerLocked,
+    }));
 
-    const processCollectionEntry = (
-      collectionRecord: Record<string, Nft[]>,
-      entry: (typeof collectionEntries)[0],
-      status: NftOwnerStatus
-    ): Record<string, Nft[]> => {
-      const [
-        {
-          args: [, rawAssetId, rawNftId],
-        },
-        rawStatus,
-      ] = entry;
-      const ownerStatus = meshNftOwnerStatusToNftOwnerStatus(rawStatus);
-      const assetId = assetIdToString(rawAssetId);
-      const heldId = u64ToBigNumber(rawNftId);
-
-      if (ownerStatus !== status) {
-        return collectionRecord;
-      }
-
-      seenAssetIds.add(assetId);
-      const heldNft = new Nft({ id: heldId, assetId }, context);
-
-      if (collectionRecord[assetId]) {
-        collectionRecord[assetId].push(heldNft);
-      } else {
-        collectionRecord[assetId] = [heldNft];
-      }
-
-      return collectionRecord;
-    };
-
-    const heldCollections: Record<string, Nft[]> = collectionEntries.reduce(
-      (collection, entry) => processCollectionEntry(collection, entry, NftOwnerStatus.Owner),
-      {}
-    );
-
-    const lockedCollections: Record<string, Nft[]> = collectionEntries.reduce(
-      (collection, entry) => processCollectionEntry(collection, entry, NftOwnerStatus.OwnerLocked),
-      {}
-    );
-
-    const collections: PortfolioCollection[] = [];
-    seenAssetIds.forEach(assetId => {
-      // an NFT is either `Owner` or `OwnerLocked`, so the two lists never overlap
-      const free = heldCollections[assetId] ?? [];
-      const locked = lockedCollections[assetId] ?? [];
-
-      collections.push({
-        collection: new NftCollection({ assetId }, context),
-        free,
-        locked,
-        total: new BigNumber(free.length + locked.length),
-      });
-    });
-
-    return collections;
+    return groupHeldNfts(this, held, context);
   }
 }

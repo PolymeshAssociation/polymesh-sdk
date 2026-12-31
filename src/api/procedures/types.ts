@@ -2176,6 +2176,18 @@ export interface FreezeHolderParams {
   holder: AssetHolderLike;
 }
 
+export interface FreezeNftsParams {
+  /**
+   * the Account or Portfolio the freeze applies to. This holder alone is affected, not its
+   *   Identity's other Accounts or Portfolios
+   */
+  holder: AssetHolderLike;
+  /**
+   * NFTs of the collection (or their IDs)
+   */
+  nfts: (Nft | BigNumber)[];
+}
+
 export interface FrozenTokensParams {
   /**
    * the Account or Portfolio whose balance is frozen. This holder alone is affected, not its

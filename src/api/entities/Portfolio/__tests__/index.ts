@@ -454,6 +454,8 @@ describe('Portfolio class', () => {
 
     beforeEach(() => {
       dsMockUtils.configureMocks({ contextOptions: { did } });
+      // a chain before Polymesh 8.2, which has no `frozenNFT`
+      dsMockUtils.createQueryMock('nft', 'nftHolder');
       dsMockUtils.createQueryMock('portfolio', 'portfolioNFT', {
         entries: [
           tuple([rawPortfolioId, rawAssetId, rawNftId], rawTrue),
@@ -489,6 +491,7 @@ describe('Portfolio class', () => {
               expect.objectContaining({ id: secondNftId }),
             ]),
             locked: expect.arrayContaining([expect.objectContaining({ id: lockedNftId })]),
+            frozen: [],
             total: new BigNumber(3),
           },
           expect.objectContaining({
@@ -544,6 +547,7 @@ describe('Portfolio class', () => {
               expect.objectContaining({ id: secondNftId }),
             ]),
             locked: expect.arrayContaining([expect.objectContaining({ id: lockedNftId })]),
+            frozen: [],
             total: new BigNumber(3),
           },
         ])
@@ -913,6 +917,7 @@ describe('Portfolio class', () => {
       jest.restoreAllMocks();
       subject = new NonAbstract({ did: 'someDid', id: new BigNumber(1) }, context);
       jest.spyOn(utilsConversionModule, 'portfolioIdToMeshPortfolioId').mockReturnValue(rawHolder);
+      dsMockUtils.createQueryMock('nft', 'nftHolder');
     });
 
     it('should read the locked and frozen amounts of the page alone', async () => {

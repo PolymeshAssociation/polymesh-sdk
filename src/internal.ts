@@ -66,6 +66,7 @@ export {
   ToggleFreezeTransfersParams,
 } from '~/api/procedures/toggleFreezeTransfers';
 export { toggleFreezeHolder } from '~/api/procedures/toggleFreezeHolder';
+export { toggleFreezeNfts } from '~/api/procedures/toggleFreezeNfts';
 export { modifyFrozenTokens } from '~/api/procedures/modifyFrozenTokens';
 export { setNftApproval } from '~/api/procedures/setNftApproval';
 export { toggleNftOperator } from '~/api/procedures/toggleNftOperator';

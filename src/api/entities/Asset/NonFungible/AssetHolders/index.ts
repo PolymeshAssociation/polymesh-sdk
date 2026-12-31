@@ -1,6 +1,6 @@
 import BigNumber from 'bignumber.js';
 
-import { Identity, Namespace } from '~/internal';
+import { Identity, Namespace, Nft } from '~/internal';
 import { holdingsQuery, nftCollectionHolders } from '~/middleware/queries/assets';
 import { AssetHoldersOrderBy, HoldingsOrderBy, Query } from '~/middleware/types';
 import {
@@ -13,8 +13,19 @@ import {
   ResultSet,
 } from '~/types';
 import { Ensured } from '~/types/utils';
-import { middlewareHoldingToAssetHolding } from '~/utils/conversion';
-import { calculateNextKey, getAssetIdForMiddleware, getHolderFreezeStatus } from '~/utils/internal';
+import {
+  assetHolderIdToMeshAssetHolder,
+  assetHolderLikeToAssetHolderId,
+  assetToMeshAssetId,
+  middlewareHoldingToAssetHolding,
+  u64ToBigNumber,
+} from '~/utils/conversion';
+import {
+  asOptionalApi,
+  calculateNextKey,
+  getAssetIdForMiddleware,
+  getHolderFreezeStatus,
+} from '~/utils/internal';
 
 /**
  * Handles all NFT Holders related functionality
@@ -110,19 +121,36 @@ export class AssetHolders extends Namespace<NftCollection> {
 
   /**
    * Retrieve whether an Asset agent has frozen one holder of this collection, in which case it
-   *   cannot send any of the collection's NFTs
+   *   cannot send any of the collection's NFTs, and which NFTs are frozen for it one by one
    *
    * @param args.holder - an Account or a Portfolio. Freezing applies to the holder given, not to
    *   its Identity: freezing one of an Identity's Accounts leaves its other Accounts and its
    *   Portfolios free
    *
-   * @note always reports an unfrozen holder before Polymesh 8.1.1, which cannot freeze one
+   * @note always reports an unfrozen holder before Polymesh 8.1.1, which cannot freeze one, and no
+   *   frozen NFTs before Polymesh 8.2
    */
   public async getFreezeStatus(args: { holder: AssetHolderLike }): Promise<NftHolderFreezeStatus> {
     const { context, parent } = this;
 
-    const { isFrozen } = await getHolderFreezeStatus(args.holder, parent, context);
+    const { holder } = args;
 
-    return { isFrozen };
+    // absent before Polymesh 8.2
+    const frozenNft = asOptionalApi(context.polymeshApi.query.nft.frozenNFT);
+
+    const [{ isFrozen }, frozenEntries] = await Promise.all([
+      getHolderFreezeStatus(holder, parent, context),
+      frozenNft?.entries(
+        assetToMeshAssetId(parent, context),
+        assetHolderIdToMeshAssetHolder(assetHolderLikeToAssetHolderId(holder), context)
+      ) ?? [],
+    ]);
+
+    const frozenNfts = frozenEntries.map(
+      ([{ args: keyArgs }]) =>
+        new Nft({ assetId: parent.id, id: u64ToBigNumber(keyArgs[2]) }, context)
+    );
+
+    return { isFrozen, frozenNfts };
   }
 }

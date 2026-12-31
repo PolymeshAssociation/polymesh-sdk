@@ -103,7 +103,7 @@ describe('nftControllerTransfer procedure', () => {
     });
     originPortfolio = entityMockUtils.getDefaultPortfolioInstance({
       did: originDid,
-      getCollections: [{ collection, free: nfts, locked: [], total: new BigNumber(1) }],
+      getCollections: [{ collection, free: nfts, locked: [], frozen: [], total: new BigNumber(1) }],
     });
     destinationPortfolio = entityMockUtils.getDefaultPortfolioInstance({ did: signerDid });
     destinationAccount = entityMockUtils.getAccountInstance({ address: signerAddress });
@@ -115,7 +115,7 @@ describe('nftControllerTransfer procedure', () => {
 
     originPortfolio = entityMockUtils.getDefaultPortfolioInstance({
       did: originDid,
-      getCollections: [{ collection, free: nfts, locked: [], total: new BigNumber(1) }],
+      getCollections: [{ collection, free: nfts, locked: [], frozen: [], total: new BigNumber(1) }],
     });
 
     when(assetHolderLikeToAssetHolderIdSpy)
@@ -228,6 +228,34 @@ describe('nftControllerTransfer procedure', () => {
     assertDestinationAcceptedSpy.mockRestore();
   });
 
+  it('should take a frozen NFT, but not one that is locked as well', async () => {
+    const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
+      did: signerDid,
+      actingAddress: signerAddress,
+      destinationAssetHolder: destinationPortfolio,
+      isDestinationCallers: true,
+    });
+    const transaction = dsMockUtils.createTxMock('nft', 'controllerTransfer');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const getCollectionsMock = originPortfolio.getCollections as any;
+    const held = { collection, free: [], locked: [], frozen: nfts, total: new BigNumber(1) };
+    const args = { collection, originPortfolio, nfts };
+
+    assetHolderLikeToAssetHolderSpy
+      .mockReturnValueOnce(originPortfolio)
+      .mockReturnValueOnce(originPortfolio);
+
+    getCollectionsMock.mockResolvedValue([held]);
+    await expect(prepareNftControllerTransfer.call(proc, args)).resolves.toEqual(
+      expect.objectContaining({ transaction })
+    );
+
+    getCollectionsMock.mockResolvedValue([{ ...held, locked: nfts }]);
+    await expect(prepareNftControllerTransfer.call(proc, args)).rejects.toThrow(
+      'The origin does not have all of the requested NFTs'
+    );
+  });
+
   it('should throw an error if the Portfolio does not have enough balance to transfer', () => {
     const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
       did: signerDid,
@@ -293,7 +321,9 @@ describe('nftControllerTransfer procedure', () => {
       });
       const investorAccount = entityMockUtils.getAccountInstance({
         address: investorAddress,
-        getCollections: [{ collection, free: nfts, locked: [], total: new BigNumber(1) }],
+        getCollections: [
+          { collection, free: nfts, locked: [], frozen: [], total: new BigNumber(1) },
+        ],
       });
       assetHolderLikeToAssetHolderSpy.mockReturnValueOnce(investorAccount);
       const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {

@@ -105,6 +105,7 @@ import {
   HumanReadableType,
   ProcedureFunc,
   QueryFunction,
+  tuple,
   UnionOfProcedureFuncs,
 } from '~/types/utils';
 import {
@@ -122,12 +123,14 @@ import {
   SUPPORTED_SPEC_VERSION_RANGE,
 } from '~/utils/constants';
 import {
+  assetHolderIdToMeshAssetHolder,
   assetHolderLikeToAssetHolderId,
   assetIdToString,
   assetToMeshAssetId,
   assetTypeToKnownOrId,
   balanceToBigNumber,
   bigNumberToU32,
+  bigNumberToU64,
   boolToBoolean,
   bytesToString,
   claimIssuerToMeshClaimIssuer,
@@ -1468,24 +1471,75 @@ export async function getHolderFreezeStatus(
 /**
  * @hidden
  *
- * Group NFTs by the collection they belong to, in the order the collections come up
+ * Read which NFTs an Asset agent has frozen for a holder, in the order they are given
+ *
+ * @note reports none before Polymesh 8.2, whose metadata doesn't have this storage
  */
-export function groupHeldNfts(
+export async function areNftsFrozen(
+  holder: AssetHolderLike,
+  nfts: Nft[],
+  context: Context
+): Promise<boolean[]> {
+  const frozenNft = asOptionalApi(context.polymeshApi.query.nft.frozenNFT);
+
+  if (!frozenNft) {
+    return nfts.map(() => false);
+  }
+
+  const rawHolder = assetHolderIdToMeshAssetHolder(assetHolderLikeToAssetHolderId(holder), context);
+  const keys = nfts.map(({ collection, id }) =>
+    tuple(assetToMeshAssetId(collection, context), rawHolder, bigNumberToU64(id, context))
+  );
+
+  // a `.multi` read takes at most MAX_PAGE_SIZE keys
+  const rawFrozen = await Promise.all(
+    chunk(keys, MAX_PAGE_SIZE.toNumber()).map(keyChunk => frozenNft.multi(keyChunk))
+  );
+
+  return rawFrozen.flat().map(boolToBoolean);
+}
+
+/**
+ * @hidden
+ *
+ * Group the NFTs of a holder by the collection they belong to, in the order the collections come up
+ */
+export async function groupHeldNfts(
+  holder: AssetHolderLike,
   held: { nft: Nft; isLocked: boolean }[],
   context: Context
-): PortfolioCollection[] {
+): Promise<PortfolioCollection[]> {
   const grouped = new Map<string, PortfolioCollection>();
 
-  held.forEach(({ nft, isLocked }) => {
+  const areFrozen = await areNftsFrozen(
+    holder,
+    held.map(({ nft }) => nft),
+    context
+  );
+
+  held.forEach(({ nft, isLocked }, index) => {
     const assetId = nft.collection.id;
     const group = grouped.get(assetId) ?? {
       collection: new NftCollection({ assetId }, context),
       free: [],
       locked: [],
+      frozen: [],
       total: new BigNumber(0),
     };
+    const isFrozen = areFrozen[index]!;
 
-    (isLocked ? group.locked : group.free).push(nft);
+    if (isLocked) {
+      group.locked.push(nft);
+    }
+
+    if (isFrozen) {
+      group.frozen.push(nft);
+    }
+
+    if (!isLocked && !isFrozen) {
+      group.free.push(nft);
+    }
+
     grouped.set(assetId, { ...group, total: group.total.plus(1) });
   });
 
