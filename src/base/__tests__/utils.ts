@@ -7,6 +7,7 @@ import {
   describeScanTimeout,
   dispatchErrorToMessage,
   extrinsicHashMatcher,
+  findTxWithMiddleware,
   getExtrinsicFailure,
   handleTransactionSubmissionError,
   pollForTransactionFinalization,
@@ -14,6 +15,7 @@ import {
   subscribeForTransactionFinalization,
 } from '~/base/utils';
 import { PolymeshError } from '~/internal';
+import { extrinsicByHash } from '~/middleware/queries/extrinsics';
 import { fakePromise } from '~/testUtils';
 import { dsMockUtils } from '~/testUtils/mocks';
 import {
@@ -858,12 +860,6 @@ describe('pollForTransactionFinalization', () => {
         [1, 2, 3].map(n => new BigNumber(n + 1))
       );
 
-      const expectedError = new PolymeshError({
-        code: ErrorCode.TransactionTimeout,
-        message:
-          'The transaction was not found in a finalized block within the allotted time. It has not been cancelled and may still be included',
-      });
-
       await expect(
         subscribeForTransactionFinalization(
           extrinsicHashMatcher(txHash),
@@ -872,7 +868,11 @@ describe('pollForTransactionFinalization', () => {
           undefined,
           { maxFinalizedBlocks: 3 }
         )
-      ).rejects.toThrowError(expectedError);
+      ).rejects.toMatchObject({
+        code: ErrorCode.TransactionTimeout,
+        message: expect.stringContaining('was not found in a finalized block'),
+        data: { lastCheckedBlock: new BigNumber(4) },
+      });
 
       expect(unsubFinalized).toHaveBeenCalled();
     });
@@ -1556,6 +1556,41 @@ describe('pollForTransactionFinalization', () => {
     expect(unsub).toHaveBeenCalledTimes(2);
   });
 
+  it('should say up to which finalized block it polled, and not count one that can still change', async () => {
+    context.getLatestBlock.mockResolvedValue(startingBlock.plus(2));
+    dsMockUtils.createRpcMock('chain', 'getHeader', {
+      returnValue: dsMockUtils.createMockHeader({
+        number: dsMockUtils.createMockCompact(dsMockUtils.createMockU32(startingBlock.plus(3))),
+        parentHash: 'hash',
+        stateRoot: 'hash',
+        extrinsicsRoot: 'hash',
+      }),
+    });
+    dsMockUtils.createRpcMock('chain', 'getBlockHash', {
+      returnValue: dsMockUtils.createMockBlockHash('someBlockHash'),
+    });
+    dsMockUtils.createRpcMock('chain', 'getBlock', {
+      returnValue: dsMockUtils.createMockSignedBlock({
+        block: dsMockUtils.createMockBlock({
+          header: dsMockUtils.createMockHeader(),
+          extrinsics: dsMockUtils.createMockExtrinsics([
+            { toHex: (): string => '0x', hash: dsMockUtils.createMockHash('someOtherTx') },
+          ]),
+        }),
+      }),
+    });
+
+    await expect(
+      pollForTransactionFinalization(extrinsicHashMatcher(txHash), startingBlock, context, {
+        delayMs: 0,
+        maxAttempts: 2,
+      })
+    ).rejects.toMatchObject({
+      code: ErrorCode.TransactionTimeout,
+      data: { lastCheckedBlock: startingBlock.plus(2) },
+    });
+  });
+
   it('should throw an error if transaction location is not found within polling window', () => {
     const expectedError = new PolymeshError({
       code: ErrorCode.TransactionTimeout,
@@ -1569,5 +1604,98 @@ describe('pollForTransactionFinalization', () => {
         maxAttempts: 0,
       })
     ).rejects.toThrow(expectedError);
+  });
+});
+
+describe('findTxWithMiddleware', () => {
+  const rawHash = dsMockUtils.createMockHash('txHash');
+  const matcher = jest.fn();
+  const startingBlock = new BigNumber(1);
+
+  let context: MockContext;
+
+  const mockBlocks = (...blockIds: string[]): void => {
+    dsMockUtils.createApolloQueryMock(extrinsicByHash({ extrinsicHash: '0x01' }), {
+      extrinsics: { nodes: blockIds.map(blockId => ({ blockId })) },
+    });
+  };
+
+  beforeAll(() => {
+    dsMockUtils.initMocks();
+  });
+
+  beforeEach(() => {
+    context = dsMockUtils.getContextInstance({ middlewareEnabled: true });
+    context.getLatestBlock.mockResolvedValue(new BigNumber(100));
+    matcher.mockReset().mockReturnValue(true);
+    dsMockUtils.createRpcMock('chain', 'getBlockHash', {
+      returnValue: dsMockUtils.createMockBlockHash('someBlockHash'),
+    });
+    dsMockUtils.createRpcMock('chain', 'getBlock', {
+      returnValue: dsMockUtils.createMockSignedBlock({
+        block: dsMockUtils.createMockBlock({
+          header: dsMockUtils.createMockHeader(),
+          extrinsics: dsMockUtils.createMockExtrinsics([
+            { toHex: (): string => '0x', hash: rawHash },
+          ]),
+        }),
+      }),
+    });
+    dsMockUtils.createQueryMock('system', 'events', { returnValue: [] });
+  });
+
+  afterEach(() => {
+    dsMockUtils.reset();
+  });
+
+  afterAll(() => {
+    dsMockUtils.cleanup();
+  });
+
+  it('should read only the block the middleware names', async () => {
+    mockBlocks('0000000050');
+
+    const result = await findTxWithMiddleware('0x01', matcher, startingBlock, context);
+
+    expect(result).toEqual(expect.objectContaining({ txIndex: 0, txHash: rawHash }));
+    expect(context.polymeshApi.rpc.chain.getBlock).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not ask without a middleware', async () => {
+    context.isMiddlewareEnabled.mockReturnValue(false);
+
+    expect(await findTxWithMiddleware('0x01', matcher, startingBlock, context)).toBeUndefined();
+    expect(context.queryMiddleware).not.toHaveBeenCalled();
+  });
+
+  it('should leave out a block that is not final, or not after the starting block', async () => {
+    mockBlocks('0000000001', '0000000101');
+
+    expect(await findTxWithMiddleware('0x01', matcher, startingBlock, context)).toBeUndefined();
+    expect(context.polymeshApi.rpc.chain.getBlock).not.toHaveBeenCalled();
+  });
+
+  it('should not take a block that does not have the transaction', async () => {
+    mockBlocks('0000000050');
+    matcher.mockReturnValue(false);
+
+    expect(await findTxWithMiddleware('0x01', matcher, startingBlock, context)).toBeUndefined();
+  });
+
+  it('should find nothing when the middleware fails', async () => {
+    context.queryMiddleware.mockRejectedValue(new Error('offline'));
+
+    expect(await findTxWithMiddleware('0x01', matcher, startingBlock, context)).toBeUndefined();
+  });
+
+  it('should stop waiting for a middleware that does not answer', async () => {
+    jest.useFakeTimers();
+    context.queryMiddleware.mockReturnValue(new Promise(() => undefined));
+
+    const finding = findTxWithMiddleware('0x01', matcher, startingBlock, context);
+    jest.advanceTimersByTime(5000);
+
+    expect(await finding).toBeUndefined();
+    jest.useRealTimers();
   });
 });

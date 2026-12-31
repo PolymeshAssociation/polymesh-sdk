@@ -9,6 +9,8 @@ import { BigNumber } from 'bignumber.js';
 import { noop } from 'lodash';
 
 import { Context, PolymeshError } from '~/internal';
+import { extrinsicByHash } from '~/middleware/queries/extrinsics';
+import { Query } from '~/middleware/types';
 import {
   ArrayTransactionArgument,
   ComplexTransactionArgument,
@@ -21,9 +23,10 @@ import {
   TxTag,
   UnsubCallback,
 } from '~/types';
+import { Ensured } from '~/types/utils';
 import { ROOT_TYPES } from '~/utils/constants';
 import { bigNumberToU32, createRawExtrinsicStatus, u32ToBigNumber } from '~/utils/conversion';
-import { delay, filterEventRecords } from '~/utils/internal';
+import { delay, filterEventRecords, withTimeout } from '~/utils/internal';
 
 const { types } = polymesh;
 
@@ -655,6 +658,69 @@ const createBestHeadScanner = (
 /**
  * @hidden
  *
+ * How long to wait for the middleware to say where a transaction is, in milliseconds. The chain is
+ *   searched after that
+ */
+const MIDDLEWARE_LOOKUP_TIMEOUT = 5000;
+
+/**
+ * @hidden
+ *
+ * Ask the middleware where a transaction is, so that the blocks up to it don't have to be read.
+ *
+ * What it answers is checked against the chain: the block has to be final, be the one the chain has
+ *   at that height, and contain the transaction. The middleware not knowing the transaction, being
+ *   slow, out of reach or wrong all resolve to `undefined`, and the chain has to be searched
+ *
+ * @param startingBlock - only a block after this one counts, as in a search of the chain
+ */
+export const findTxWithMiddleware = (
+  txHash: string,
+  matcher: ExtrinsicMatcher,
+  startingBlock: BigNumber,
+  context: Context
+): Promise<SubmittableResult | undefined> => {
+  if (!context.isMiddlewareEnabled()) {
+    return Promise.resolve(undefined);
+  }
+
+  const lookup = async (): Promise<SubmittableResult | undefined> => {
+    const [{ data }, finalizedBlock] = await Promise.all([
+      context.queryMiddleware<Ensured<Query, 'extrinsics'>>(
+        extrinsicByHash({ extrinsicHash: txHash })
+      ),
+      context.getLatestBlock(),
+    ]);
+
+    const heights = data.extrinsics.nodes
+      .map(({ blockId }) => new BigNumber(blockId))
+      .filter(height => height.gt(startingBlock) && height.lte(finalizedBlock));
+
+    if (!heights.length) {
+      return undefined;
+    }
+
+    const blockNumber = BigNumber.min(...heights);
+    const { locationInfo } = await getLocationInfoForTx(
+      matcher,
+      context,
+      blockNumber.minus(1),
+      blockNumber
+    );
+
+    return locationInfo && buildLocatedResult(locationInfo, 'Finalized', context);
+  };
+
+  return withTimeout(
+    lookup(),
+    MIDDLEWARE_LOOKUP_TIMEOUT,
+    () => new PolymeshError({ code: ErrorCode.MiddlewareError, message: 'No answer in time' })
+  ).catch(() => undefined);
+};
+
+/**
+ * @hidden
+ *
  * What a scan has learned so far. The caller passes it in, so that it can say how far the scan got
  *   when its own timeout ends the wait
  */
@@ -664,6 +730,11 @@ export interface ScanProgress {
    *   from then on only its outcome is left to read
    */
   located?: LocatedTransaction | undefined;
+  /**
+   * the last finalized block that was read without finding the transaction. Not set if none was. A
+   *   later search can start from it
+   */
+  lastCheckedBlock?: BigNumber;
   /**
    * what the last failed read of the chain threw. A failed read does not end the scan, so this is
    *   the only place it is reported
@@ -706,7 +777,7 @@ export const buildUnreadableOutcomeError = (data: Record<string, unknown>): Poly
  */
 export const buildScanTimeoutError = (
   message: string,
-  { located, lastError }: ScanProgress,
+  { located, lastCheckedBlock, lastError }: ScanProgress,
   data?: Record<string, unknown>
 ): PolymeshError => {
   const errorData = { ...(lastError !== undefined && { error: lastError }), ...data };
@@ -722,10 +793,12 @@ export const buildScanTimeoutError = (
     });
   }
 
+  const searchData = { ...errorData, ...(lastCheckedBlock && { lastCheckedBlock }) };
+
   return new PolymeshError({
     code: ErrorCode.TransactionTimeout,
     message,
-    ...(Object.keys(errorData).length && { data: errorData }),
+    ...(Object.keys(searchData).length && { data: searchData }),
   });
 };
 
@@ -841,6 +914,7 @@ export const pollForTransactionFinalization = async (
             lastCheckedBlock,
             BigNumber.min(blockNumber, finalizedBlockNumber)
           );
+          progress.lastCheckedBlock = lastCheckedBlock;
         },
       }
     );
@@ -1053,6 +1127,7 @@ export const subscribeForTransactionFinalization = (
             isStopped,
             onChecked: ({ blockNumber }) => {
               lastFinalizedBlock = blockNumber;
+              progress.lastCheckedBlock = blockNumber;
             },
           }
         );

@@ -11,6 +11,7 @@ import {
   describeScanTimeout,
   extrinsicHashMatcher,
   ExtrinsicMatcher,
+  findTxWithMiddleware,
   getExtrinsicFailure,
   pollForTransactionFinalization,
   ScanProgress,
@@ -562,6 +563,9 @@ export class Network {
    *   block height, tracking can be picked back up in a later session — after a page reload, for
    *   instance, where the original handle no longer exists
    *
+   * Where there is a middleware it is asked first, so a transaction that is already final is found
+   *   without reading the blocks up to it
+   *
    * @param args.startingBlock - block height to start searching from. This must be at or before the
    *   block the transaction was submitted in, or it will not be found. `broadcast` returns the
    *   correct value to persist
@@ -583,7 +587,9 @@ export class Network {
    *   that `proposal`
    *
    * @throws `TransactionTimeout` if the transaction is not found in time. It may still be included
-   *   afterwards — this reports only that the search stopped. Also if it is found in a finalized
+   *   afterwards — this reports only that the search stopped. If any final blocks were read, `data` has the
+   *   last one as `lastCheckedBlock`, which can be passed as the `startingBlock` of the next search to go on
+   *   from there. Also thrown if it is found in a finalized
    *   block but the node can't return its outcome there, in which case `data` has the `blockHash`
    */
   public async watchTransaction(args: {
@@ -617,19 +623,20 @@ export class Network {
     const isBounded = timeout !== undefined;
     const progress: ScanProgress = {};
 
-    const scanning = context.supportsSubscription()
-      ? subscribeForTransactionFinalization(matcher, startingBlock, context, reportInclusion, {
-          signal,
-          progress,
-          ...(isBounded && { maxFinalizedBlocks: Infinity }),
-        })
-      : pollForTransactionFinalization(
-          matcher,
-          startingBlock,
-          context,
-          { signal, progress, ...(isBounded && { maxAttempts: Infinity }) },
-          reportInclusion
-        );
+    const searchChain = (): Promise<ISubmittableResult> =>
+      context.supportsSubscription()
+        ? subscribeForTransactionFinalization(matcher, startingBlock, context, reportInclusion, {
+            signal,
+            progress,
+            ...(isBounded && { maxFinalizedBlocks: Infinity }),
+          })
+        : pollForTransactionFinalization(
+            matcher,
+            startingBlock,
+            context,
+            { signal, progress, ...(isBounded && { maxAttempts: Infinity }) },
+            reportInclusion
+          );
 
     // however the wait ends, the error says where tracking can be resumed from
     const buildTimeoutError = (): PolymeshError =>
@@ -639,8 +646,21 @@ export class Network {
         { txHash, startingBlock, timeout }
       );
 
+    const search = async (): Promise<ISubmittableResult> => {
+      // the middleware doesn't know an Ethereum transaction by the hash its wallet gave it
+      const found = isEthTxHash
+        ? undefined
+        : await findTxWithMiddleware(txHash, matcher, startingBlock, context);
+
+      if (!found && signal.aborted) {
+        throw buildTimeoutError();
+      }
+
+      return found ?? searchChain();
+    };
+
     const result = await withTimeout(
-      describeScanTimeout(scanning, buildTimeoutError),
+      describeScanTimeout(search(), buildTimeoutError),
       timeout,
       buildTimeoutError
     ).finally(() => {
