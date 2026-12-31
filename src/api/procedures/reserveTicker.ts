@@ -1,4 +1,5 @@
 import { ISubmittableResult } from '@polkadot/types/types';
+import BigNumber from 'bignumber.js';
 
 import { Context, PolymeshError, Procedure, TickerReservation } from '~/internal';
 import { ErrorCode, ReserveTickerParams, RoleType, TickerReservationStatus, TxTags } from '~/types';
@@ -78,6 +79,8 @@ export async function prepareReserveTicker(
   return {
     transaction: tx.asset.registerUniqueTicker,
     args: [rawTicker],
+    // the chain only charges for a ticker that is not reserved, so an extension is free
+    ...(extendPeriod && { fee: new BigNumber(0) }),
     resolver: createTickerReservationResolver(context),
   };
 }

@@ -212,7 +212,12 @@ describe('reserveTicker procedure', () => {
 
     result = await prepareReserveTicker.call(proc, { ...args, extendPeriod: true });
 
-    expect(result).toEqual({ transaction, resolver: expect.any(Function), args: [rawTicker] });
+    expect(result).toEqual({
+      transaction,
+      resolver: expect.any(Function),
+      args: [rawTicker],
+      fee: new BigNumber(0),
+    });
   });
 });
 
