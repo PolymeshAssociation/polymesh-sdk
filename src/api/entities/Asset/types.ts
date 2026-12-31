@@ -574,6 +574,11 @@ export enum TransferError {
    */
   SenderFrozen = 'SenderFrozen',
   /**
+   * occurs if an Asset agent has frozen one of the NFTs for its holder, from Polymesh 8.2. Unlike with
+   *   {@link TransferError.SenderFrozen}, the holder can still transfer its other NFTs
+   */
+  NftFrozen = 'NftFrozen',
+  /**
    * occurs if the sender Portfolio doesn't exist
    */
   InvalidSenderPortfolio = 'InvalidSenderPortfolio',

@@ -3784,6 +3784,8 @@ export function nftDispatchErrorToTransferError(
     InvalidNFTTransferSamePortfolio: samePortfolioErr,
     InvalidNFTTransferSenderDidMatchesReceiverDid: sameIdentityErr,
     InvalidNFTTransferNFTIsLocked: nftLockedErr,
+    // absent before Polymesh 8.2, hence the optional chaining below
+    InvalidNFTTransferNFTIsFrozen: nftFrozenErr,
   } = context.polymeshApi.errors.nft;
 
   if (error.isModule) {
@@ -3806,6 +3808,8 @@ export function nftDispatchErrorToTransferError(
       return TransferError.BalanceOverflow;
     } else if (invalidReceiverErr.is(moduleErr)) {
       return TransferError.InvalidReceiverIdentity;
+    } else if (nftFrozenErr?.is(moduleErr)) {
+      return TransferError.NftFrozen;
     }
 
     // report the chain's own name for errors with no `TransferError` equivalent

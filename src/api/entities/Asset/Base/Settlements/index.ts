@@ -323,7 +323,7 @@ export class NonFungibleSettlements extends BaseSettlements<NftCollection> {
    * @param args.to - receiver (Portfolio or Account)
    * @param args.nfts - the NFTs to transfer
    * @param args.skipLockedCheck - (optional) count locked NFTs as available, for a transfer they are locked for, such as the leg of an
-   *   Instruction the sender has affirmed. NFTs that an Asset agent has frozen are still reported. Defaults to `false`
+   *   Instruction the sender has affirmed. NFTs that an Asset agent has frozen are still reported, as `NftFrozen`. Defaults to `false`
    *
    */
   public canTransfer(args: {

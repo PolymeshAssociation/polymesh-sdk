@@ -4256,6 +4256,17 @@ describe('nftDispatchErrorToTransferError', () => {
     dsMockUtils.setErrorMock('nft', 'InvalidNFTTransferInvalidReceiverDID', {
       returnValue: { is: jest.fn().mockReturnValue(false) },
     });
+    dsMockUtils.setErrorMock('nft', 'InvalidNFTTransferNFTIsFrozen', {
+      returnValue: { is: jest.fn().mockReturnValue(true) },
+    });
+
+    result = nftDispatchErrorToTransferError(mockError, context);
+
+    expect(result).toEqual(TransferError.NftFrozen);
+
+    dsMockUtils.setErrorMock('nft', 'InvalidNFTTransferNFTIsFrozen', {
+      returnValue: { is: jest.fn().mockReturnValue(false) },
+    });
 
     return expect(() => nftDispatchErrorToTransferError(mockError, context)).toThrow(
       new PolymeshError({
