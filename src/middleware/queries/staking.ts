@@ -226,7 +226,8 @@ export function erasQuery(
   orderBy?: ErasOrderBy | ErasOrderBy[]
 ): QueryOptions<PaginatedQueryArgs<EraFilters>> {
   const { args, filter } = createArgsAndFilters({ ...filters }, eraFilterTypes);
-  const ordering = orderByClause(orderBy, [ErasOrderBy.EraIndexDesc]);
+  // an era has no created event
+  const ordering = orderByClause(orderBy, [ErasOrderBy.EraIndexDesc], undefined, 'ERA_INDEX');
 
   const query = gql`
     query ErasQuery

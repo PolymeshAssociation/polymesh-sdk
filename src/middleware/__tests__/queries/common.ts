@@ -202,6 +202,18 @@ describe('orderByClause', () => {
     expect(orderByClause(AMOUNT_ASC, [ID_ASC])).toBe(`${AMOUNT_ASC}, ${ID_ASC}`);
   });
 
+  it('should read an order by creation as one by the created event, which the indexer has', () => {
+    expect(orderByClause('CREATED_AT_ASC', [ID_ASC])).toBe(`CREATED_EVENT_ID_ASC, ${ID_ASC}`);
+    // the column is then already ordered by, so it is not added again
+    expect(orderByClause(['CREATED_AT_DESC', AMOUNT_ASC], ['CREATED_EVENT_ID_ASC'])).toBe(
+      `CREATED_EVENT_ID_DESC, ${AMOUNT_ASC}`
+    );
+  });
+
+  it('should order by creation with the column it is given', () => {
+    expect(orderByClause('CREATED_AT_DESC', [ID_ASC], undefined, 'ID')).toBe(ID_DESC);
+  });
+
   it('should keep several supplied keys in the order they were given', () => {
     expect(orderByClause([AMOUNT_ASC, DATETIME_DESC], [ID_ASC])).toBe(
       `${AMOUNT_ASC}, ${DATETIME_DESC}, ${ID_ASC}`

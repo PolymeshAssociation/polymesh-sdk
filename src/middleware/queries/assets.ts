@@ -6,7 +6,6 @@ import {
   eventIdentifierFields,
   getSizeAndOffset,
   orderByClause,
-  toOrderByList,
 } from '~/middleware/queries/common';
 import {
   Asset,
@@ -73,26 +72,6 @@ export const assetSummaryAttributes = `
  */
 const assetSearchClause =
   'or: [{ name: { includesInsensitive: $search } }, { ticker: { includesInsensitive: $search } }]';
-
-/**
- * @hidden
- *
- * The indexer exposes no `createdAt` ordering; both map onto event order
- */
-function assetHoldersOrder(
-  orderBy: AssetHoldersOrderBy | AssetHoldersOrderBy[] | undefined
-): AssetHoldersOrderBy[] {
-  return toOrderByList(orderBy).map(key => {
-    if (key === AssetHoldersOrderBy.CreatedAtAsc) {
-      return AssetHoldersOrderBy.CreatedEventIdAsc;
-    }
-    if (key === AssetHoldersOrderBy.CreatedAtDesc) {
-      return AssetHoldersOrderBy.CreatedEventIdDesc;
-    }
-
-    return key;
-  });
-}
 
 /**
  * @hidden
@@ -210,7 +189,7 @@ export function assetHoldersQuery(
   orderBy?: AssetHoldersOrderBy | AssetHoldersOrderBy[]
 ): QueryOptions<PaginatedQueryArgs<QueryArgs<AssetHolder, 'identityId'> & { amount?: string }>> {
   // a holding is unique per Asset given the Identity this always filters by
-  const ordering = orderByClause(assetHoldersOrder(orderBy), [AssetHoldersOrderBy.AssetIdAsc]);
+  const ordering = orderByClause(orderBy, [AssetHoldersOrderBy.AssetIdAsc]);
 
   // a holding is kept once created, so excluding zero balances has to happen in the query —
   // filtering client side would leave `totalCount` and the cursor describing the unfiltered set
@@ -268,7 +247,7 @@ export function nftHoldersQuery(
   const { identityId, heldNow } = filters;
 
   // a holding is unique per Asset given the Identity this always filters by
-  const ordering = orderByClause(assetHoldersOrder(orderBy), [AssetHoldersOrderBy.AssetIdAsc]);
+  const ordering = orderByClause(orderBy, [AssetHoldersOrderBy.AssetIdAsc]);
 
   // a holding is kept once created, so excluding collections the Identity no longer holds any of
   // has to happen in the query, or `totalCount` and the cursor describe the unfiltered set

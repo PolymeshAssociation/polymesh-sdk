@@ -218,16 +218,23 @@ export function toOrderByList<Key>(orderBy?: Key | Key[]): Key[] {
  *
  * When the caller supplies no ordering at all, `defaultOrder` is used as is
  *
+ * The indexer exposes no `CREATED_AT` ordering, which the SDK adds to every enum. It is read as the
+ * column that holds when a row was created, before anything else looks at the ordering
+ *
  * @param orderBy - ordering the caller supplied, if any
  * @param unique - the keys that make this query's order unique, in the direction it reads by default
  * @param defaultOrder - the ordering when the caller supplies none, which is `unique` unless passed
+ * @param createdColumn - the column that orders the rows by creation, if they have no created event
  */
 export function orderByClause<Key extends string>(
   orderBy: Key | Key[] | undefined,
   unique: Key[],
-  defaultOrder: Key[] = unique
+  defaultOrder: Key[] = unique,
+  createdColumn = 'CREATED_EVENT_ID'
 ): string {
-  const supplied = toOrderByList(orderBy);
+  const supplied = toOrderByList(orderBy).map(
+    key => key.replace(/^CREATED_AT_/, `${createdColumn}_`) as Key
+  );
 
   if (!supplied.length) {
     return defaultOrder.join(', ');
