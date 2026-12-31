@@ -511,8 +511,9 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
   }
 
   /**
-   * Retrieve everything this Identity holds in one list, fungible Assets and NFT collections alike,
-   *   with what a list needs to show about each
+   * Retrieve everything this Identity holds or has held in one list, fungible Assets and NFT
+   *   collections alike, with what a list needs to show about each. Pass `heldNow` for only what it
+   *   holds now
    *
    * @param opts.search - only the Assets with this text in their name or ticker, in any case
    * @param opts.heldNow - exclude what the Identity no longer holds any of. The indexer keeps a
