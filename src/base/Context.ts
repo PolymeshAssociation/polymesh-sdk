@@ -910,8 +910,11 @@ export class Context {
     return [
       ModuleName.Asset,
       ModuleName.Balances,
+      ModuleName.CapitalDistribution,
+      ModuleName.Checkpoint,
       ModuleName.ComplianceManager,
       ModuleName.CorporateAction,
+      ModuleName.CorporateBallot,
       ModuleName.ExternalAgents,
       ModuleName.Identity,
       ModuleName.MultiSig,

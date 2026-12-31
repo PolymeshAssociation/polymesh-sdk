@@ -2445,6 +2445,9 @@ describe('Context class', () => {
       expect(context.supportsSubsidy({ tag: TxTags.system.FillBlock })).toBe(false);
       expect(context.supportsSubsidy({ tag: TxTags.asset.CreateAsset })).toBe(true);
       expect(context.supportsSubsidy({ tag: TxTags.multiSig.Approve })).toBe(true);
+      expect(context.supportsSubsidy({ tag: TxTags.capitalDistribution.Distribute })).toBe(true);
+      expect(context.supportsSubsidy({ tag: TxTags.checkpoint.CreateCheckpoint })).toBe(true);
+      expect(context.supportsSubsidy({ tag: TxTags.corporateBallot.AttachBallot })).toBe(true);
     });
   });
 
