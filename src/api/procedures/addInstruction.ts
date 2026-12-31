@@ -77,6 +77,7 @@ import {
   assembleBatchTransactions,
   assertIdentityExists,
   filterEventRecords,
+  isReceiverAffirmationRequired,
   optionize,
   settleAll,
   unwrapSettled,
@@ -940,25 +941,6 @@ export async function prepareStorage(
     return null;
   };
 
-  /**
-   * Returns true if the chain will auto-affirm this receiver (i.e. it should NOT be included
-   * in the holder set passed to `addAndAffirmWithMediators`).
-   * Uses the `settlementApi.getReceiverAffirmationRequirement` runtime API which encapsulates
-   * all chain-side auto-affirmation logic (mandatory affirmation flag, asset exemptions,
-   * pre-approved assets/portfolios).
-   */
-  const checkIfReceiverIsAutoAffirmed = async (
-    rawToHolder: PolymeshPrimitivesAssetAssetHolder,
-    rawAssetId: ReturnType<typeof stringToAssetId>
-  ): Promise<boolean> => {
-    const requirement =
-      await context.polymeshApi.call.settlementApi.getReceiverAffirmationRequirement(
-        rawToHolder,
-        rawAssetId
-      );
-    return requirement.isAutomatic;
-  };
-
   const assetHoldersToAffirm = await Promise.all(
     instructions.map(async ({ legs }) => {
       const portfolios = await Promise.all(
@@ -969,8 +951,6 @@ export async function prepareStorage(
             const fromAssetHolder = assetHolderLikeToAssetHolder(from, context);
             const toAssetHolder = assetHolderLikeToAssetHolder(to, context);
             const legAssetId = await asAssetId(leg.asset, context);
-            const rawAssetId = stringToAssetId(legAssetId, context);
-            const toId = assetHolderLikeToAssetHolderId(to);
 
             const [fromHolder, toCanAffirm] = await Promise.all([
               checkIfAssetHolderCanBeAffirmed(fromAssetHolder),
@@ -981,12 +961,9 @@ export async function prepareStorage(
               result.push(fromHolder);
             }
 
-            if (toCanAffirm) {
-              const rawToHolder = assetHolderIdToMeshAssetHolder(toId, context);
-              const isAutoAffirmed = await checkIfReceiverIsAutoAffirmed(rawToHolder, rawAssetId);
-              if (!isAutoAffirmed) {
-                result.push(toCanAffirm);
-              }
+            // the chain affirms for a receiver that doesn't have to, and refuses a second affirmation
+            if (toCanAffirm && (await isReceiverAffirmationRequired(to, legAssetId, context))) {
+              result.push(toCanAffirm);
             }
           }
           return result;

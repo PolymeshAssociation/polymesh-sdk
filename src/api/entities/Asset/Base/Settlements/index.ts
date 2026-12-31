@@ -35,7 +35,11 @@ import {
   stringToIdentityId,
   transferReportToTransferBreakdown,
 } from '~/utils/conversion';
-import { createProcedureMethod, getHolderFreezeStatus } from '~/utils/internal';
+import {
+  createProcedureMethod,
+  getHolderFreezeStatus,
+  isReceiverAffirmationRequired,
+} from '~/utils/internal';
 
 /**
  * @hidden
@@ -91,6 +95,23 @@ class BaseSettlements<T extends BaseAsset> extends Namespace<T> {
       },
       context
     );
+  }
+
+  /**
+   * Check whether a receiver would have to affirm a transfer of this Asset before it can settle. If not, the chain affirms for the receiver
+   *
+   * @param args.to - receiver (Portfolio or Account)
+   *
+   * @note a receiver only has to affirm if its Identity (the custodian's, for a Portfolio) has asked to, neither the Identity nor the
+   *   Portfolio has pre-approved this Asset, and the chain does not exempt this Asset
+   * @note the answer is for a transfer from another Identity. Nobody has to affirm one within an Identity, and a sender who can affirm for the
+   *   receiver does so in the same transaction when using `assets.transferFunds()`
+   * @note this does not check that the receiver can hold the Asset: the answer is `false` for an Account with no Identity. {@link canTransfer} does
+   */
+  public isReceiverAffirmationRequired(args: { to: AssetHolderLike }): Promise<boolean> {
+    const { parent, context } = this;
+
+    return isReceiverAffirmationRequired(args.to, parent.id, context);
   }
 
   /**

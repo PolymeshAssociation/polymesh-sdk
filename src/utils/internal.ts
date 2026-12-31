@@ -1483,6 +1483,28 @@ export async function getHolderFreezeStatus(
 /**
  * @hidden
  *
+ * Ask the chain whether a receiver would have to affirm a transfer of an Asset. Its rule weighs the
+ *   setting of the Identity that governs the receiver (a Portfolio's custodian, else the owner), what
+ *   that Identity and the Portfolio have pre-approved, and the Assets exempt from affirmation
+ */
+export async function isReceiverAffirmationRequired(
+  receiver: AssetHolderLike,
+  assetId: string,
+  context: Context
+): Promise<boolean> {
+  const { settlementApi } = context.polymeshApi.call;
+
+  const { isAutomatic } = await settlementApi.getReceiverAffirmationRequirement(
+    assetHolderIdToMeshAssetHolder(assetHolderLikeToAssetHolderId(receiver), context),
+    stringToAssetId(assetId, context)
+  );
+
+  return !isAutomatic;
+}
+
+/**
+ * @hidden
+ *
  * Read which NFTs an Asset agent has frozen for a holder, in the order they are given
  *
  * @note reports none before Polymesh 8.2, whose metadata doesn't have this storage

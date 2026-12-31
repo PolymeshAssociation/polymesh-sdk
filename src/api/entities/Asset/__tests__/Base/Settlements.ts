@@ -257,6 +257,23 @@ describe('Settlements class', () => {
       });
     });
 
+    describe('method: isReceiverAffirmationRequired', () => {
+      it('should return whether the chain asks the receiver to affirm', async () => {
+        const requirementMock = dsMockUtils.createCallMock(
+          'settlementApi',
+          'getReceiverAffirmationRequirement',
+          { returnValue: { isAutomatic: false } }
+        );
+
+        await expect(settlements.isReceiverAffirmationRequired({ to: toDid })).resolves.toBe(true);
+        expect(requirementMock).toHaveBeenCalledWith(rawToPortfolioHolder, rawAssetId);
+
+        requirementMock.mockResolvedValue({ isAutomatic: true });
+
+        await expect(settlements.isReceiverAffirmationRequired({ to: toDid })).resolves.toBe(false);
+      });
+    });
+
     describe('method: preApproveTicker', () => {
       it('should prepare the procedure and return the resulting transaction', async () => {
         const expectedTransaction = 'someTransaction' as unknown as PolymeshTransaction<void>;
