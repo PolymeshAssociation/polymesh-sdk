@@ -45,9 +45,12 @@ export class Documents extends Namespace<BaseAsset> {
   }
 
   /**
-   * Assign a new list of documents to the Asset by replacing the existing list of documents with the ones passed in the parameters
+   * Make the Asset's list of documents the one passed in the parameters. Documents that aren't in the
+   *   list are removed, and those the Asset doesn't have yet are added
    *
-   * @note this removes all existing documents and adds the new ones
+   * @note a document that is in both lists is not touched, so it keeps its ID and the Corporate Actions
+   *   linked to it. One that changed in any way is removed and added again, with a new ID, so Corporate
+   *   Actions that were linked to it have to be linked to the new one
    */
   public set: ProcedureMethod<SetAssetDocumentsParams, void>;
 

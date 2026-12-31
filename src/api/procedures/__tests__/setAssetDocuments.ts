@@ -130,8 +130,8 @@ describe('setAssetDocuments procedure', () => {
 
   it('should throw an error if the new list is the same as the current one', () => {
     const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
-      currentDocs: documents,
-      currentDocIds: [],
+      idsToRemove: [],
+      documentsToAdd: [],
     });
 
     return expect(() => prepareSetAssetDocuments.call(proc, args)).toThrow(
@@ -139,11 +139,11 @@ describe('setAssetDocuments procedure', () => {
     );
   });
 
-  it('should add a remove documents transaction and an add documents transaction to the batch', async () => {
-    const docIds = [documentEntries[0]![0][1]];
+  it('should remove and add documents in one batch', async () => {
+    const idsToRemove = [documentEntries[0]![0][1]];
     const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
-      currentDocIds: docIds,
-      currentDocs: [],
+      idsToRemove,
+      documentsToAdd: rawDocuments,
     });
 
     const result = await prepareSetAssetDocuments.call(proc, args);
@@ -153,7 +153,7 @@ describe('setAssetDocuments procedure', () => {
         {
           transaction: removeDocumentsTransaction,
           feeMultiplier: new BigNumber(1),
-          args: [docIds, rawAssetId],
+          args: [idsToRemove, rawAssetId],
         },
         {
           transaction: addDocumentsTransaction,
@@ -165,52 +165,37 @@ describe('setAssetDocuments procedure', () => {
     });
   });
 
-  it('should not add a remove documents transaction if there are no documents linked to the Asset', async () => {
+  it('should not add a remove documents transaction if there is nothing to remove', async () => {
     const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
-      currentDocIds: [],
-      currentDocs: [],
+      idsToRemove: [],
+      documentsToAdd: rawDocuments,
     });
 
-    const result = await prepareSetAssetDocuments.call(proc, args);
+    const { transactions } = await prepareSetAssetDocuments.call(proc, args);
 
-    expect(result).toEqual({
-      transactions: [
-        {
-          transaction: addDocumentsTransaction,
-          feeMultiplier: new BigNumber(rawDocuments.length),
-          args: [rawDocuments, rawAssetId],
-        },
-      ],
-      resolver: undefined,
-    });
+    expect(transactions).toEqual([
+      expect.objectContaining({ transaction: addDocumentsTransaction }),
+    ]);
   });
 
-  it('should not add an add documents transaction if there are no documents passed as arguments', async () => {
-    const docIds = [documentEntries[0]![0][1]];
+  it('should not add an add documents transaction if there is nothing to add', async () => {
     const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
-      currentDocs: [documents[0]!],
-      currentDocIds: docIds,
+      idsToRemove: [documentEntries[0]![0][1]],
+      documentsToAdd: [],
     });
 
-    const result = await prepareSetAssetDocuments.call(proc, { ...args, documents: [] });
+    const { transactions } = await prepareSetAssetDocuments.call(proc, args);
 
-    expect(result).toEqual({
-      transactions: [
-        {
-          transaction: removeDocumentsTransaction,
-          feeMultiplier: new BigNumber(1),
-          args: [docIds, rawAssetId],
-        },
-      ],
-      resolver: undefined,
-    });
+    expect(transactions).toEqual([
+      expect.objectContaining({ transaction: removeDocumentsTransaction }),
+    ]);
   });
 
   describe('getAuthorization', () => {
     it('should return the appropriate roles and permissions', () => {
       let proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
-        currentDocIds: [documentEntries[0]![0][1]],
-        currentDocs: [],
+        idsToRemove: [documentEntries[0]![0][1]],
+        documentsToAdd: rawDocuments,
       });
       let boundFunc = getAuthorization.bind(proc);
 
@@ -223,12 +208,12 @@ describe('setAssetDocuments procedure', () => {
       });
 
       proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext, {
-        currentDocIds: [],
-        currentDocs: [],
+        idsToRemove: [],
+        documentsToAdd: [],
       });
       boundFunc = getAuthorization.bind(proc);
 
-      expect(boundFunc({ ...args, documents: [] })).toEqual({
+      expect(boundFunc(args)).toEqual({
         permissions: {
           assets: [expect.objectContaining({ id: assetId })],
           transactions: [],
@@ -239,20 +224,57 @@ describe('setAssetDocuments procedure', () => {
   });
 
   describe('prepareStorage', () => {
-    it('should return the current documents and their ids', async () => {
-      const proc = procedureMockUtils.getInstance<Params, void, Storage>(mockContext);
-      const boundFunc = prepareStorage.bind(proc);
-
-      dsMockUtils.createQueryMock('asset', 'assetDocuments', {
-        entries: documentEntries,
+    const setCurrentDocuments = (
+      entries: [[PolymeshPrimitivesAssetAssetId, u32], Option<PolymeshPrimitivesDocument>][]
+    ): void => {
+      dsMockUtils.createQueryMock('asset', 'assetDocuments', { entries });
+    };
+    const getStorage = (newDocuments: AssetDocument[]): Promise<Storage> =>
+      prepareStorage.call(procedureMockUtils.getInstance<Params, void, Storage>(mockContext), {
+        asset,
+        documents: newDocuments,
       });
 
-      const result = await boundFunc(args);
+    it('should leave the documents that stay in the list alone', async () => {
+      setCurrentDocuments([documentEntries[0]!]);
 
-      expect(result).toEqual({
-        currentDocs: documents,
-        currentDocIds: documentEntries.map(([[, id]]) => id),
+      await expect(getStorage(documents)).resolves.toEqual({
+        idsToRemove: [],
+        documentsToAdd: [rawDocuments[1]],
       });
+    });
+
+    it('should remove the documents that are not in the list', async () => {
+      setCurrentDocuments(documentEntries);
+
+      await expect(getStorage([documents[1]!])).resolves.toEqual({
+        idsToRemove: [documentEntries[0]![0][1]],
+        documentsToAdd: [],
+      });
+    });
+
+    it('should find nothing to change in the same documents in another order', async () => {
+      setCurrentDocuments(documentEntries);
+
+      await expect(getStorage([documents[1]!, documents[0]!])).resolves.toEqual({
+        idsToRemove: [],
+        documentsToAdd: [],
+      });
+    });
+
+    it('should count a document that is in the list twice', async () => {
+      setCurrentDocuments(documentEntries);
+
+      await expect(getStorage([documents[0]!, documents[0]!])).resolves.toEqual({
+        idsToRemove: [documentEntries[1]![0][1]],
+        documentsToAdd: [rawDocuments[0]],
+      });
+    });
+
+    it('should ignore an entry that has no document', async () => {
+      setCurrentDocuments([[documentEntries[0]![0], dsMockUtils.createMockOption()]]);
+
+      await expect(getStorage([])).resolves.toEqual({ idsToRemove: [], documentsToAdd: [] });
     });
   });
 });
