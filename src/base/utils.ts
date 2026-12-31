@@ -658,8 +658,7 @@ const createBestHeadScanner = (
 /**
  * @hidden
  *
- * How long to wait for the middleware to say where a transaction is, in milliseconds. The chain is
- *   searched after that
+ * How long to wait for the middleware to say where a transaction is, in milliseconds
  */
 const MIDDLEWARE_LOOKUP_TIMEOUT = 5000;
 

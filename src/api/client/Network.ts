@@ -1,4 +1,5 @@
 import { SubmittableExtrinsic } from '@polkadot/api/types';
+import { Hash } from '@polkadot/types/interfaces';
 import { AnyJson, ISubmittableResult } from '@polkadot/types/types';
 import { compactToU8a, isHex, u8aConcat } from '@polkadot/util';
 import { HexString } from '@polkadot/util/types';
@@ -64,6 +65,14 @@ import {
   optionize,
   withTimeout,
 } from '~/utils/internal';
+
+/**
+ * @hidden
+ *
+ * How long the middleware has to say where a transaction is before the chain is searched as well, in
+ *   milliseconds
+ */
+const MIDDLEWARE_HEAD_START = 1000;
 
 /**
  * @hidden
@@ -602,9 +611,10 @@ export class Network {
     const { context } = this;
     const { startingBlock, txHash, isEthTxHash = false, timeout, onInBlock } = args;
 
+    const rawHash: Hash = context.createType('Hash', txHash);
     const matcher: ExtrinsicMatcher = isEthTxHash
       ? ethTransactKeccakMatcher(txHash)
-      : extrinsicHashMatcher(context.createType('Hash', txHash));
+      : extrinsicHashMatcher(rawHash);
 
     // a read under way when the wait ends still completes. What it finds is not reported
     let isWatching = true;
@@ -648,15 +658,25 @@ export class Network {
 
     const search = async (): Promise<ISubmittableResult> => {
       // the middleware doesn't know an Ethereum transaction by the hash its wallet gave it
-      const found = isEthTxHash
-        ? undefined
-        : await findTxWithMiddleware(txHash, matcher, startingBlock, context);
-
-      if (!found && signal.aborted) {
-        throw buildTimeoutError();
+      if (isEthTxHash) {
+        return searchChain();
       }
 
-      return found ?? searchChain();
+      // it compares the hash exactly, so it is asked for the one the chain would write
+      const lookup = findTxWithMiddleware(hashToString(rawHash), matcher, startingBlock, context);
+
+      // a short timeout is shared with the chain, or a slow middleware would use all of it
+      const headStart = Math.min(MIDDLEWARE_HEAD_START, (timeout ?? Infinity) / 2);
+      const found = await withTimeout(lookup, headStart, buildTimeoutError).catch(() => undefined);
+
+      if (found) {
+        return found;
+      }
+
+      const searching = searchChain();
+
+      // the middleware may still answer first
+      return Promise.race([searching, lookup.then(late => late ?? searching)]);
     };
 
     const result = await withTimeout(
