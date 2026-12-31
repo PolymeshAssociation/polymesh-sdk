@@ -17,6 +17,7 @@ import {
   PolymeshPrimitivesProtocolFeeProtocolOp,
 } from '@polkadot/types/lookup';
 import { CallFunction, Codec, DetectCodec, Signer as PolkadotSigner } from '@polkadot/types/types';
+import { HexString } from '@polkadot/util/types';
 import { cryptoWaitReady } from '@polkadot/util-crypto';
 import { SigningManager } from '@polymeshassociation/signing-manager-types';
 import BigNumber from 'bignumber.js';
@@ -155,7 +156,7 @@ export class Context {
 
   private _isArchiveNodeResult?: boolean;
 
-  private _ethRuntimePalletsAddress?: Promise<string>;
+  private _ethRuntimePalletsAddress?: Promise<HexString>;
 
   private _ethChainId?: BigNumber;
 
@@ -701,11 +702,11 @@ export class Context {
    * @note cached for the connection's lifetime; it cannot change without a runtime upgrade, and a
    *   reconnect rebuilds the Context anyway
    */
-  public getEthRuntimePalletsAddress(): Promise<string> {
+  public getEthRuntimePalletsAddress(): Promise<HexString> {
     if (!this._ethRuntimePalletsAddress) {
       this._ethRuntimePalletsAddress = this.polymeshApi.call.reviveApi
         .runtimePalletsAddress()
-        .then(address => address.toString());
+        .then(address => address.toHex());
     }
 
     return this._ethRuntimePalletsAddress;

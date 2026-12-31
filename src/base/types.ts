@@ -9,7 +9,7 @@ import { PolymeshError as PolymeshErrorClass } from '~/base/PolymeshError';
 import { PolymeshTransaction as PolymeshTransactionClass } from '~/base/PolymeshTransaction';
 import { PolymeshTransactionBatch as PolymeshTransactionBatchClass } from '~/base/PolymeshTransactionBatch';
 import { Account } from '~/internal';
-import { Fees, TxData, TxTag } from '~/types';
+import { AnyJson, Fees, TxData, TxTag } from '~/types';
 
 /**
  * Apply the {@link TxData} type to all args in an array
@@ -276,6 +276,29 @@ export interface TransactionPayload {
    * @note null for a transaction prepared with `actAsSigningKey`, which the signer makes as itself
    */
   readonly multiSig: string | null;
+}
+
+/**
+ * The call a transaction makes, as its signer is asked to sign it
+ */
+export interface SignableCall {
+  /**
+   * the call decoded, as `{ section, method, args }` with each argument under its name on chain. A
+   *   call in a batch or a MultiSig proposal is decoded in the same way inside its arguments. Every
+   *   value is formatted for display: an amount is in the chain's smallest unit with thousands
+   *   separators, such as `1,000,000` for 1 POLYX
+   */
+  readonly humanReadable: AnyJson;
+  /**
+   * the same call as SCALE-encoded bytes. This is the `data` of the transaction an Ethereum key signs,
+   *   and all that its wallet can show
+   */
+  readonly data: HexString;
+  /**
+   * the address an Ethereum key's wallet sends `data` to, which is the same for every Polymesh call.
+   *   `null` if the signing Account is not Ethereum-derived
+   */
+  readonly to: HexString | null;
 }
 
 /**

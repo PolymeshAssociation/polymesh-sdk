@@ -174,6 +174,7 @@ import {
   Signer as PolkadotSigner,
 } from '@polkadot/types/types';
 import { hexToU8a, isHex, stringToHex, stringToU8a } from '@polkadot/util';
+import { HexString } from '@polkadot/util/types';
 import {
   AffirmationCount,
   AssetCount,
@@ -506,7 +507,7 @@ interface ContextOptions {
   getNextAssetId?: string;
   getPendingSubsidies?: SubsidyWithAllowance[];
   getEthSigner?: EthSigner | undefined;
-  getEthRuntimePalletsAddress?: string;
+  getEthRuntimePalletsAddress?: HexString;
   getEthChainId?: BigNumber;
   supportsEthFeeDelegation?: boolean;
   requiresDestinationPermission?: boolean;
@@ -1484,6 +1485,7 @@ export function createTxMock<
      */
     method: {
       toHex: (): string => '0x02',
+      toHuman: (): unknown => ({ section: mod, method: tx, args: {} }),
       toString: (): string => String(tx),
     },
     hash: tx,
