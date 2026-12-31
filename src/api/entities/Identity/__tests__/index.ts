@@ -1173,6 +1173,9 @@ describe('Identity class', () => {
     let id4: BigNumber;
     let id5: BigNumber;
     let identity: Identity;
+    let affirmationKeysMock: jest.Mock;
+    let affirmationsMultiMock: jest.Mock;
+    let custodianMock: jest.Mock;
 
     afterAll(() => {
       jest.restoreAllMocks();
@@ -1208,13 +1211,11 @@ describe('Identity class', () => {
 
       const defaultPortfolio = entityMockUtils.getDefaultPortfolioInstance({
         did: defaultPortfolioDid,
-        isCustodiedBy: true,
       });
 
       const numberedPortfolio = entityMockUtils.getNumberedPortfolioInstance({
         did: numberedPortfolioDid,
         id: numberedPortfolioId,
-        isCustodiedBy: false,
       });
 
       const custodiedPortfolio = entityMockUtils.getNumberedPortfolioInstance({
@@ -1300,93 +1301,51 @@ describe('Identity class', () => {
       const rawId4 = dsMockUtils.createMockU64(id4);
       const rawId5 = dsMockUtils.createMockU64(id5);
 
-      const entriesMock = jest.fn();
-      when(entriesMock)
-        .calledWith(rawPortfolioHolder)
-        .mockResolvedValue([
-          tuple(
-            { args: [rawPortfolioHolder, rawId1] },
-            dsMockUtils.createMockAffirmationStatus('Affirmed')
-          ),
-          tuple(
-            { args: [rawPortfolioHolder, rawId2] },
-            dsMockUtils.createMockAffirmationStatus('Pending')
-          ),
-          tuple(
-            { args: [rawPortfolioHolder, rawId3] },
-            dsMockUtils.createMockAffirmationStatus('Unknown')
-          ),
-          tuple(
-            { args: [rawPortfolioHolder, rawId4] },
-            dsMockUtils.createMockAffirmationStatus('Affirmed')
-          ),
-        ]);
-
-      when(entriesMock).calledWith(rawAccountHolder).mockResolvedValue([]);
-
-      when(entriesMock)
-        .calledWith(rawCustodiedPortfolioHolder)
-        .mockResolvedValue([
-          tuple(
-            { args: [rawCustodiedPortfolioHolder, rawId1] },
-            dsMockUtils.createMockAffirmationStatus('Affirmed')
-          ),
-          tuple(
-            { args: [rawCustodiedPortfolioHolder, rawId2] },
-            dsMockUtils.createMockAffirmationStatus('Affirmed')
-          ),
-        ]);
-
-      when(entriesMock)
-        .calledWith(rawNumberedPortfolioHolder)
-        .mockResolvedValue([
-          tuple(
-            { args: [rawNumberedPortfolioHolder, rawId5] },
-            dsMockUtils.createMockAffirmationStatus('Pending')
-          ),
-        ]);
-
-      userAuthsMock.entries = entriesMock;
-
-      const instructionStatusesMock = dsMockUtils.createQueryMock(
-        'settlement',
-        'instructionStatuses',
-        {
-          multi: [],
-        }
-      );
-
-      const multiMock = jest.fn();
-
-      const rawInstructionStatuses = [
-        dsMockUtils.createMockInstructionStatus('Pending'),
-        dsMockUtils.createMockInstructionStatus('Pending'),
-        dsMockUtils.createMockInstructionStatus('Unknown'),
-        dsMockUtils.createMockInstructionStatus('Failed'),
+      const affirmations: [unknown, u64, 'Affirmed' | 'Pending' | 'Unknown'][] = [
+        [rawPortfolioHolder, rawId1, 'Affirmed'],
+        [rawPortfolioHolder, rawId2, 'Pending'],
+        [rawPortfolioHolder, rawId3, 'Unknown'],
+        [rawPortfolioHolder, rawId4, 'Affirmed'],
+        [rawCustodiedPortfolioHolder, rawId1, 'Affirmed'],
+        [rawCustodiedPortfolioHolder, rawId2, 'Affirmed'],
+        [rawNumberedPortfolioHolder, rawId5, 'Pending'],
       ];
 
-      multiMock.mockResolvedValueOnce([
-        ...rawInstructionStatuses,
-        rawInstructionStatuses[0],
-        rawInstructionStatuses[1],
-      ]);
-      multiMock.mockResolvedValueOnce([
-        ...rawInstructionStatuses,
-        rawInstructionStatuses[0],
-        rawInstructionStatuses[1],
-      ]);
-      multiMock.mockResolvedValueOnce([
-        dsMockUtils.createMockInstruction({
-          instructionId: dsMockUtils.createMockU64(id5),
-          venueId: dsMockUtils.createMockOption(dsMockUtils.createMockU64()),
-          settlementType: dsMockUtils.createMockSettlementType('SettleOnAffirmation'),
-          createdAt: dsMockUtils.createMockOption(),
-          tradeDate: dsMockUtils.createMockOption(),
-          valueDate: dsMockUtils.createMockOption(),
-        }),
-      ]);
+      affirmationKeysMock = jest.fn(holder =>
+        Promise.resolve(
+          affirmations.filter(([of]) => of === holder).map(([of, id]) => ({ args: [of, id] }))
+        )
+      );
+      affirmationsMultiMock = jest.fn((keys: [unknown, u64][]) =>
+        Promise.resolve(
+          keys.map(([holder, id]) =>
+            dsMockUtils.createMockAffirmationStatus(
+              affirmations.find(([of, forId]) => of === holder && forId === id)![2]
+            )
+          )
+        )
+      );
+      userAuthsMock.keys = affirmationKeysMock;
+      userAuthsMock.multi = affirmationsMultiMock;
 
-      instructionStatusesMock.multi = multiMock;
+      const statusesMock: jest.Mock = jest.fn((ids: u64[]) =>
+        Promise.resolve(
+          ids.map(id => {
+            const failedOr = id === rawId4 ? 'Failed' : 'Pending';
+
+            return dsMockUtils.createMockInstructionStatus(id === rawId3 ? 'Unknown' : failedOr);
+          })
+        )
+      );
+      dsMockUtils.createQueryMock('settlement', 'instructionStatuses').multi = statusesMock;
+
+      // the numbered Portfolio is in the custody of another Identity
+      custodianMock = dsMockUtils.createQueryMock('portfolio', 'portfolioCustodian', {
+        multi: [
+          dsMockUtils.createMockOption(),
+          dsMockUtils.createMockOption(dsMockUtils.createMockIdentityId('someOtherDid')),
+        ],
+      }).multi;
     });
 
     it('should return all instructions in which the identity is involved, grouped by status', async () => {
@@ -1397,6 +1356,22 @@ describe('Identity class', () => {
         pending: [expect.objectContaining({ id: id2 })],
         failed: [expect.objectContaining({ id: id4 })],
       });
+    });
+
+    it('should read the custodians, the affirmations and the statuses once for all holders', async () => {
+      await identity.getInstructions();
+
+      expect(custodianMock).toHaveBeenCalledTimes(1);
+      // the default Portfolio, the custodied one and the primary Account
+      expect(affirmationKeysMock).toHaveBeenCalledTimes(3);
+      expect(affirmationsMultiMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('should return nothing when no holder has an affirmation', async () => {
+      affirmationKeysMock.mockResolvedValue([]);
+
+      expect(await identity.getInstructions()).toEqual({ affirmed: [], pending: [], failed: [] });
+      expect(affirmationsMultiMock).not.toHaveBeenCalled();
     });
 
     it('should return all instructions in which the identity is involved, grouped by role and status', async () => {
