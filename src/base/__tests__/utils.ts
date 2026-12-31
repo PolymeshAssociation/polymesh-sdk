@@ -1029,6 +1029,126 @@ describe('pollForTransactionFinalization', () => {
       expectBoundedReads();
     });
 
+    describe('when the node has no hash for one of them', () => {
+      const allOffsets = Array.from({ length: 25 }, (_, index) => index + 1);
+      const readOffsets = (): number[] =>
+        readBlocks.map(blockNumber => startingBlock.minus(blockNumber).negated().toNumber());
+
+      const mockEmptyHash = (offset: number, times: number): jest.Mock => {
+        let timesLeft = times;
+
+        return dsMockUtils
+          .createRpcMock('chain', 'getBlockHash')
+          .mockImplementation((raw: { toString: () => string }) => {
+            const isEmpty = startingBlock.plus(offset).eq(raw.toString()) && timesLeft > 0;
+            timesLeft -= isEmpty ? 1 : 0;
+
+            return track(dsMockUtils.createMockBlockHash(isEmpty ? undefined : raw.toString()));
+          });
+      };
+
+      const mockHeads = (amount: number): void => {
+        dsMockUtils.createRpcMock('chain', 'subscribeNewHeads').mockResolvedValue(jest.fn());
+        dsMockUtils
+          .createRpcMock('chain', 'subscribeFinalizedHeads')
+          .mockImplementation((callback: (header: unknown) => void) => {
+            Array.from({ length: amount }).forEach(() =>
+              setImmediate(() => callback(headerOf(headNumber)))
+            );
+
+            return Promise.resolve(jest.fn());
+          });
+      };
+
+      beforeEach(() => {
+        failAt = undefined;
+        context.getLatestBlock.mockResolvedValue(headNumber);
+        dsMockUtils.createRpcMock('chain', 'getHeader', { returnValue: headerOf(headNumber) });
+      });
+
+      const positions: [string, number][] = [
+        ['start', 11],
+        ['middle', 15],
+        ['end', 20],
+      ];
+
+      it.each(positions)(
+        'should read every block over a subscription, with it at the %s of a step',
+        async (_, offset) => {
+          mockEmptyHash(offset, 1);
+          mockHeads(2);
+
+          await subscribeForTransactionFinalization(
+            extrinsicHashMatcher(txHash),
+            startingBlock,
+            context
+          );
+
+          expect(readOffsets()).toEqual(allOffsets);
+        }
+      );
+
+      it.each(positions)(
+        'should read every block when polling, with it at the %s of a step',
+        async (_, offset) => {
+          mockEmptyHash(offset, 1);
+
+          await pollForTransactionFinalization(
+            extrinsicHashMatcher(txHash),
+            startingBlock,
+            context,
+            { delayMs: 0 }
+          );
+
+          expect(readOffsets()).toEqual(allOffsets);
+        }
+      );
+
+      /*
+       * the two steps up to the missing hash, and then one more try for each pass that is left
+       */
+      const expectStoppedBefore15 = async (
+        scanning: Promise<unknown>,
+        getBlockHash: jest.Mock
+      ): Promise<void> => {
+        await expect(scanning).rejects.toMatchObject({
+          code: ErrorCode.TransactionTimeout,
+          data: { lastCheckedBlock: startingBlock.plus(14) },
+        });
+
+        expect(readOffsets()).toEqual(allOffsets.slice(0, 14));
+        expect(getBlockHash).toHaveBeenCalledTimes(40);
+      };
+
+      it('should give up before it over a subscription if it stays missing', async () => {
+        const getBlockHash = mockEmptyHash(15, Infinity);
+        mockHeads(3);
+
+        await expectStoppedBefore15(
+          subscribeForTransactionFinalization(
+            extrinsicHashMatcher(txHash),
+            startingBlock,
+            context,
+            undefined,
+            { maxFinalizedBlocks: 3 }
+          ),
+          getBlockHash
+        );
+      });
+
+      it('should give up before it when polling if it stays missing', async () => {
+        const getBlockHash = mockEmptyHash(15, Infinity);
+
+        await expectStoppedBefore15(
+          pollForTransactionFinalization(extrinsicHashMatcher(txHash), startingBlock, context, {
+            delayMs: 0,
+            maxAttempts: 3,
+          }),
+          getBlockHash
+        );
+      });
+    });
+
     it('should not be polled for further once the signal is aborted', async () => {
       failAt = undefined;
       const stopScanning = new AbortController();

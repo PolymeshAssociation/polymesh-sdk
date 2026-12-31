@@ -6,7 +6,7 @@ import { SpRuntimeDispatchError } from '@polkadot/types/lookup';
 import { ISubmittableResult, RegistryError, TypeDef, TypeDefInfo } from '@polkadot/types/types';
 import { polymesh } from '@polymeshassociation/polymesh-types/polkadot/definitions';
 import { BigNumber } from 'bignumber.js';
-import { noop } from 'lodash';
+import { noop, takeWhile } from 'lodash';
 
 import { Context, PolymeshError } from '~/internal';
 import { extrinsicByHash } from '~/middleware/queries/extrinsics';
@@ -439,12 +439,17 @@ async function getLocationInfoForTx(
     );
 
     /*
-     * a hash can still come back empty if the block went away between the two calls. Skip those
-     *   rather than resolving them, and do not count them as checked, so the next pass sees them
+     * a hash can still come back empty if the block went away between the two calls, or the node that
+     *   answered is behind. Stop at the first one, whatever comes after it: only the highest block
+     *   checked is kept, so the next pass has to start from the one that is missing
      */
-    const candidates = blockHashesToCheck
-      .map((hash, index) => ({ hash, blockNumber: lastCheckedBlock.plus(index + 1) }))
-      .filter(({ hash }) => !hash.isEmpty);
+    const candidates = takeWhile(
+      blockHashesToCheck.map((hash, index) => ({
+        hash,
+        blockNumber: lastCheckedBlock.plus(index + 1),
+      })),
+      ({ hash }) => !hash.isEmpty
+    );
 
     const newBlocks = await Promise.all(
       candidates.map(({ hash }) => context.polymeshApi.rpc.chain.getBlock(hash))
