@@ -956,13 +956,24 @@ describe('NftCollection class', () => {
       expect(result).toBe(true);
       expect(context.entityKinds.isCollection(assetId)).toBe(true);
 
-      dsMockUtils.createQueryMock('nft', 'collectionAsset', {
+      const collectionMock = dsMockUtils.createQueryMock('nft', 'collectionAsset', {
         returnValue: new BigNumber(0),
       });
 
-      result = await nftCollection.exists();
+      result = await new NftCollection(
+        { assetId: '22341234-1234-1234-1234-123412341234' },
+        context
+      ).exists();
 
       expect(result).toBe(false);
+
+      // answered from what is remembered
+      collectionMock.mockClear();
+      expect(await nftCollection.exists()).toBe(true);
+      expect(collectionMock).not.toHaveBeenCalled();
+
+      context.entityKinds.setIsCollection(assetId, false);
+      expect(await nftCollection.exists()).toBe(false);
     });
   });
 

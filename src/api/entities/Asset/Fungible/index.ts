@@ -319,6 +319,14 @@ export class FungibleAsset extends BaseAsset {
         },
       },
     } = this;
+
+    // an Asset is never removed, and its kind is only remembered once it can't change
+    const known = context.entityKinds.isCollection(this.id);
+
+    if (known !== undefined) {
+      return !known;
+    }
+
     const rawAssetId = assetToMeshAssetId(this, context);
 
     const [rawAsset, nftId] = await Promise.all([

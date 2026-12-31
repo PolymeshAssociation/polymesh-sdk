@@ -1210,7 +1210,10 @@ describe('Fungible class', () => {
         returnValue: dsMockUtils.createMockU64(new BigNumber(2)),
       });
 
-      result = await asset.exists();
+      result = await new FungibleAsset(
+        { assetId: '22341234-1234-1234-1234-123412341234' },
+        context
+      ).exists();
 
       expect(result).toBe(false);
 
@@ -1222,7 +1225,10 @@ describe('Fungible class', () => {
         returnValue: dsMockUtils.createMockU64(new BigNumber(0)),
       });
 
-      result = await asset.exists();
+      result = await new FungibleAsset(
+        { assetId: '32341234-1234-1234-1234-123412341234' },
+        context
+      ).exists();
 
       expect(result).toBe(false);
     });
@@ -1253,9 +1259,17 @@ describe('Fungible class', () => {
       expect(await asset.exists()).toBe(true);
       expect(context.entityKinds.isCollection(assetId)).toBeUndefined();
 
-      mockType('EquityCommon');
+      const assetsMock = mockType('EquityCommon');
       expect(await asset.exists()).toBe(true);
       expect(context.entityKinds.isCollection(assetId)).toBe(false);
+
+      // answered from what is remembered
+      assetsMock.mockClear();
+      expect(await asset.exists()).toBe(true);
+      expect(assetsMock).not.toHaveBeenCalled();
+
+      context.entityKinds.setIsCollection(assetId, true);
+      expect(await asset.exists()).toBe(false);
     });
   });
 

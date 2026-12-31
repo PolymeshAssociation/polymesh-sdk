@@ -1521,13 +1521,6 @@ export async function asAsset(asset: string | Asset, context: Context): Promise<
   const fungible = new FungibleAsset({ assetId }, context);
   const collection = new NftCollection({ assetId }, context);
 
-  // `exists` remembers the kind of each Asset it finds, once that can't change
-  const known = context.entityKinds.isCollection(assetId);
-
-  if (known !== undefined) {
-    return known ? collection : fungible;
-  }
-
   const [isAsset, isCollection] = await Promise.all([fungible.exists(), collection.exists()]);
 
   if (isCollection) {

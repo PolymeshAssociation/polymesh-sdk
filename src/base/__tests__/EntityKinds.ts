@@ -37,10 +37,16 @@ describe('EntityKinds', () => {
     expect(kinds.isMultiSig('address')).toBe(true);
   });
 
-  it('should drop the addresses it no longer remembers', () => {
-    kinds.setIsMultiSig('old', false);
+  it('should drop the addresses it no longer remembers, going through them once per read', async () => {
+    const read = jest.fn((unknown: string[]) => Promise.resolve(unknown.map(() => false)));
+    const sweepSpy = jest.spyOn(Map.prototype, 'forEach');
+
+    await kinds.areMultiSigs(['old', 'older', 'oldest'], read);
     now += 6000;
-    kinds.setIsMultiSig('new', false);
+    await kinds.areMultiSigs(['new', 'newer', 'newest'], read);
+
+    expect(sweepSpy).toHaveBeenCalledTimes(2);
+    sweepSpy.mockRestore();
     now -= 6000;
 
     expect(kinds.isMultiSig('old')).toBeUndefined();

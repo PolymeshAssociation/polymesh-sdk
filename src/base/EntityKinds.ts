@@ -39,22 +39,26 @@ export class EntityKinds {
    * Remember whether an address is that of a MultiSig
    */
   public setIsMultiSig(address: string, isMultiSig: boolean): void {
-    const { multiSigs, plainAccounts } = this;
-
     if (isMultiSig) {
-      multiSigs.add(address);
-      return;
+      this.multiSigs.add(address);
+    } else {
+      this.plainAccounts.set(address, Date.now() + PLAIN_ACCOUNT_LIFETIME);
     }
+  }
 
+  /**
+   * Drop the addresses that are no longer remembered. This goes through all of them, so it is done once
+   *   per read and not once per address
+   */
+  private dropExpired(): void {
+    const { plainAccounts } = this;
     const now = Date.now();
 
-    plainAccounts.forEach((expiry, known) => {
+    plainAccounts.forEach((expiry, address) => {
       if (expiry <= now) {
-        plainAccounts.delete(known);
+        plainAccounts.delete(address);
       }
     });
-
-    plainAccounts.set(address, now + PLAIN_ACCOUNT_LIFETIME);
   }
 
   /**
@@ -74,6 +78,7 @@ export class EntityKinds {
     );
 
     if (unknown.length) {
+      this.dropExpired();
       const reading = read(unknown);
 
       unknown.forEach((address, index) => {

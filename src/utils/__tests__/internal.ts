@@ -3693,24 +3693,6 @@ describe('asAsset', () => {
     ).rejects.toThrow('No asset exists with asset ID: "z"');
   });
 
-  it('should not check an Asset whose kind is known', async () => {
-    const context = dsMockUtils.getContextInstance();
-    // neither kind is found by reading the chain
-    entityMockUtils.configureMocks({
-      fungibleAssetOptions: { exists: false },
-      nftCollectionOptions: { exists: false },
-    });
-    context.entityKinds.setIsCollection('fungible', false);
-    context.entityKinds.setIsCollection('collection', true);
-
-    expect(
-      await asAsset(entityMockUtils.getFungibleAssetInstance({ assetId: 'fungible' }), context)
-    ).toBeInstanceOf(FungibleAsset);
-    expect(
-      await asAsset(entityMockUtils.getFungibleAssetInstance({ assetId: 'collection' }), context)
-    ).toBeInstanceOf(NftCollection);
-  });
-
   it('should resolve using asAssetId when passed a string UUID asset id', async () => {
     const context = dsMockUtils.getContextInstance();
     const assetUuid = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';

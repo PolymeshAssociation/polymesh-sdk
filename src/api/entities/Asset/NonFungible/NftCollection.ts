@@ -466,6 +466,13 @@ export class NftCollection extends BaseAsset {
       },
     } = this;
 
+    // an Asset is never removed, and its kind is only remembered once it can't change
+    const known = context.entityKinds.isCollection(this.id);
+
+    if (known !== undefined) {
+      return known;
+    }
+
     const rawAssetId = assetToMeshAssetId(this, context);
     const rawTokenId = await nft.collectionAsset(rawAssetId);
 
