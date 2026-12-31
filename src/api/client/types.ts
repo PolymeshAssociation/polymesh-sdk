@@ -298,7 +298,8 @@ export enum InstructionReadiness {
  */
 export interface HistoricalInstructionFilters extends MiddlewarePaginationOptions {
   /**
-   * The DID of the identity to filter by
+   * An Identity that is a party to the Instruction, matched the same way as `party`. Pass both to find
+   *   the Instructions two Identities are parties to
    */
   identity?: string | Identity;
   /**
@@ -332,7 +333,12 @@ export interface HistoricalInstructionFilters extends MiddlewarePaginationOption
    */
   mediator?: string | Identity;
   /**
-   * The party did to filter by
+   * An Identity that is a party to the Instruction: it owns a portfolio or Account on a leg, is named
+   *   on an off-chain leg, or is a mediator
+   *
+   * @note an Identity that only has custody of a portfolio on a leg is not matched. Use
+   *   `pendingParty` for what it still has to affirm, and `senderHolder` or `receiverHolder` for the
+   *   Instructions of a portfolio in its custody
    */
   party?: string | Identity;
   /**

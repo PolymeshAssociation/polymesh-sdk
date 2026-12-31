@@ -1505,8 +1505,8 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
   }
 
   /**
-   * Retrieve all Instructions that have been associated with this Identity's DID, newest first
-   *   unless `filter.orderBy` says otherwise
+   * Retrieve all Instructions this Identity is a party to, newest first unless `filter.orderBy` says
+   *   otherwise
    *
    * @param filter.orderBy - how to order the results: one key, or several to decide the rows a
    *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
@@ -1514,6 +1514,8 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    * @param filter.size - page size
    * @param filter.start - page offset
    *
+   * @note Instructions this Identity is only involved in as the custodian of a portfolio are not
+   *   included (see {@link api/client/types!HistoricalInstructionFilters.party | party})
    * @note uses the middleware V2
    * @note supports pagination
    */
