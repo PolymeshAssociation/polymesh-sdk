@@ -3674,7 +3674,7 @@ __metadata:
     "@polkadot/util": "npm:^13.5.9 || ^14.0.1"
     "@polkadot/util-crypto": "npm:^13.5.9 || ^14.0.1"
     "@polymeshassociation/local-signing-manager": "npm:^4.1.1"
-    "@polymeshassociation/polymesh-types": "npm:^7.9.0"
+    "@polymeshassociation/polymesh-types": "npm:7.9.0"
     "@polymeshassociation/signing-manager-types": "npm:3.8.0"
     "@semantic-release/changelog": "npm:^6.0.3"
     "@types/jest": "npm:^29.5.14"
@@ -3740,7 +3740,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@polymeshassociation/polymesh-types@npm:^7.9.0":
+"@polymeshassociation/polymesh-types@npm:7.9.0":
   version: 7.9.0
   resolution: "@polymeshassociation/polymesh-types@npm:7.9.0"
   dependencies:

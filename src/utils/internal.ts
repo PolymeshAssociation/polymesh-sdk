@@ -1491,12 +1491,9 @@ export async function areNftsFrozen(
     tuple(assetToMeshAssetId(collection, context), rawHolder, bigNumberToU64(id, context))
   );
 
-  // a `.multi` read takes at most MAX_PAGE_SIZE keys
-  const rawFrozen = await Promise.all(
-    chunk(keys, MAX_PAGE_SIZE.toNumber()).map(keyChunk => frozenNft.multi(keyChunk))
-  );
+  const rawFrozen = await readMulti(rawKeys => frozenNft.multi(rawKeys), keys);
 
-  return rawFrozen.flat().map(boolToBoolean);
+  return rawFrozen.map(boolToBoolean);
 }
 
 /**
