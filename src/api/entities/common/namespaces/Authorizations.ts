@@ -40,7 +40,12 @@ import {
   signerValueToSigner,
   u64ToBigNumber,
 } from '~/utils/conversion';
-import { calculateNextKey, isAuthorizationOutdated } from '~/utils/internal';
+import {
+  asAccount,
+  asIdentity,
+  calculateNextKey,
+  isAuthorizationOutdated,
+} from '~/utils/internal';
 
 /**
  * Handles all Authorization related functionality
@@ -215,7 +220,8 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
    * Fetch a page of the Authorization Requests this Signer can still act on, newest first by default
    *
    * @param opts.alsoFor - other Identities and Accounts whose requests to list together with this
-   *   Signer's, such as an Identity's keys. The `target` of each request says who it is for
+   *   Signer's, such as an Identity's keys. The `target` of each request says who it is for. An
+   *   address has to be in the chain's SS58 format
    * @param opts.type - fetch only authorizations of this type. Fetches all types if not passed
    * @param opts.includeExpired - whether to include expired authorizations. Defaults to false
    * @param opts.includeOutdated - whether to include the authorizations that the chain has voided because the
@@ -251,16 +257,18 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
       start,
     } = opts;
 
+    // an Account refuses an address the middleware could not match, such as one in another format
+    const toSigner = (target: string | Identity | Account): Identity | Account => {
+      if (typeof target !== 'string') {
+        return target;
+      }
+
+      return isHex(target) ? asIdentity(target, context) : asAccount(target, context);
+    };
+
     const targets = [
       signerToSignerValue(parent),
-      ...alsoFor.map(target =>
-        typeof target === 'string'
-          ? {
-              type: isHex(target) ? SignerType.Identity : SignerType.Account,
-              value: target,
-            }
-          : signerToSignerValue(target)
-      ),
+      ...alsoFor.map(target => signerToSignerValue(toSigner(target))),
     ];
     const valuesOf = (kind: SignerType): string[] => [
       ...new Set(targets.filter(target => target.type === kind).map(({ value }) => value)),

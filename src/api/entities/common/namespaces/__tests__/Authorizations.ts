@@ -1,5 +1,6 @@
 import { bool } from '@polkadot/types';
 import { PolymeshPrimitivesSecondaryKeySignatory } from '@polkadot/types/lookup';
+import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import { AuthorizationType as MeshAuthorizationType } from '@polymeshassociation/polymesh-types/polkadot/polymesh';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
@@ -710,6 +711,18 @@ describe('Authorizations class', () => {
       // the next page starts after the requests that were read, not after the ones returned
       expect(next).toEqual(new BigNumber(4));
       expect(count).toEqual(new BigNumber(6));
+    });
+
+    it('should refuse an address the middleware could not match', async () => {
+      await expect(authsNamespace.getReceivedPage({ alsoFor: ['nonsense'] })).rejects.toThrow(
+        'The supplied address is not a valid SS58 address'
+      );
+      // the key of DUMMY_ACCOUNT_ID with prefix 0
+      await expect(
+        authsNamespace.getReceivedPage({
+          alsoFor: [encodeAddress(decodeAddress(DUMMY_ACCOUNT_ID), 0)],
+        })
+      ).rejects.toThrow("The supplied address is not encoded with the chain's SS58 format");
     });
 
     it('should not filter by expiry when the expired ones are included', async () => {
