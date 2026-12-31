@@ -1548,7 +1548,7 @@ export abstract class PolymeshTransactionBase<
 
     const isEthSigner = isEthDerivedAddress(signingAddress, context.ss58Format);
 
-    const gasPromise: Promise<BigNumber> = isEthSigner
+    const gettingGas: Promise<BigNumber> = isEthSigner
       ? dryRunEthTransaction(context, signingAddress, composedTx).then(({ rawEthGas, gasPrice }) =>
           calculateEthGasFee(rawEthGas, gasPrice, getNativeToEthRatio(context))
         )
@@ -1556,13 +1556,18 @@ export abstract class PolymeshTransactionBase<
           .paymentInfo(signingAddress)
           .then(({ partialFee }) => balanceToBigNumber(partialFee));
 
-    const protocol = await this.getProtocolFees();
+    const getPayingAccountData = async (): Promise<PayingAccountFees['payingAccountData']> => {
+      const payingAccount = await this.getPayingAccount(asProposal);
+      const { free: balance } = await payingAccount.account.getBalance();
 
-    const payingAccount = await this.getPayingAccount(asProposal);
+      return { ...payingAccount, balance };
+    };
 
-    const [gas, { free: balance }] = await Promise.all([
-      gasPromise,
-      payingAccount.account.getBalance(),
+    // awaited together, since a rejection that comes while another is awaited would be unhandled
+    const [gas, protocol, payingAccountData] = await Promise.all([
+      gettingGas,
+      this.getProtocolFees(),
+      getPayingAccountData(),
     ]);
 
     return {
@@ -1571,10 +1576,7 @@ export abstract class PolymeshTransactionBase<
         gas,
         total: protocol.plus(gas),
       },
-      payingAccountData: {
-        ...payingAccount,
-        balance,
-      },
+      payingAccountData,
     };
   }
 

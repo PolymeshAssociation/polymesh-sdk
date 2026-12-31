@@ -2236,6 +2236,22 @@ describe('Polymesh Transaction Base class', () => {
       });
     });
 
+    it('should fail as soon as the gas can not be read, whatever else is being read', async () => {
+      const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
+      const refusal = new Error('refused');
+      transaction.mockReturnValue({ paymentInfo: jest.fn().mockRejectedValue(refusal) } as never);
+      context.getProtocolFees.mockReturnValue(new Promise(() => {}));
+
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { fee, ...rest } = txSpec;
+      const tx = new PolymeshTransaction<void>(
+        { ...rest, transaction, args: tuple('TEST'), resolver: undefined },
+        context
+      );
+
+      await expect(tx.getTotalFees()).rejects.toBe(refusal);
+    });
+
     it.each(['paidForBy', 'subsidy'])(
       "should use the MultiSig's payer for a proposal, and not the signer's %s",
       async other => {
