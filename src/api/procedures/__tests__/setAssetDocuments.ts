@@ -13,7 +13,7 @@ import {
 import { BaseAsset, Context } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
-import { AssetDocument, TxTags } from '~/types';
+import { AssetDocument, ErrorCode, TxTags } from '~/types';
 import { PolymeshTx } from '~/types/internal';
 import { tuple } from '~/types/utils';
 import * as utilsConversionModule from '~/utils/conversion';
@@ -259,6 +259,15 @@ describe('setAssetDocuments procedure', () => {
       await expect(getStorage([documents[1]!, documents[0]!])).resolves.toEqual({
         idsToRemove: [],
         documentsToAdd: [],
+      });
+    });
+
+    it('should refuse a content hash that is not valid', async () => {
+      setCurrentDocuments([]);
+      const invalid = { name: 'invalid', uri: 'someUri', contentHash: 'notHex' };
+
+      await expect(getStorage([invalid])).rejects.toMatchObject({
+        code: ErrorCode.ValidationError,
       });
     });
 
