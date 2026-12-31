@@ -336,6 +336,7 @@ import {
   TxGroup,
   TxTag,
   TxTags,
+  UNGROUPED_PERMISSIONABLE_TX_TAGS,
   ValidatorEraSummary,
   VenueSummary,
   VenueType,
@@ -1006,11 +1007,27 @@ export function textToString(value: Text): string {
   return value.toString();
 }
 
+const permissionableTxTags = new Set<TxTag>([
+  ...Object.values(TX_GROUP_TO_TAGS_MAP).flat(),
+  ...UNGROUPED_PERMISSIONABLE_TX_TAGS,
+]);
+
 /**
  * Retrieve every Transaction Tag associated to a Transaction Group
  */
 export function txGroupToTxTags(group: TxGroup): TxTag[] {
   return TX_GROUP_TO_TAGS_MAP[group];
+}
+
+/**
+ * Whether the chain checks a key's transaction permissions before it runs a transaction. Allowing or
+ *   excluding any other transaction in a key's permissions has no effect
+ *
+ * @note this is a list in the SDK, which describes the chain's spec version {@link TX_GROUPS_SPEC_VERSION}.
+ *   It is `false` for a transaction that only a primary key or governance can run
+ */
+export function isPermissionable(tag: TxTag): boolean {
+  return permissionableTxTags.has(tag);
 }
 
 /**

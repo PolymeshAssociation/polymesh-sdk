@@ -7,7 +7,16 @@ import { TxGroup, TxTag, TxTags } from '~/types';
  * Calls gated by `ensure_signed`, `ensure_root`, `ensure_did` or `ensure_primary_key` ignore
  * permissions, so granting them would have no effect. The check may sit behind a delegation, so
  * follow the call through before concluding.
+ *
+ * After reviewing the calls of a new chain version, update `TX_GROUPS_SPEC_VERSION`.
  */
+
+/**
+ * Spec version of the chain that the transaction groups were last reviewed against. A chain with a
+ * higher one (see {@link api/client/Network!Network.getNetworkProperties | network.getNetworkProperties})
+ * can have transactions that are in no group yet
+ */
+export const TX_GROUPS_SPEC_VERSION = 8002010;
 
 /**
  * Transaction tags for Advanced Asset Management operations
@@ -555,6 +564,35 @@ export const TRUSTED_CLAIM_ISSUERS_MANAGEMENT_TX_TAGS = [
   TxTags.complianceManager.AddDefaultTrustedClaimIssuer, // Agent
   TxTags.complianceManager.RemoveDefaultTrustedClaimIssuer, // Agent
 ] as const satisfies TxTag[];
+
+/**
+ * Transactions that a secondary key or an agent needs a permission for, but that are in no
+ *   {@link TxGroup}. They can only be allowed one by one
+ */
+export const UNGROUPED_PERMISSIONABLE_TX_TAGS = [
+  TxTags.confidentialAssets.CreateAsset,
+  TxTags.confidentialAssets.DistributeEncryptionKey,
+  TxTags.confidentialAssets.MintAsset,
+  TxTags.confidentialAssets.RegisterAccountAssets,
+  TxTags.confidentialAssets.RegisterAccounts,
+  TxTags.confidentialAssets.RegisterEncryptionKeys,
+  TxTags.confidentialAssets.RegisterFeeAccounts,
+  TxTags.confidentialAssets.SetAssetFrozen,
+  TxTags.confidentialAssets.TopupFeeAccounts,
+  TxTags.confidentialAssets.UpdateAssetKeys,
+  TxTags.pips.ClearSnapshot,
+  TxTags.pips.Propose,
+  TxTags.pips.RescheduleExecution,
+  TxTags.pips.Snapshot,
+  TxTags.pips.Vote,
+  TxTags.polymeshCommittee.Vote,
+  TxTags.polymeshCommittee.VoteOrPropose,
+  TxTags.technicalCommittee.Vote,
+  TxTags.technicalCommittee.VoteOrPropose,
+  TxTags.treasury.Reimbursement,
+  TxTags.upgradeCommittee.Vote,
+  TxTags.upgradeCommittee.VoteOrPropose,
+] as const satisfies readonly TxTag[];
 
 /**
  * Mapping of transaction groups to their corresponding transaction tags
