@@ -203,6 +203,56 @@ describe('Polymesh Transaction Batch class', () => {
     });
   });
 
+  describe('method: getProtocolFees', () => {
+    it('should read the fee of each tag once, and add up those of every transaction', async () => {
+      const registerTicker = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
+      const createVenue = dsMockUtils.createTxMock('settlement', 'createVenue');
+      const args = tuple('A_TICKER');
+
+      context.getProtocolFees.mockResolvedValue([
+        { tag: TxTags.asset.RegisterUniqueTicker, fees: new BigNumber(5) },
+        { tag: TxTags.settlement.CreateVenue, fees: new BigNumber(20) },
+      ]);
+
+      const tx = new PolymeshTransactionBatch(
+        {
+          ...txSpec,
+          transactions: [
+            { transaction: registerTicker, args },
+            { transaction: createVenue, args },
+            { transaction: registerTicker, args, feeMultiplier: new BigNumber(3) },
+            // not read, since it is given
+            { transaction: registerTicker, args, fee: new BigNumber(100) },
+          ],
+          resolver: undefined,
+        },
+        context
+      );
+
+      await expect(tx.getProtocolFees()).resolves.toEqual(new BigNumber(140));
+      expect(context.getProtocolFees).toHaveBeenCalledTimes(1);
+      expect(context.getProtocolFees).toHaveBeenCalledWith({
+        tags: [TxTags.asset.RegisterUniqueTicker, TxTags.settlement.CreateVenue],
+      });
+    });
+
+    it('should read nothing if every fee is given', async () => {
+      const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
+
+      const tx = new PolymeshTransactionBatch(
+        {
+          ...txSpec,
+          transactions: [{ transaction, args: tuple('A_TICKER'), fee: new BigNumber(0) }],
+          resolver: undefined,
+        },
+        context
+      );
+
+      await expect(tx.getProtocolFees()).resolves.toEqual(new BigNumber(0));
+      expect(context.getProtocolFees).not.toHaveBeenCalled();
+    });
+  });
+
   describe('method: supportsSubsidy', () => {
     it('should return true if all batch transaction can be subsidized', () => {
       const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
