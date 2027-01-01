@@ -435,7 +435,7 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
       isLocked: boolToBoolean(lockStatuses[index]!),
     }));
 
-    return { data: groupHeldNfts(held, context), next };
+    return { data: await groupHeldNfts(this, held, context), next };
   }
 
   /**
@@ -478,54 +478,18 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
      * collection. Every held NFT has to be asked about individually, which keeps the cost
      * proportional to the answer rather than to every locked NFT in the Portfolio
      */
-    const heldNftKeys = heldEntries.flatMap(entries =>
-      entries.map(
-        ([
-          {
-            args: [, rawAssetId, rawNftId],
-          },
-        ]) => tuple(rawPortfolioId, tuple(rawAssetId, rawNftId))
-      )
-    );
+    const heldNftKeys = heldEntries.flat().map(([{ args }]) => tuple(args[1], args[2]));
 
     const lockStatuses = heldNftKeys.length
-      ? await portfolio.portfolioLockedNFT.multi(heldNftKeys)
+      ? await portfolio.portfolioLockedNFT.multi(heldNftKeys.map(key => tuple(rawPortfolioId, key)))
       : [];
 
-    const lockedIds = new Set<string>();
-    heldNftKeys.forEach(([, [rawAssetId, rawNftId]], index) => {
-      // `multi` returns one result per key, so this is always defined
-      if (lockStatuses[index]!.isTrue) {
-        lockedIds.add(`${assetIdToString(rawAssetId)}/${u64ToBigNumber(rawNftId).toString()}`);
-      }
-    });
+    const held = heldNftKeys.map(([rawAssetId, rawNftId], index) => ({
+      nft: new Nft({ id: u64ToBigNumber(rawNftId), assetId: assetIdToString(rawAssetId) }, context),
+      isLocked: boolToBoolean(lockStatuses[index]!),
+    }));
 
-    return assetIds.reduce<PortfolioCollection[]>((result, assetId, index) => {
-      const entries = heldEntries[index]!;
-
-      if (!entries.length) {
-        return result;
-      }
-
-      const held = entries.map(
-        ([
-          {
-            args: [, , rawNftId],
-          },
-        ]) => new Nft({ id: u64ToBigNumber(rawNftId), assetId }, context)
-      );
-      const locked = held.filter(({ id }) => lockedIds.has(`${assetId}/${id.toString()}`));
-      const lockedNftIds = new Set(locked.map(({ id }) => id.toString()));
-
-      result.push({
-        collection: new NftCollection({ assetId }, context),
-        free: held.filter(({ id }) => !lockedNftIds.has(id.toString())),
-        locked,
-        total: new BigNumber(held.length),
-      });
-
-      return result;
-    }, []);
+    return groupHeldNfts(this, held, context);
   }
 
   /**
@@ -581,44 +545,32 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
       throw new PolymeshError({ code: ErrorCode.DataUnavailable, message: notExistsMessage });
     }
 
-    const seenAssetIds = new Set<string>();
-    const heldCollections: Record<string, Nft[]> = {};
-    const lockedCollections: Record<string, Nft[]> = {};
+    const toKey = (rawAssetId: PolymeshPrimitivesAssetAssetId, rawNftId: u64): string =>
+      `${assetIdToString(rawAssetId)}/${u64ToBigNumber(rawNftId).toString()}`;
 
-    const addNft = (record: Record<string, Nft[]>, assetId: string, nftId: BigNumber): void => {
-      seenAssetIds.add(assetId);
-      const nft = new Nft({ id: nftId, assetId }, context);
-      if (record[assetId]) {
-        record[assetId].push(nft);
-      } else {
-        record[assetId] = [nft];
-      }
-    };
+    const lockedKeys = new Set(
+      lockedCollectionEntries.map(
+        ([
+          {
+            args: [, [rawAssetId, rawNftId]],
+          },
+        ]) => toKey(rawAssetId, rawNftId)
+      )
+    );
 
-    for (const [{ args: entryArgs }] of heldCollectionEntries) {
+    const held = heldCollectionEntries.map(([{ args: entryArgs }]) => {
       const [, rawAssetId, rawNftId] = entryArgs;
-      addNft(heldCollections, assetIdToString(rawAssetId), u64ToBigNumber(rawNftId));
-    }
 
-    for (const [
-      {
-        args: [, [rawAssetId, rawNftId]],
-      },
-    ] of lockedCollectionEntries) {
-      addNft(lockedCollections, assetIdToString(rawAssetId), u64ToBigNumber(rawNftId));
-    }
-
-    return [...seenAssetIds].map(assetId => {
-      const held = heldCollections[assetId]!;
-      const locked = lockedCollections[assetId] || [];
-      const lockedIds = new Set(locked.map(({ id }) => id.toString()));
       return {
-        collection: new NftCollection({ assetId }, context),
-        free: held.filter(({ id }) => !lockedIds.has(id.toString())),
-        locked,
-        total: new BigNumber(held.length),
+        nft: new Nft(
+          { id: u64ToBigNumber(rawNftId), assetId: assetIdToString(rawAssetId) },
+          context
+        ),
+        isLocked: lockedKeys.has(toKey(rawAssetId, rawNftId)),
       };
     });
+
+    return groupHeldNfts(this, held, context);
   }
 
   /**

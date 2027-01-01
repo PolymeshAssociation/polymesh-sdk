@@ -1,3 +1,5 @@
+import BigNumber from 'bignumber.js';
+
 import {
   assertAssetHolderExists,
   assertControllerTransferDestinationAccepted,
@@ -7,7 +9,7 @@ import {
   getControllerTransferDestination,
   getControllerTransferOrigin,
 } from '~/api/procedures/utils';
-import { Account, NftCollection, PolymeshError, Procedure } from '~/internal';
+import { Account, Nft, NftCollection, PolymeshError, Procedure } from '~/internal';
 import { ErrorCode, NftControllerTransferParams, RoleType, TxTags } from '~/types';
 import { ExtrinsicParams, ProcedureAuthorization, TransactionSpec } from '~/types/internal';
 import {
@@ -86,9 +88,13 @@ export async function prepareNftControllerTransfer(
     collections: [collection],
   });
 
-  const free = heldCollection?.free ?? [];
+  // a controller transfer takes frozen NFTs too, but not locked ones
+  const { free = [], frozen = [], locked = [] } = heldCollection ?? {};
+  const isIn = (nfts: Nft[], nftId: BigNumber): boolean => nfts.some(({ id }) => id.eq(nftId));
 
-  const unavailableNfts = nftIds.filter(nftId => !free.some(freeNft => freeNft.id.eq(nftId)));
+  const unavailableNfts = nftIds.filter(
+    nftId => !isIn(free, nftId) && (!isIn(frozen, nftId) || isIn(locked, nftId))
+  );
 
   if (unavailableNfts.length) {
     throw new PolymeshError({

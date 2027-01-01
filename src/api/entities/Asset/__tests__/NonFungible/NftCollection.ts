@@ -646,6 +646,32 @@ describe('NftCollection class', () => {
     });
   });
 
+  describe.each([
+    ['freezeNfts' as const, true],
+    ['unfreezeNfts' as const, false],
+  ])('method: %s', (method, freeze) => {
+    it('should prepare the procedure with the correct arguments and context, and return the resulting transaction', async () => {
+      const context = dsMockUtils.getContextInstance();
+      const collection = new NftCollection(
+        { assetId: '12341234-1234-1234-1234-123412341234' },
+        context
+      );
+      const args = {
+        holder: entityMockUtils.getDefaultPortfolioInstance(),
+        nfts: [new BigNumber(1)],
+      };
+      const expectedTransaction = 'someTransaction' as unknown as PolymeshTransaction<void>;
+
+      when(procedureMockUtils.getPrepareMock())
+        .calledWith({ args: { ...args, collection, freeze }, transformer: undefined }, context, {})
+        .mockResolvedValue(expectedTransaction);
+
+      const tx = await collection[method](args);
+
+      expect(tx).toBe(expectedTransaction);
+    });
+  });
+
   describe('method: controllerTransfer', () => {
     it('should prepare the procedure with the correct arguments and context, and return the resulting transaction', async () => {
       const assetId = '12341234-1234-1234-1234-123412341234';

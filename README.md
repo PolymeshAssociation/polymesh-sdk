@@ -12,7 +12,7 @@
 
 ## Polymesh version
 
-This release is compatible with Polymesh v8.0, v8.1
+This release is compatible with Polymesh v8.0, v8.1, v8.2
 
 ## Getting Started
 

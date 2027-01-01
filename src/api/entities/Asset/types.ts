@@ -175,12 +175,23 @@ export interface NftHolderFreezeStatus {
    * whether the holder is frozen outright, in which case it cannot send any of the Asset
    */
   isFrozen: boolean;
+  /**
+   * the NFTs that are frozen one by one for this holder. Always empty before Polymesh 8.2
+   *
+   * @note an agent can freeze an NFT for a holder that doesn't have it, so this can have NFTs that
+   *   the holder has yet to receive, or that were redeemed
+   */
+  frozenNfts: Nft[];
 }
 
 /**
  * How an Asset agent has frozen one holder of a fungible Asset
  */
-export interface HolderFreezeStatus extends NftHolderFreezeStatus {
+export interface HolderFreezeStatus {
+  /**
+   * whether the holder is frozen outright, in which case it cannot send any of the Asset
+   */
+  isFrozen: boolean;
   /**
    * the part of the holder's balance that is frozen, which it cannot send. It can exceed the
    *   balance, since an agent can set it above what the holder holds

@@ -713,8 +713,8 @@ describe('moveFunds procedure', () => {
         did,
         getAssetBalances: [],
         getCollections: [
-          { collection: asset, free: [nftOne], locked: [], total: new BigNumber(1) },
-          { collection: assetTwo, free: [nftTwo], locked: [], total: new BigNumber(1) },
+          { collection: asset, free: [nftOne], locked: [], frozen: [], total: new BigNumber(1) },
+          { collection: assetTwo, free: [nftTwo], locked: [], frozen: [], total: new BigNumber(1) },
         ],
       },
       defaultPortfolioOptions: {

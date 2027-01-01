@@ -1127,7 +1127,7 @@ export async function getAssetHolderDid(
  *   Asset out of a frozen holder by any route but a controller transfer
  *
  * @note the frozen part of a balance is already netted out of `free`, so this checks only a freeze
- *   on the holder itself
+ *   on the holder itself. NFTs that are frozen one by one are not checked: `areNftsFrozen` reads those
  */
 export async function assertHoldersNotFrozen(
   holdings: { holder: AssetHolderLike; asset: string | BaseAsset }[],

@@ -7,6 +7,7 @@ import { holdingsQuery, nftCollectionHolders } from '~/middleware/queries/assets
 import { HolderKind, HoldingsOrderBy } from '~/middleware/types';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
 import { NftCollection } from '~/types';
+import * as utilsConversionModule from '~/utils/conversion';
 import * as utilsInternalModule from '~/utils/internal';
 
 jest.mock(
@@ -109,6 +110,10 @@ describe('AssetHolder class', () => {
   });
 
   describe('method: getFreezeStatus', () => {
+    beforeAll(() => {
+      dsMockUtils.initMocks();
+    });
+
     afterEach(() => {
       jest.restoreAllMocks();
     });
@@ -121,11 +126,50 @@ describe('AssetHolder class', () => {
       const getHolderFreezeStatusSpy = jest
         .spyOn(utilsInternalModule, 'getHolderFreezeStatus')
         .mockResolvedValue({ isFrozen: true, frozen: new BigNumber(0) });
+      dsMockUtils.createQueryMock('nft', 'nftHolder');
 
       const assetHolders = new AssetHolders(collection, context);
 
-      await expect(assetHolders.getFreezeStatus({ holder })).resolves.toEqual({ isFrozen: true });
+      // a chain before Polymesh 8.2 has no storage for frozen NFTs
+      await expect(assetHolders.getFreezeStatus({ holder })).resolves.toEqual({
+        isFrozen: true,
+        frozenNfts: [],
+      });
       expect(getHolderFreezeStatusSpy).toHaveBeenCalledWith(holder, collection, context);
+    });
+
+    it('should list the NFTs that are frozen for the holder', async () => {
+      const context = dsMockUtils.getContextInstance();
+      const collection = entityMockUtils.getNftCollectionInstance();
+      const holder = entityMockUtils.getAccountInstance();
+      const rawAssetId = dsMockUtils.createMockAssetId(collection.id);
+      const rawHolder = dsMockUtils.createMockAssetHolder({
+        Account: dsMockUtils.createMockAccountId(holder.address),
+      });
+
+      jest.spyOn(utilsConversionModule, 'assetToMeshAssetId').mockReturnValue(rawAssetId);
+      jest
+        .spyOn(utilsConversionModule, 'assetHolderIdToMeshAssetHolder')
+        .mockReturnValue(rawHolder);
+      jest
+        .spyOn(utilsInternalModule, 'getHolderFreezeStatus')
+        .mockResolvedValue({ isFrozen: false, frozen: new BigNumber(0) });
+      const frozenNftMock = dsMockUtils.createQueryMock('nft', 'frozenNFT', {
+        entries: [
+          [
+            [rawAssetId, rawHolder, dsMockUtils.createMockU64(new BigNumber(3))],
+            dsMockUtils.createMockBool(true),
+          ],
+        ],
+      });
+
+      const { isFrozen, frozenNfts } = await new AssetHolders(collection, context).getFreezeStatus({
+        holder,
+      });
+
+      expect(isFrozen).toBe(false);
+      expect(frozenNfts).toEqual([expect.objectContaining({ id: new BigNumber(3) })]);
+      expect(frozenNftMock.entries).toHaveBeenCalledWith(rawAssetId, rawHolder);
     });
   });
 

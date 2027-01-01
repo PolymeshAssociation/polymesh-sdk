@@ -29,6 +29,7 @@ import {
   nftMovementToPortfolioFund,
 } from '~/utils/conversion';
 import {
+  areNftsFrozen,
   asAssetId,
   asFungibleAsset,
   asNftId,
@@ -183,10 +184,12 @@ async function getNftFund(
   }
 
   const unavailableNfts: BigNumber[] = [];
+  const nftsToSend = nfts.map(nft => new Nft({ id: asNftId(nft), assetId }, context));
+  const areFrozen = await areNftsFrozen(fromHolder, nftsToSend, context);
+
   await Promise.all(
-    nfts.map(async nftId => {
-      const id = asNftId(nftId);
-      const nft = new Nft({ id, assetId }, context);
+    nftsToSend.map(async (nft, index) => {
+      const { id } = nft;
 
       const owner = await nft.getOwner();
       // `getOwner` always resolves Account holders to a plain `Account`, so comparing a MultiSig
@@ -196,7 +199,7 @@ async function getNftFund(
         owner instanceof Account && fromHolder instanceof Account
           ? owner.address === fromHolder.address
           : !!owner?.isEqual(fromHolder);
-      if (!isOwner) {
+      if (!isOwner || areFrozen[index]) {
         unavailableNfts.push(id);
         return;
       }
@@ -211,7 +214,8 @@ async function getNftFund(
   if (unavailableNfts.length) {
     throw new PolymeshError({
       code: ErrorCode.UnmetPrerequisite,
-      message: 'Some of the NFTs are not owned by the sender, are locked, or do not exist',
+      message:
+        'Some of the NFTs are not owned by the sender, are locked or frozen, or do not exist',
       data: { unavailableNfts },
     });
   }

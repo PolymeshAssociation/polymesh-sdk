@@ -7,6 +7,7 @@ export {
   isIsinValid,
   isFigiValid,
   txGroupToTxTags,
+  isPermissionable,
 } from './conversion';
 export * from './typeguards';
 export * from './strings';

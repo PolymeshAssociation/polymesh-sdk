@@ -125,7 +125,7 @@ export const ROOT_TYPES = rootTypes;
 /**
  * The Polymesh chain spec version range that is compatible with this version of the SDK
  */
-export const SUPPORTED_SPEC_VERSION_RANGE = '8.0 || 8.1';
+export const SUPPORTED_SPEC_VERSION_RANGE = '8.0 || 8.1 || 8.2';
 
 /**
  * The Polymesh private chain spec version range that is compatible with this version of the SDK
