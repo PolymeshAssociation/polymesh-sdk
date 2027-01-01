@@ -16,8 +16,10 @@ import {
 import { ClaimsOrderBy, CustomClaimTypesOrderBy, Query } from '~/middleware/types';
 import {
   ClaimData,
+  ClaimLookup,
   ClaimOperation,
   ClaimScope,
+  ClaimType,
   ClaimTypeInput,
   CustomClaim,
   CustomClaimType,
@@ -35,15 +37,19 @@ import {
   ScopedClaim,
   ScopeType,
 } from '~/types';
-import { Ensured } from '~/types/utils';
+import { Ensured, tuple } from '~/types/utils';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 import {
   bigNumberToU32,
   bytesToString,
   claimTypeInputToMiddlewareClaimTypeDetails,
+  claimTypeToMeshClaimType,
+  meshIdentityClaimToClaimData,
   middlewareClaimToClaimData,
+  scopeToMeshScope,
   scopeToMiddlewareScope,
   signerToString,
+  stringToIdentityId,
   toCustomClaimTypeWithIdentity,
   toIdentityWithClaimsArray,
   u32ToBigNumber,
@@ -53,6 +59,7 @@ import {
   createProcedureMethod,
   getDid,
   queryAllMiddlewarePages,
+  readMulti,
 } from '~/utils/internal';
 
 /**
@@ -459,7 +466,7 @@ export class Claims {
   /**
    * @hidden
    */
-  private async getClaimsFromChain(
+  private async getTargetingClaimsFromChain(
     context: Context,
     did: string,
     trustedClaimIssuers: (string | Identity)[] | undefined,
@@ -574,7 +581,59 @@ export class Claims {
       };
     }
 
-    return this.getClaimsFromChain(context, did, trustedClaimIssuers, includeExpired);
+    return this.getTargetingClaimsFromChain(context, did, trustedClaimIssuers, includeExpired);
+  }
+
+  /**
+   * Read one or several claims from the chain, each by the Identity it is about, its issuer, its type and
+   *   its scope. A claim that was just added, edited or revoked is up to date, which it may not be yet in the
+   *   reads that use the middleware
+   *
+   * @returns the claims in the order they were asked for, with `null` for each one that doesn't exist
+   *
+   * @note expired claims are included. `expiry` says when a claim expires
+   */
+  public async lookupClaims(args: { claims: ClaimLookup[] }): Promise<(ClaimData | null)[]> {
+    const {
+      context,
+      context: {
+        polymeshApi: {
+          query: { identity },
+        },
+      },
+    } = this;
+
+    const keys = await Promise.all(
+      args.claims.map(async ({ target, issuer, claim }) => {
+        const scope = claim.type === ClaimType.CustomerDueDiligence ? undefined : claim.scope;
+
+        return tuple(
+          {
+            target: stringToIdentityId(signerToString(target), context),
+            claimType: claimTypeToMeshClaimType(
+              claim.type === ClaimType.Custom ? claim : claim.type,
+              context
+            ),
+          },
+          {
+            issuer: stringToIdentityId(signerToString(issuer), context),
+            scope: scope ? await scopeToMeshScope(scope, context) : null,
+          }
+        );
+      })
+    );
+
+    const rawClaims = await readMulti(rawKeys => identity.claims.multi(rawKeys), keys);
+
+    return rawClaims.map((rawClaim, index) =>
+      rawClaim.isSome
+        ? meshIdentityClaimToClaimData(
+            signerToString(args.claims[index]!.target),
+            rawClaim.unwrap(),
+            context
+          )
+        : null
+    );
   }
 
   /**

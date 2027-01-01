@@ -53,6 +53,7 @@ import {
   PolymeshPrimitivesConditionTrustedIssuer,
   PolymeshPrimitivesDocument,
   PolymeshPrimitivesDocumentHash,
+  PolymeshPrimitivesIdentityClaim,
   PolymeshPrimitivesIdentityClaimClaim,
   PolymeshPrimitivesIdentityClaimClaimType,
   PolymeshPrimitivesIdentityClaimScope,
@@ -2643,7 +2644,7 @@ export function meshClaimToClaim(claim: PolymeshPrimitivesIdentityClaimClaim): C
     const [rawId, scope] = claim.asCustom;
     return {
       type: ClaimType.Custom,
-      scope: meshScopeToScope(scope.unwrapOrDefault()),
+      scope: scope.isSome ? meshScopeToScope(scope.unwrap()) : undefined,
       customClaimTypeId: u32ToBigNumber(rawId),
     };
   }
@@ -3449,6 +3450,26 @@ export function middlewareClaimToClaimData(claim: MiddlewareClaim, context: Cont
       cddId,
       customClaimTypeId ? new BigNumber(customClaimTypeId) : undefined
     ),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function meshIdentityClaimToClaimData(
+  targetDid: string,
+  rawClaim: PolymeshPrimitivesIdentityClaim,
+  context: Context
+): ClaimData {
+  const { claimIssuer, issuanceDate, lastUpdateDate, expiry, claim } = rawClaim;
+
+  return {
+    target: new Identity({ did: targetDid }, context),
+    issuer: new Identity({ did: identityIdToString(claimIssuer) }, context),
+    issuedAt: momentToDate(issuanceDate),
+    lastUpdatedAt: momentToDate(lastUpdateDate),
+    expiry: expiry.isSome ? momentToDate(expiry.unwrap()) : null,
+    claim: meshClaimToClaim(claim),
   };
 }
 

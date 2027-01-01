@@ -1,19 +1,21 @@
 import { u32 } from '@polkadot/types';
+import { PolymeshPrimitivesDocument } from '@polkadot/types/lookup';
 import BigNumber from 'bignumber.js';
+import { isEqual } from 'lodash';
 
 import { BaseAsset, PolymeshError, Procedure } from '~/internal';
-import { AssetDocument, ErrorCode, SetAssetDocumentsParams, TxTags } from '~/types';
+import { ErrorCode, SetAssetDocumentsParams, TxTags } from '~/types';
 import { BatchTransactionSpec, ProcedureAuthorization } from '~/types/internal';
 import {
   assetDocumentToDocument,
   assetToMeshAssetId,
   documentToAssetDocument,
 } from '~/utils/conversion';
-import { checkTxType, hasSameElements } from '~/utils/internal';
+import { checkTxType } from '~/utils/internal';
 
 export interface Storage {
-  currentDocIds: u32[];
-  currentDocs: AssetDocument[];
+  idsToRemove: u32[];
+  documentsToAdd: PolymeshPrimitivesDocument[];
 }
 
 /**
@@ -35,39 +37,37 @@ export function prepareSetAssetDocuments(
       polymeshApi: { tx },
     },
     context,
-    storage: { currentDocIds, currentDocs },
+    storage: { idsToRemove, documentsToAdd },
   } = this;
-  const { asset, documents } = args;
+  const { asset } = args;
 
-  if (hasSameElements(currentDocs, documents)) {
+  if (!idsToRemove.length && !documentsToAdd.length) {
     throw new PolymeshError({
       code: ErrorCode.NoDataChange,
       message: 'The supplied document list is equal to the current one',
     });
   }
 
-  const rawDocuments = documents.map(doc => assetDocumentToDocument(doc, context));
-
   const rawAssetId = assetToMeshAssetId(asset, context);
 
   const transactions = [];
 
-  if (currentDocIds.length) {
+  if (idsToRemove.length) {
     transactions.push(
       checkTxType({
         transaction: tx.asset.removeDocuments,
-        feeMultiplier: new BigNumber(currentDocIds.length),
-        args: [currentDocIds, rawAssetId],
+        feeMultiplier: new BigNumber(idsToRemove.length),
+        args: [idsToRemove, rawAssetId],
       })
     );
   }
 
-  if (rawDocuments.length) {
+  if (documentsToAdd.length) {
     transactions.push(
       checkTxType({
         transaction: tx.asset.addDocuments,
-        feeMultiplier: new BigNumber(rawDocuments.length),
-        args: [rawDocuments, rawAssetId],
+        feeMultiplier: new BigNumber(documentsToAdd.length),
+        args: [documentsToAdd, rawAssetId],
       })
     );
   }
@@ -80,18 +80,18 @@ export function prepareSetAssetDocuments(
  */
 export function getAuthorization(
   this: Procedure<Params, void, Storage>,
-  { asset, documents }: Params
+  { asset }: Params
 ): ProcedureAuthorization {
   const {
-    storage: { currentDocIds },
+    storage: { idsToRemove, documentsToAdd },
   } = this;
   const transactions = [];
 
-  if (documents.length) {
+  if (documentsToAdd.length) {
     transactions.push(TxTags.asset.AddDocuments);
   }
 
-  if (currentDocIds.length) {
+  if (idsToRemove.length) {
     transactions.push(TxTags.asset.RemoveDocuments);
   }
 
@@ -106,10 +106,13 @@ export function getAuthorization(
 
 /**
  * @hidden
+ *
+ * Find what has to change. A document has a new ID each time it is added, and Corporate Actions are
+ *   linked to documents by ID, so the ones that stay in the list are not touched
  */
 export async function prepareStorage(
   this: Procedure<Params, void, Storage>,
-  { asset }: Params
+  { asset, documents }: Params
 ): Promise<Storage> {
   const {
     context: {
@@ -122,20 +125,32 @@ export async function prepareStorage(
 
   const currentDocEntries = await query.asset.assetDocuments.entries(rawAssetId);
 
-  const currentDocIds: u32[] = [];
-  const currentDocs: AssetDocument[] = [];
+  // the new documents are read back from what would be stored, so that both sides have the same form
+  const documentsToAdd = documents.map(document => {
+    const rawDocument = assetDocumentToDocument(document, context);
+
+    return { rawDocument, stored: documentToAssetDocument(rawDocument) };
+  });
+  const idsToRemove: u32[] = [];
 
   currentDocEntries.forEach(([key, doc]) => {
-    const [, docId] = key.args;
-    if (doc.isSome) {
-      currentDocIds.push(docId);
-      currentDocs.push(documentToAssetDocument(doc.unwrap()));
+    if (doc.isNone) {
+      return;
+    }
+
+    const current = documentToAssetDocument(doc.unwrap());
+    const matchIndex = documentsToAdd.findIndex(({ stored }) => isEqual(stored, current));
+
+    if (matchIndex >= 0) {
+      documentsToAdd.splice(matchIndex, 1);
+    } else {
+      idsToRemove.push(key.args[1]);
     }
   });
 
   return {
-    currentDocIds,
-    currentDocs,
+    idsToRemove,
+    documentsToAdd: documentsToAdd.map(({ rawDocument }) => rawDocument),
   };
 }
 
