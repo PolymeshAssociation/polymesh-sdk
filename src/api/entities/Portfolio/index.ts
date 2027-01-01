@@ -344,7 +344,8 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
    *
    * @note supports pagination
    * @note the order is the chain's own, and has no meaning. For a list ordered by name, use
-   *   the holdings the middleware keeps
+   *   {@link api/entities/Identity!Identity.getHoldingSummaries | identity.getHoldingSummaries}, which covers all
+   *   the Identity holds. There is none for a single Portfolio
    */
   public async getAssetBalancesPage(
     paginationOpts: PaginationOptions

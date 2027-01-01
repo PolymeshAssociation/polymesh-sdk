@@ -402,6 +402,9 @@ export class AccountManagement {
 
   /**
    * Return an Account instance from an address. If the Account has multiSig signers, the returned value will be a {@link MultiSig} instance
+   *
+   * @note an address that is not a MultiSig is remembered for 6 seconds, about one block. If another client creates a MultiSig there,
+   *   an {@link Account} can still be returned for up to that long
    */
   public getAccount(args: { address: string }): Promise<Account | MultiSig> {
     return getAccount(args, this.context);

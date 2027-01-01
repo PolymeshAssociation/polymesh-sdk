@@ -51,8 +51,9 @@ export interface AccountBalance {
   locked: BigNumber;
   /**
    * what is held back from `free` so that the Account is not removed from the chain. Nothing locks it:
-   *   it can be sent by closing the Account. It is the chain's existential deposit (0.000001 POLYX), less
-   *   what frozen funds already keep in the Account, so it can be zero
+   *   the chain lets it be sent by closing the Account, but `network.transferPolyx()` refuses to. It is
+   *   the chain's existential deposit (0.000001 POLYX), less what frozen funds already keep in the
+   *   Account, so it can be zero
    */
   existentialDeposit: BigNumber;
   /**
