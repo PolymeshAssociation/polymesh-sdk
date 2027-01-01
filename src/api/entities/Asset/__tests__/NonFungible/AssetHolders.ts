@@ -78,6 +78,23 @@ describe('AssetHolder class', () => {
       dsMockUtils.cleanup();
     });
 
+    it('should retrieve the first page when called with no options', async () => {
+      dsMockUtils.createApolloQueryMock(nftCollectionHolders(assetId), {
+        assetHolders: { nodes: [{ identityId: 'someDid', nftCount: 2 }], totalCount: 1 },
+      });
+
+      await expect(assetHolders.get()).resolves.toEqual({
+        data: [
+          {
+            identity: expect.objectContaining({ did: 'someDid' }),
+            nftCount: new BigNumber(2),
+          },
+        ],
+        next: null,
+        count: new BigNumber(1),
+      });
+    });
+
     it('should retrieve the NFT holders with how many NFTs each holds', async () => {
       const result = await assetHolders.get({ size: new BigNumber(2), start: new BigNumber(0) });
 
