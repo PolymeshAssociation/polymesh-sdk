@@ -7,10 +7,12 @@ import {
   Context,
   Entity,
   Identity,
+  KnownPermissionGroup,
   PolymeshTransaction,
 } from '~/internal';
 import { dsMockUtils, procedureMockUtils } from '~/testUtils/mocks';
-import { Authorization, AuthorizationType, SignerType } from '~/types';
+import { Authorization, AuthorizationType, PermissionGroupType, SignerType } from '~/types';
+import * as utilsConversionModule from '~/utils/conversion';
 
 jest.mock(
   '~/base/Procedure',
@@ -476,6 +478,55 @@ describe('AuthorizationRequest class', () => {
 
       await expect(request.isOutdated()).resolves.toBe(false);
       expect(outdatedMock).not.toHaveBeenCalled();
+    });
+
+    describe('with a request to become an Agent, made to an Identity', () => {
+      const assetId = '0x12341234123412341234123412341234';
+      let request: AuthorizationRequest;
+
+      beforeEach(() => {
+        request = new AuthorizationRequest(
+          {
+            authId: new BigNumber(5),
+            expiry: null,
+            target: new Identity({ did: 'someDid' }, context),
+            issuer: new Identity({ did: 'otherDid' }, context),
+            data: {
+              type: AuthorizationType.BecomeAgent,
+              value: new KnownPermissionGroup({ type: PermissionGroupType.Full, assetId }, context),
+            },
+          },
+          context
+        );
+      });
+
+      it.each([
+        { cutoff: new BigNumber(0), expected: false },
+        { cutoff: new BigNumber(4), expected: false },
+        { cutoff: new BigNumber(5), expected: true },
+        { cutoff: new BigNumber(6), expected: true },
+      ])(
+        'should return $expected for request 5 when the last one voided is $cutoff',
+        async ({ cutoff, expected }) => {
+          const rawAssetId = dsMockUtils.createMockAssetId(assetId);
+          const rawDid = dsMockUtils.createMockIdentityId('someDid');
+          jest.spyOn(utilsConversionModule, 'assetToMeshAssetId').mockReturnValue(rawAssetId);
+          jest.spyOn(utilsConversionModule, 'stringToIdentityId').mockReturnValue(rawDid);
+          const cutoffMock = dsMockUtils.createQueryMock('externalAgents', 'agentAuthCutoff', {
+            multi: [dsMockUtils.createMockU64(cutoff)],
+          });
+
+          await expect(request.isOutdated()).resolves.toBe(expected);
+          expect(cutoffMock.multi).toHaveBeenCalledWith([[rawAssetId, rawDid]]);
+        }
+      );
+
+      it('should return false on a chain that does not void them', async () => {
+        // a module of the chain that lacks the storage added in 8.2
+        dsMockUtils.createQueryMock('externalAgents', 'groupOfAgent');
+
+        await expect(request.isOutdated()).resolves.toBe(false);
+      });
     });
 
     it.each([

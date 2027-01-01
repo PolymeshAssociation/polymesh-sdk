@@ -244,6 +244,46 @@ describe('Authorizations class', () => {
       expect(outdatedMock.multi).toHaveBeenCalledWith([rawSignatory]);
     });
 
+    it('should leave out the requests voided when the Identity was removed as an Agent', async () => {
+      const context = dsMockUtils.getContextInstance();
+      const identity = entityMockUtils.getIdentityInstance({ did: 'someDid' });
+      const authsNamespace = new Authorizations(identity, context);
+
+      signerValueToSignatorySpy.mockReturnValue(dsMockUtils.createMockSignatory());
+      jest
+        .spyOn(utilsConversionModule, 'authorizationDataToAuthorization')
+        .mockReturnValueOnce({ type: AuthorizationType.RotatePrimaryKey })
+        .mockReturnValue({
+          type: AuthorizationType.BecomeAgent,
+          value: entityMockUtils.getKnownPermissionGroupInstance(),
+        });
+      jest
+        .spyOn(utilsConversionModule, 'assetToMeshAssetId')
+        .mockReturnValue(dsMockUtils.createMockAssetId());
+      jest
+        .spyOn(utilsConversionModule, 'stringToIdentityId')
+        .mockReturnValue(dsMockUtils.createMockIdentityId('someDid'));
+
+      dsMockUtils.createCallMock('identityApi', 'getFilteredAuthorizations').mockResolvedValue(
+        [1, 2, 3].map(id =>
+          dsMockUtils.createMockAuthorization({
+            authId: dsMockUtils.createMockU64(new BigNumber(id)),
+            expiry: dsMockUtils.createMockOption(),
+            authorizationData: dsMockUtils.createMockAuthorizationData('RotatePrimaryKey'),
+            authorizedBy: dsMockUtils.createMockIdentityId('alice'),
+          })
+        )
+      );
+      const cutoffMock = dsMockUtils.createQueryMock('externalAgents', 'agentAuthCutoff', {
+        multi: [2, 2].map(id => dsMockUtils.createMockU64(new BigNumber(id))),
+      });
+
+      const requests = await authsNamespace.getReceived();
+
+      expect(requests.map(({ authId }) => authId.toNumber())).toEqual([1, 3]);
+      expect(cutoffMock.multi).toHaveBeenCalledTimes(1);
+    });
+
     it('should fetch authorizations of the OldAddRelayerPayingKey type', async () => {
       const did = 'someDid';
       const context = dsMockUtils.getContextInstance({ did });

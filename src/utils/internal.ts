@@ -27,7 +27,17 @@ import { stringUpperFirst, u8aToString } from '@polkadot/util';
 import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import BigNumber from 'bignumber.js';
 import stringify from 'json-stable-stringify';
-import { chunk, differenceWith, flatMap, isEqual, mapValues, noop, padEnd, uniq, uniqBy } from 'lodash';
+import {
+  chunk,
+  differenceWith,
+  flatMap,
+  isEqual,
+  mapValues,
+  noop,
+  padEnd,
+  uniq,
+  uniqBy,
+} from 'lodash';
 import { coerce, lt, major, satisfies } from 'semver';
 
 import { CorporateBallotDetails } from '~/api/entities/CorporateBallot/types';
@@ -148,6 +158,7 @@ import {
   stringToAccountId,
   stringToAssetId,
   stringToBytes,
+  stringToIdentityId,
   stringToTicker,
   tickerToString,
   transferRestrictionTypeToStatOpType,
@@ -2591,6 +2602,49 @@ export function areSameClaims(
  */
 export function isAuthorizationOutdated(authId: BigNumber, rawOutdatedId: Option<u64>): boolean {
   return rawOutdatedId.isSome && authId.lte(u64ToBigNumber(rawOutdatedId.unwrap()));
+}
+
+/**
+ * @hidden
+ *
+ * Whether the chain has voided each request to become an Agent of an Asset. It voids all those made so far
+ *   to an Identity when that Identity stops being an Agent of the Asset. Any other request is `false`
+ *
+ * @note chains before 8.2 never void them
+ */
+export async function areAgentRequestsOutdated(
+  requests: Pick<AuthorizationRequest, 'authId' | 'data' | 'target'>[],
+  context: Context
+): Promise<boolean[]> {
+  const agentRequests = requests.flatMap(({ authId, data, target }, index) =>
+    data.type === AuthorizationType.BecomeAgent && 'did' in target
+      ? [{ index, authId, asset: data.value.asset, did: target.did }]
+      : []
+  );
+
+  const outdated = requests.map(() => false);
+
+  if (!agentRequests.length) {
+    return outdated;
+  }
+
+  const agentAuthCutoff = asOptionalApi(context.polymeshApi.query.externalAgents.agentAuthCutoff);
+
+  if (!agentAuthCutoff) {
+    return outdated;
+  }
+
+  const rawCutoffs = await agentAuthCutoff.multi(
+    agentRequests.map(({ asset, did }) =>
+      tuple(assetToMeshAssetId(asset, context), stringToIdentityId(did, context))
+    )
+  );
+
+  agentRequests.forEach(({ index, authId }, position) => {
+    outdated[index] = authId.lte(u64ToBigNumber(rawCutoffs[position]!));
+  });
+
+  return outdated;
 }
 
 /**

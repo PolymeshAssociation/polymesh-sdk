@@ -23,7 +23,12 @@ import {
 } from '~/types';
 import { HumanReadableType } from '~/types/utils';
 import { bigNumberToU64, signerToSignerValue, signerValueToSignatory } from '~/utils/conversion';
-import { createProcedureMethod, isAuthorizationOutdated, toHumanReadable } from '~/utils/internal';
+import {
+  areAgentRequestsOutdated,
+  createProcedureMethod,
+  isAuthorizationOutdated,
+  toHumanReadable,
+} from '~/utils/internal';
 
 export interface UniqueIdentifiers {
   authId: BigNumber;
@@ -214,10 +219,12 @@ export class AuthorizationRequest extends Entity<UniqueIdentifiers, HumanReadabl
 
   /**
    * Returns whether the chain has voided the Authorization Request. When an Account is removed from an Identity or a MultiSig,
-   *   every Request made to it so far can no longer be accepted, but stays on chain until it is removed
+   *   every Request made to it so far can no longer be accepted, but stays on chain until it is removed. The same goes for
+   *   every `BecomeAgent` Request for an Asset made to an Identity, when it stops being an Agent of that Asset
    *
-   * @note only a Request made to an Account can be outdated
-   * @note this is about Requests that are still on chain. It can be true of one that was accepted before the Account was removed
+   * @note no other Request made to an Identity can be outdated, and chains before 8.2 don't void `BecomeAgent` Requests
+   * @note this is about Requests that are still on chain. It can be true of one that was accepted before the Account or Agent
+   *   was removed
    */
   public async isOutdated(): Promise<boolean> {
     const { authId, target, context } = this;
@@ -225,7 +232,9 @@ export class AuthorizationRequest extends Entity<UniqueIdentifiers, HumanReadabl
     const targetValue = signerToSignerValue(target);
 
     if (targetValue.type === SignerType.Identity) {
-      return false;
+      const [isOutdated] = await areAgentRequestsOutdated([this], context);
+
+      return isOutdated!;
     }
 
     const rawOutdatedId = await context.polymeshApi.query.identity.outdatedAuthorizations(

@@ -15,7 +15,8 @@ export class IdentityAuthorizations extends Authorizations<Identity> {
    *
    * @param paginationOpts.includeExpired - whether to include expired authorizations. Defaults to false
    * @param paginationOpts.includeOutdated - whether to include the authorizations that the chain has voided because the
-   *   Account they were sent to has been removed from an Identity or a MultiSig since. Defaults to false
+   *   Account they were sent to has been removed from an Identity or a MultiSig since, or the Identity as an Agent
+   *   of the Asset. Defaults to false
    * @param paginationOpts.size - page size. Reads every request if not passed
    * @param paginationOpts.start - key to start the page from, which needs a `size`
    *
