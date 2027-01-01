@@ -1513,27 +1513,6 @@ export function balanceEntriesByAssetId(
 /**
  * @hidden
  *
- * Read a storage map at any number of keys. A `.multi` read takes at most `MAX_PAGE_SIZE` of them, so
- *   more are split over several
- *
- * @param readKeys - reads the values of the keys it is given with `.multi`
- *
- * @returns the values in the order of the keys. Nothing is requested if there are none
- */
-export async function readMulti<Key, Value>(
-  readKeys: (keys: Key[]) => Promise<Value[]>,
-  keys: Key[]
-): Promise<Value[]> {
-  const values = await Promise.all(
-    chunk(keys, MAX_PAGE_SIZE.toNumber()).map(keyChunk => readKeys(keyChunk))
-  );
-
-  return values.flat();
-}
-
-/**
- * @hidden
- *
  * @note alternatively {@link asBaseAsset} returns a generic `BaseAsset`, but is synchronous
  */
 export async function asAsset(asset: string | Asset, context: Context): Promise<Asset> {

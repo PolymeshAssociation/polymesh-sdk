@@ -593,7 +593,7 @@ export class Claims {
    *
    * @note expired claims are included. `expiry` says when a claim expires
    */
-  public async getClaimsFromChain(args: { claims: ClaimLookup[] }): Promise<(ClaimData | null)[]> {
+  public async lookupClaims(args: { claims: ClaimLookup[] }): Promise<(ClaimData | null)[]> {
     const {
       context,
       context: {

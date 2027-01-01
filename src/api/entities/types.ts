@@ -271,7 +271,7 @@ export interface ClaimData<ClaimType = Claim> {
  *   its scope. Any {@link Claim} can be passed as one. The country of a Jurisdiction claim is not
  *   part of it, since there can only be one per scope
  */
-export type ClaimKey =
+export type ClaimIdentifier =
   | { type: Exclude<ClaimType, ClaimType.CustomerDueDiligence | ClaimType.Custom>; scope: Scope }
   | { type: ClaimType.CustomerDueDiligence }
   | { type: ClaimType.Custom; customClaimTypeId: BigNumber; scope?: Scope | undefined };
@@ -288,7 +288,7 @@ export interface ClaimLookup {
   /**
    * which of the issuer's claims about the target
    */
-  claim: ClaimKey;
+  claim: ClaimIdentifier;
 }
 
 export type StatClaimType = ClaimType.Accredited | ClaimType.Affiliate | ClaimType.Jurisdiction;

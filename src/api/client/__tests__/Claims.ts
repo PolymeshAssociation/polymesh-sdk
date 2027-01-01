@@ -1003,7 +1003,7 @@ describe('Claims Class', () => {
     });
   });
 
-  describe('method: getClaimsFromChain', () => {
+  describe('method: lookupClaims', () => {
     const target = 'targetDid';
     const issuer = 'issuerDid';
     const scope: Scope = { type: ScopeType.Identity, value: 'scopeDid' };
@@ -1063,7 +1063,7 @@ describe('Claims Class', () => {
         issuer: expect.objectContaining({ did: issuer }),
       };
 
-      const result = await claims.getClaimsFromChain({
+      const result = await claims.lookupClaims({
         claims: [
           { target, issuer, claim: { type: ClaimType.Jurisdiction, scope } },
           {
@@ -1113,7 +1113,7 @@ describe('Claims Class', () => {
     it('should not read the chain for an empty list', async () => {
       const claimsMock = dsMockUtils.createQueryMock('identity', 'claims', { multi: [] });
 
-      await expect(claims.getClaimsFromChain({ claims: [] })).resolves.toEqual([]);
+      await expect(claims.lookupClaims({ claims: [] })).resolves.toEqual([]);
       expect(claimsMock.multi).not.toHaveBeenCalled();
     });
   });
