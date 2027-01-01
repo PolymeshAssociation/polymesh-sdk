@@ -1120,8 +1120,29 @@ describe('addInstruction procedure', () => {
       resolver: expect.any(Function),
     });
 
-    // affirming locks the NFT in `from`, which the chain refuses for a frozen sender
-    expect(assertHoldersNotFrozenSpy).toHaveBeenCalledWith([{ holder: from, asset }], mockContext);
+    // affirming locks the NFT in `from`, which the chain refuses for a frozen sender or a frozen NFT
+    expect(assertHoldersNotFrozenSpy).toHaveBeenCalledWith(
+      [{ holder: from, asset, nfts: [new BigNumber(1)] }],
+      mockContext
+    );
+  });
+
+  it('should not check the NFTs of a sender it does not affirm for', async () => {
+    entityMockUtils.configureMocks({
+      venueOptions: { exists: true },
+      nftCollectionOptions: { exists: true },
+    });
+    getCustodianMock.mockReturnValue({ did: toDid });
+    const proc = procedureMockUtils.getInstance<Params, Instruction[], Storage>(mockContext, {
+      assetHoldersToAffirm: [[toPortfolio]],
+    });
+
+    await prepareAddInstruction.call(proc, {
+      venueId: args.venueId!,
+      instructions: [{ legs: [{ from, to, asset, nfts: [new BigNumber(1)] }] }],
+    });
+
+    expect(assertHoldersNotFrozenSpy).toHaveBeenCalledWith([], mockContext);
   });
 
   it('should return an add instruction transaction spec', async () => {

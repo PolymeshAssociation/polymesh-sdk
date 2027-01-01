@@ -27,6 +27,7 @@ import {
   getControllerTransferOrigin,
   getGroupFromPermissions,
   getHolderActor,
+  legToOutgoingHolding,
   UnreachableCaseError,
 } from '~/api/procedures/utils';
 import {
@@ -38,6 +39,7 @@ import {
   FungibleAsset,
   Identity,
   Instruction,
+  Nft,
   PolymeshError,
 } from '~/internal';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
@@ -2273,9 +2275,31 @@ describe('getHolderActor', () => {
   });
 });
 
+describe('legToOutgoingHolding', () => {
+  it('should keep the NFTs of an NFT leg', () => {
+    const nfts = [new BigNumber(1), new BigNumber(2)];
+
+    expect(
+      legToOutgoingHolding({ from: 'sender', to: 'receiver', asset: 'someAssetId', nfts })
+    ).toEqual({ holder: 'sender', asset: 'someAssetId', nfts });
+  });
+
+  it('should give no NFTs for a fungible leg', () => {
+    expect(
+      legToOutgoingHolding({
+        from: 'sender',
+        to: 'receiver',
+        asset: 'someAssetId',
+        amount: new BigNumber(10),
+      })
+    ).toEqual({ holder: 'sender', asset: 'someAssetId', nfts: undefined });
+  });
+});
+
 describe('assertHoldersNotFrozen', () => {
   let context: Mocked<Context>;
   let getHolderFreezeStatusSpy: jest.SpyInstance;
+  let areNftsFrozenSpy: jest.SpyInstance;
 
   beforeAll(() => {
     entityMockUtils.initMocks();
@@ -2295,6 +2319,7 @@ describe('assertHoldersNotFrozen', () => {
           )
       );
     getHolderFreezeStatusSpy = jest.spyOn(utilsInternalModule, 'getHolderFreezeStatus');
+    areNftsFrozenSpy = jest.spyOn(utilsInternalModule, 'areNftsFrozen').mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -2338,5 +2363,48 @@ describe('assertHoldersNotFrozen', () => {
     expect(error.data).toEqual({
       frozenHolders: [{ holder: portfolio, assetId: 'frozenAssetId' }],
     });
+  });
+
+  it('should throw, naming the NFTs that are frozen on their own', async () => {
+    const collection = entityMockUtils.getNftCollectionInstance({ assetId: 'someCollection' });
+    const [frozenId, otherId] = [new BigNumber(1), new BigNumber(2)];
+    getHolderFreezeStatusSpy.mockResolvedValue({ isFrozen: false, frozen: new BigNumber(0) });
+    areNftsFrozenSpy.mockImplementation((holder: string, nfts: Nft[]) =>
+      Promise.resolve(nfts.map(({ id }) => holder === 'someAccount' && id.eq(frozenId)))
+    );
+    const sentBy = (holder: string): Parameters<typeof assertHoldersNotFrozen>[0] => [
+      // an NFT can be given as its ID
+      {
+        holder,
+        asset: collection,
+        nfts: [entityMockUtils.getNftInstance({ id: frozenId }), otherId],
+      },
+    ];
+
+    const error = await assertHoldersNotFrozen(
+      [...sentBy('otherAccount'), ...sentBy('someAccount')],
+      context
+    ).catch(err => err);
+
+    expect(error).toBeInstanceOf(PolymeshError);
+    expect(error.code).toBe(ErrorCode.UnmetPrerequisite);
+    expect(error.message).toBe('Some of the NFTs a sender would send are frozen');
+    expect(error.data).toEqual({
+      frozenNfts: [{ holder: 'someAccount', assetId: 'someCollection', ids: [frozenId] }],
+    });
+    expect(areNftsFrozenSpy).toHaveBeenCalledWith(
+      'someAccount',
+      [
+        expect.objectContaining({
+          id: frozenId,
+          collection: expect.objectContaining({ id: 'someCollection' }),
+        }),
+        expect.objectContaining({ id: otherId }),
+      ],
+      context
+    );
+
+    // the same NFT is not frozen for another holder
+    await expect(assertHoldersNotFrozen(sentBy('otherAccount'), context)).resolves.toBeUndefined();
   });
 });

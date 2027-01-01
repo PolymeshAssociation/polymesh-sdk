@@ -18,6 +18,8 @@ import {
   canAnswerForHolder,
   getAssetHolderDid,
   getHolderActor,
+  legToOutgoingHolding,
+  OutgoingHolding,
 } from '~/api/procedures/utils';
 import {
   BaseAsset,
@@ -32,7 +34,6 @@ import {
   AddInstructionParams,
   AddInstructionsParams,
   AssetHolder,
-  AssetHolderLike,
   ErrorCode,
   InstructionEndCondition,
   InstructionFungibleLeg,
@@ -673,7 +674,7 @@ function buildInstructionParams(
 function getAffirmingSenders(
   onChainLegs: (InstructionFungibleLeg | InstructionNftLeg)[],
   assetHoldersToAffirm: AssetHolder[]
-): { holder: AssetHolderLike; asset: string | BaseAsset }[] {
+): OutgoingHolding[] {
   const affirmingIds = assetHoldersToAffirm.map(holder => assetHolderLikeToAssetHolderId(holder));
 
   return onChainLegs
@@ -682,7 +683,7 @@ function getAffirmingSenders(
 
       return affirmingIds.some(id => isEqual(id, fromId));
     })
-    .map(({ from, asset }) => ({ holder: from, asset }));
+    .map(leg => legToOutgoingHolding(leg));
 }
 
 /**
@@ -698,11 +699,11 @@ async function getTxArgsAndErrors(
   errIndexes: ErrIndexes;
   addAndAffirmInstructionParams: InternalAddAndAffirmInstructionParams;
   addInstructionParams: InternalAddInstructionParams;
-  affirmingSenders: { holder: AssetHolderLike; asset: string | BaseAsset }[];
+  affirmingSenders: OutgoingHolding[];
 }> {
   const addAndAffirmInstructionParams: InternalAddAndAffirmInstructionParams = [];
   const addInstructionParams: InternalAddInstructionParams = [];
-  const affirmingSenders: { holder: AssetHolderLike; asset: string | BaseAsset }[] = [];
+  const affirmingSenders: OutgoingHolding[] = [];
 
   const errIndexes: ErrIndexes = {
     legEmptyErrIndexes: [],
