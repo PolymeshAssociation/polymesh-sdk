@@ -1114,6 +1114,12 @@ describe('Context class', () => {
 
       const result = await context.getActingAccount();
       expect(result).toEqual(expect.objectContaining({ address: 'someMultiAddress' }));
+
+      context.actsAsSigningKey = true;
+
+      await expect(context.getActingAccount()).resolves.toEqual(
+        expect.objectContaining({ address })
+      );
     });
 
     it('should throw an error if there is no Account associated with the SDK', async () => {

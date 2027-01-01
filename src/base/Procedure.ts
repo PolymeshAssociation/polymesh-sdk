@@ -1,3 +1,4 @@
+import { getTxsRequiringIdentity } from '~/base/utils';
 import {
   Account,
   BaseAsset,
@@ -16,6 +17,7 @@ import {
   ProcedureAuthorizationStatus,
   ProcedureOpts,
   SignerType,
+  SimplePermissions,
   SkipChecksOpt,
   TxTag,
 } from '~/types';
@@ -24,7 +26,7 @@ import {
   GenericTransactionSpec,
   ProcedureAuthorization,
 } from '~/types/internal';
-import { signerToString } from '~/utils/conversion';
+import { signerToString, transactionToTxTag } from '~/utils/conversion';
 import { asAccount, defusePromise } from '~/utils/internal';
 
 /**
@@ -54,6 +56,48 @@ function getAgentPermissionsResult(
         transactions,
       })
     : Promise.resolve({ result: false, missingPermissions: transactions });
+}
+
+/**
+ * @hidden
+ *
+ * Check the permissions of a MultiSig signer acting as its own key. It has none, as it belongs to no
+ *   Identity, so only transactions that need no Identity are allowed
+ */
+function getSigningKeyPermissionsResult({
+  transactions = [],
+}: SimplePermissions): CheckPermissionsResult<SignerType.Account> {
+  const missing = getTxsRequiringIdentity(transactions ?? []);
+
+  // an empty list asks for no specific permission, but it still requires an Identity
+  return transactions?.length && !missing.length
+    ? { result: true }
+    : {
+        result: false,
+        // `null` stands for every transaction
+        missingPermissions: { transactions: transactions && missing },
+        message: 'A MultiSig signer has no Identity of its own to act for',
+      };
+}
+
+/**
+ * @hidden
+ */
+function assertNoIdentityRequired<ReturnValue>(spec: GenericTransactionSpec<ReturnValue>): void {
+  const transactions = 'transactions' in spec ? spec.transactions : [spec];
+
+  const unsupported = getTxsRequiringIdentity(
+    transactions.map(({ transaction }) => transactionToTxTag(transaction))
+  );
+
+  if (unsupported.length) {
+    throw new PolymeshError({
+      code: ErrorCode.NotSupported,
+      message:
+        'A MultiSig signer cannot act as its own key for a transaction that requires an Identity. Propose it to the MultiSig instead',
+      data: { transactions: unsupported },
+    });
+  }
 }
 
 /**
@@ -147,7 +191,9 @@ export class Procedure<Args = void, ReturnValue = void, Storage = Record<string,
         multiSig = await ctx.getSigningAccount().getMultiSig();
       }
 
-      this._signerMultiSig = multiSig ?? null;
+      ctx.actsAsSigningKey = !!multiSig && !!opts.actAsSigningKey;
+
+      this._signerMultiSig = ctx.actsAsSigningKey ? null : multiSig ?? null;
       this._context = ctx;
     }
 
@@ -187,6 +233,10 @@ export class Procedure<Args = void, ReturnValue = void, Storage = Record<string,
       return Promise.resolve({ result: false, message: signerPermissions });
     }
 
+    if (this.context.actsAsSigningKey) {
+      return Promise.resolve(getSigningKeyPermissionsResult(signerPermissions));
+    }
+
     return account.checkPermissions(signerPermissions);
   }
 
@@ -210,8 +260,12 @@ export class Procedure<Args = void, ReturnValue = void, Storage = Record<string,
     let rolesResult: CheckRolesResult;
     let noIdentity = false;
 
+    const { actsAsSigningKey } = this.context;
+
+    // a MultiSig signer resolves to the Identity of its MultiSig, which it can't use as its own key
     // eslint-disable-next-line require-await
-    const fetchIdentity = async (): Promise<Identity | null> => identity || account.getIdentity();
+    const fetchIdentity = async (): Promise<Identity | null> =>
+      actsAsSigningKey ? null : identity || account.getIdentity();
 
     if (skipRolesCheck || !roles) {
       rolesResult = { result: true };
@@ -289,6 +343,13 @@ export class Procedure<Args = void, ReturnValue = void, Storage = Record<string,
 
     const account = this._signerMultiSig || ctx.getSigningAccount();
 
+    /*
+     * the chain only looks at a freeze where a call acts for the Identity, and `true` says it doesn't.
+     *   Permissions that were left out say nothing, so the freeze is still checked
+     */
+    const needsNoIdentity =
+      (checkAuthorizationResult.signerPermissions ?? checkAuthorizationResult.permissions) === true;
+
     const [
       { rolesResult, agentPermissionsResult, noIdentity },
       hasSignerPermissions,
@@ -296,7 +357,10 @@ export class Procedure<Args = void, ReturnValue = void, Storage = Record<string,
     ] = await Promise.all([
       this.checkRolesAndAgentPermissions(account, { roles, agentPermissions }, opts?.skipChecks),
       this.checkSignerPermissions(account, signerPermissions, skipSignerPermissionsCheck),
-      skipAccountFrozenCheck ? false : account.isFrozen(),
+      // a MultiSig signer is not frozen with its MultiSig's Identity, except when it proposes
+      skipAccountFrozenCheck || ctx.actsAsSigningKey || needsNoIdentity
+        ? false
+        : account.isFrozen(),
     ]);
 
     return {
@@ -416,6 +480,10 @@ export class Procedure<Args = void, ReturnValue = void, Storage = Record<string,
 
       const procedureResult = await prepareTransactionsPromise;
 
+      if (ctx.actsAsSigningKey) {
+        assertNoIdentityRequired(procedureResult);
+      }
+
       const signingAddress = ctx.getSigningAddress();
       const signer = ctx.getExternalSigner();
 
@@ -429,6 +497,7 @@ export class Procedure<Args = void, ReturnValue = void, Storage = Record<string,
         multiSigOpts: multiSigOpts?.expiry ? multiSigOpts : procedureResult.multiSigOpts,
         transformer,
         multiSig: this._signerMultiSig ?? null,
+        actsAsSigningKey: ctx.actsAsSigningKey,
       };
 
       if (!('transactions' in spec)) {

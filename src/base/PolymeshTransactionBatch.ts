@@ -220,7 +220,7 @@ export class PolymeshTransactionBatch<
   )[] {
     const { signingAddress, signer, mortality, multiSigOpts, submissionOpts, context } = this;
 
-    const { transactions, resolver, transformer, multiSig, preRunValidation } =
+    const { transactions, resolver, transformer, multiSig, actsAsSigningKey, preRunValidation } =
       PolymeshTransactionBatch.toTransactionSpec(this);
 
     const receipts: ISubmittableResult[] = [];
@@ -236,6 +236,7 @@ export class PolymeshTransactionBatch<
         args,
         mortality,
         multiSig,
+        actsAsSigningKey,
         multiSigOpts,
         submission: submissionOpts,
         // it checks the batch as a whole, so it runs once, before anything is sent

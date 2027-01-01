@@ -144,6 +144,14 @@ export class Context {
 
   private nonce?: BigNumber | undefined;
 
+  /**
+   * @hidden
+   *
+   * Whether the signing Account acts as itself although it is a MultiSig signer. Set by a Procedure
+   *   on its own copy of the Context
+   */
+  public actsAsSigningKey = false;
+
   private _isArchiveNodeResult?: boolean;
 
   private _ethRuntimePalletsAddress?: Promise<string>;
@@ -586,10 +594,16 @@ export class Context {
    * and return the acting MultiSig account instead. This should be used when the account is involved in the extrinsic,
    * such as accepting a "join identity" authorization.
    *
+   * @note this is the signing Account for a MultiSig signer that was asked to act as its own key
+   *
    * @throws if there is no signing Account associated to the SDK instance
    */
   public async getActingAccount(): Promise<Account> {
     const signingAccount = this.getSigningAccount();
+
+    if (this.actsAsSigningKey) {
+      return signingAccount;
+    }
 
     const multiSig = await signingAccount.getMultiSig();
 

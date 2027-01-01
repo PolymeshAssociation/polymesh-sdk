@@ -237,6 +237,31 @@ describe('createTransactionBatch procedure', () => {
         },
       });
     });
+
+    it('should ask for no permission for the transactions that need no Identity', () => {
+      const getPermissions = (tags: TxTag[]): ProcedureAuthorization => {
+        const proc = procedureMockUtils.getInstance<
+          CreateTransactionBatchParams<ReturnValues>,
+          ReturnValues,
+          Storage
+        >(mockContext, {
+          processedTransactions: [],
+          tags,
+          resolvers: [],
+          preRunValidations: [],
+        });
+
+        return (getAuthorization as (this: typeof proc) => ProcedureAuthorization).call(proc);
+      };
+
+      expect(getPermissions([TxTags.staking.Bond, TxTags.staking.Nominate])).toEqual({
+        permissions: true,
+      });
+
+      expect(getPermissions([TxTags.staking.Bond, TxTags.asset.CreateAsset])).toEqual({
+        permissions: { transactions: [TxTags.asset.CreateAsset] },
+      });
+    });
   });
 
   describe('prepareStorage', () => {
@@ -321,6 +346,60 @@ describe('createTransactionBatch procedure', () => {
 
       await expect(result.resolvers[0]!({} as ISubmittableResult)).resolves.toBe(1);
       await expect(result.resolvers[1]!({} as ISubmittableResult)).resolves.toBe(4);
+    });
+  });
+
+  describe('MultiSig signer acting as its own key', () => {
+    const message =
+      'The `actAsSigningKey` option must be the same for a batch and for every transaction in it';
+
+    const storageFor = (
+      actsAsSigningKey: boolean,
+      ...transactions: PolymeshTransaction<number>[]
+    ): Storage => {
+      mockContext.actsAsSigningKey = actsAsSigningKey;
+      const proc = procedureMockUtils.getInstance<
+        CreateTransactionBatchParams<ReturnValues>,
+        ReturnValues,
+        Storage
+      >(mockContext);
+
+      return (
+        prepareStorage as (
+          this: typeof proc,
+          args: CreateTransactionBatchParams<ReturnValues>
+        ) => Storage
+      ).call(proc, { transactions });
+    };
+
+    const getTransaction = (actsAsSigningKey?: boolean): PolymeshTransaction<number> =>
+      new PolymeshTransaction(
+        {
+          transaction: tx3,
+          resolver: 1,
+          signingAddress: 'someAddress',
+          signer: {} as PolkadotSigner,
+          mortality: { immortal: false },
+          actsAsSigningKey,
+        },
+        mockContext
+      ) as unknown as PolymeshTransaction<number>;
+
+    it('should batch transactions prepared in the same way as the batch', () => {
+      const own = getTransaction(true);
+      const { tags } = storageFor(true, own, own);
+
+      expect(tags).toEqual([TxTags.portfolio.CreatePortfolio, TxTags.portfolio.CreatePortfolio]);
+      expect(() => storageFor(true, own)).not.toThrow();
+    });
+
+    it('should refuse transactions prepared in a different way to the batch', () => {
+      const own = getTransaction(true);
+      const other = getTransaction();
+
+      expect(() => storageFor(false, own)).toThrow(message);
+      expect(() => storageFor(true, other)).toThrow(message);
+      expect(() => storageFor(true, own, other)).toThrow(message);
     });
   });
 

@@ -21,6 +21,7 @@ import {
   TransactionArgument,
   TransactionArgumentType,
   TxTag,
+  TxTags,
   UnsubCallback,
 } from '~/types';
 import { Ensured } from '~/types/utils';
@@ -260,16 +261,31 @@ const ETH_USER_REJECTED_CODE = 4001;
 /**
  * @hidden
  *
+ * WalletConnect's own code for a request the user rejected in the connected wallet
+ */
+const WALLET_CONNECT_USER_REJECTED_CODE = 5000;
+
+/**
+ * @hidden
+ */
+const userRejectedCodes = new Set<unknown>([
+  ETH_USER_REJECTED_CODE,
+  WALLET_CONNECT_USER_REJECTED_CODE,
+]);
+
+/**
+ * @hidden
+ *
  * Whether the error reports that the user declined to sign.
  *
  * Two signals, because the two signing paths report rejection differently. Polkadot signers throw
  *   a message containing `Cancelled`, while an {@link base/types!EthSigner} is specified to throw
  *   the EIP-1193 `code`. Checking the code as well means a third-party Ethereum signer that simply
  *   re-throws its provider's error is understood, rather than having to format its message to suit
- *   the SDK
+ *   the SDK. A signer connected over WalletConnect, on either path, reports a code of its own
  */
 const isRejectedByUser = (err: Error): boolean =>
-  (err as Error & { code?: unknown }).code === ETH_USER_REJECTED_CODE ||
+  userRejectedCodes.has((err as Error & { code?: unknown }).code) ||
   err.message.includes('Cancelled');
 
 export const handleTransactionSubmissionError = (err: Error): PolymeshError => {
@@ -277,10 +293,10 @@ export const handleTransactionSubmissionError = (err: Error): PolymeshError => {
 
   if (isRejectedByUser(err)) {
     // tx rejected by signer
-    error = { code: ErrorCode.TransactionRejectedByUser };
+    error = { code: ErrorCode.TransactionRejectedByUser, data: { error: err } };
   } else {
     // unexpected error
-    error = { code: ErrorCode.UnexpectedError, message: err.message };
+    error = { code: ErrorCode.UnexpectedError, message: err.message, data: { error: err } };
   }
 
   return new PolymeshError(error);
@@ -1211,3 +1227,47 @@ const multiSigNoWrapTxs: TxTag[] = [
 export const isMultiSigNoWrapTx = (tag: TxTag): boolean => {
   return multiSigNoWrapTxs.includes(tag);
 };
+
+/**
+ * @hidden
+ *
+ * Transactions the chain accepts from any signed Account, with or without an Identity
+ */
+const noIdentityTxs = new Set<TxTag>([
+  TxTags.balances.TransferWithMemo,
+  TxTags.staking.Bond,
+  TxTags.staking.BondExtra,
+  TxTags.staking.Chill,
+  TxTags.staking.Nominate,
+  TxTags.staking.Rebond,
+  TxTags.staking.SetController,
+  TxTags.staking.SetPayee,
+  TxTags.staking.Unbond,
+  TxTags.staking.WithdrawUnbonded,
+  TxTags.relayer.AcceptSubsidy,
+  TxTags.relayer.ApproveSubsidy,
+  TxTags.relayer.DecreasePolyxLimit,
+  TxTags.relayer.IncreasePolyxLimit,
+  TxTags.relayer.RemoveSubsidy,
+  TxTags.relayer.RevokeSubsidy,
+  TxTags.relayer.UpdatePolyxLimit,
+  TxTags.revive.MapAccount,
+  TxTags.revive.UnmapAccount,
+]);
+
+/**
+ * @hidden
+ * @returns `true` if the chain accepts the transaction from an Account with no Identity, and so asks for no permission
+ */
+export const isNoIdentityTx = (tag: TxTag): boolean => noIdentityTxs.has(tag);
+
+/**
+ * @hidden
+ *
+ * Filter out the transactions a MultiSig signer can send as its own key, leaving those it can't. It
+ *   always sends its votes on a proposal that way, but can't send any that need an Identity, as it
+ *   has no Identity of its own. The SDK resolves it to the MultiSig's, so a procedure's own checks
+ *   can pass for a transaction the chain would refuse
+ */
+export const getTxsRequiringIdentity = (tags: TxTag[]): TxTag[] =>
+  tags.filter(tag => !isNoIdentityTx(tag) && !isMultiSigNoWrapTx(tag));

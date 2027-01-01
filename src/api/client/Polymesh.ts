@@ -336,6 +336,7 @@ export class Polymesh {
    *   the first Asset before the second creation. The results of the other creations are also the first Asset
    * @note prepare the creation of an Asset just before batching it. If the Account creates another Asset in between, that Asset has the ID, and
    *   the steps that use it can fail, or act on that Asset without an error
+   * @note for a MultiSig signer to run a batch as its own Account, pass `actAsSigningKey: true` both here and when preparing each transaction
    */
   public createTransactionBatch: CreateTransactionBatchProcedureMethod;
 

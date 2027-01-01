@@ -3,7 +3,7 @@ import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 import { noop } from 'lodash';
 
-import { Context, MultiSig, PolymeshTransactionBatch } from '~/internal';
+import { Context, MultiSig, PolymeshTransaction, PolymeshTransactionBatch } from '~/internal';
 import { fakePromise } from '~/testUtils';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
@@ -66,6 +66,7 @@ describe('Polymesh Transaction Batch class', () => {
 
       expect(PolymeshTransactionBatch.toTransactionSpec(tx)).toEqual({
         multiSigOpts: {},
+        actsAsSigningKey: false,
         resolver,
         transformer,
         multiSig: null,
@@ -361,6 +362,29 @@ describe('Polymesh Transaction Batch class', () => {
 
       expect(result2a).toBe(undefined);
       expect(result2b).toBe('bar');
+    });
+
+    it('should keep whether a MultiSig signer acts as its own key', () => {
+      const transaction = dsMockUtils.createTxMock('staking', 'chill');
+
+      const batch = new PolymeshTransactionBatch(
+        {
+          ...txSpec,
+          transactions: [
+            { transaction, args: [] },
+            { transaction, args: [] },
+          ],
+          resolver: undefined,
+          actsAsSigningKey: true,
+        },
+        context
+      );
+
+      const specs = batch
+        .splitTransactions()
+        .map(tx => PolymeshTransaction.toTransactionSpec(tx as PolymeshTransaction<unknown>));
+
+      expect(specs.map(({ actsAsSigningKey }) => actsAsSigningKey)).toEqual([true, true]);
     });
 
     it('should ensure transactions are run in the same order as they come in the batch', () => {

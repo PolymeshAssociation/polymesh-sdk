@@ -207,6 +207,11 @@ export interface BaseTransactionSpec<ReturnValue, TransformedReturnValue = Retur
   multiSig?: MultiSig | null | undefined;
 
   /**
+   * Set if the signing Account is a MultiSig signer acting as its own key, so this is not a proposal
+   */
+  actsAsSigningKey?: boolean | undefined;
+
+  /**
    * Optional validation function that runs before the transaction is executed.
    * This allows procedures to defer validation logic (like balance checks) until the execution method is known.
    */
@@ -369,6 +374,9 @@ export interface ProcedureAuthorization {
   /**
    * general permissions that apply to both Secondary Key Accounts and External
    *   Agent Identities. Overridden by `signerPermissions` and `agentPermissions` respectively
+   *
+   * @note give `true` only for transactions the chain accepts from an Account with no Identity. An Account that is frozen can
+   *   run those, so its freeze is not checked. It is if this and `signerPermissions` are left out
    */
   permissions?: SimplePermissions | true | string | undefined;
   /**

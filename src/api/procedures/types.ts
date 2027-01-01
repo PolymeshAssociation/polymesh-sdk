@@ -78,7 +78,8 @@ export interface ProcedureAuthorizationStatus {
    */
   roles: CheckRolesResult;
   /**
-   * whether the Account is frozen (i.e. can't perform any transactions)
+   * whether the Account is frozen, so it can't run the Procedure. Always `false` for one that doesn't act for the Identity, such as
+   *   a transfer of the Account's own POLYX, staking or a subsidy, as the chain accepts those from a frozen Account
    */
   accountFrozen: boolean;
   /**
@@ -137,6 +138,13 @@ export interface ProcedureOpts {
    * These options will only apply when the `signingAccount` is a MultiSig signer and the transaction is being wrapped as a proposal
    */
   multiSigOpts?: MultiSigProcedureOpt;
+
+  /**
+   * Set to `true` for a MultiSig signer to act as its own Account, with its own POLYX, instead of proposing the transaction to the MultiSig. The transaction is then run with `.run` or `.broadcast`. Has no effect if the `signingAccount` is not a MultiSig signer
+   *
+   * @note a MultiSig signer has no Identity of its own, so this is only possible for transactions that need none: POLYX transfers, staking, subsidies, mapping the Account to its Ethereum address, and batches of those. Preparing any other throws an error
+   */
+  actAsSigningKey?: boolean;
 
   /**
    * This option allows for skipping checks for the Procedure. By default, all checks are performed.
