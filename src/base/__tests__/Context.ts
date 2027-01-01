@@ -1620,7 +1620,7 @@ describe('Context class', () => {
           claim: {
             type: customClaimType,
             customClaimTypeId,
-            scope: {},
+            scope: undefined,
           },
         },
       ];

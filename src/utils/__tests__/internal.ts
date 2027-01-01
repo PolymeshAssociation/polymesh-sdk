@@ -881,6 +881,13 @@ describe('createClaim', () => {
       customClaimTypeId,
       scope,
     });
+
+    result = createClaim(type, null, null, null, customClaimTypeId);
+    expect(result).toStrictEqual({
+      type: ClaimType.Custom,
+      customClaimTypeId,
+      scope: undefined,
+    });
   });
 
   it('should throw if customClaimTypeId not provided for CustomClaim', () => {
