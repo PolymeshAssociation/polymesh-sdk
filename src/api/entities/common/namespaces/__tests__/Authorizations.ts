@@ -765,6 +765,29 @@ describe('Authorizations class', () => {
       ).rejects.toThrow("The supplied address is not encoded with the chain's SS58 format");
     });
 
+    it('should filter by type, as the middleware names it', async () => {
+      dsMockUtils.createApolloQueryMock(
+        receivedAuthorizationsQuery({
+          dids: [did],
+          addresses: [],
+          type: AuthTypeEnum.AddRelayerPayingKey,
+          now: '2026-01-01T00:00:00.000Z',
+        }),
+        {
+          authorizations: {
+            totalCount: 1,
+            nodes: [{ ...middlewareAuth, id: '1', type: 'AddRelayerPayingKey', toId: did }],
+          },
+        }
+      );
+
+      const { data } = await authsNamespace.getReceivedPage({
+        type: AuthorizationType.OldAddRelayerPayingKey,
+      });
+
+      expect(data.map(({ authId }) => authId.toNumber())).toEqual([1]);
+    });
+
     it('should not filter by expiry when the expired ones are included', async () => {
       dsMockUtils.createApolloQueryMock(
         receivedAuthorizationsQuery({ dids: [did], addresses: [] }),

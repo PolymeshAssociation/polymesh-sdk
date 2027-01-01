@@ -1615,6 +1615,29 @@ export function authorizationTypeToMeshAuthorizationType(
 /**
  * @hidden
  */
+export function authorizationTypeToMiddlewareAuthorizationType(
+  authorizationType: AuthorizationType
+): AuthTypeEnum {
+  // the only type the middleware has under another name
+  if (authorizationType === AuthorizationType.OldAddRelayerPayingKey) {
+    return AuthTypeEnum.AddRelayerPayingKey;
+  }
+
+  // a caller without type checks can pass any string, and `undefined` would read as "every type"
+  if (!(authorizationType in AuthTypeEnum)) {
+    throw new PolymeshError({
+      code: ErrorCode.ValidationError,
+      message: 'Unknown Authorization type',
+      data: { authorizationType },
+    });
+  }
+
+  return AuthTypeEnum[authorizationType];
+}
+
+/**
+ * @hidden
+ */
 export function bigNumberToBalance(value: BigNumber, context: Context, divisible = true): Balance {
   assertIsPositive(value);
 
