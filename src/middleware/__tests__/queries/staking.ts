@@ -50,26 +50,29 @@ describe('stakingRewardsQuery', () => {
     expect(result.query.loc?.source.body).toContain('identityId: { equalTo: $identityId }');
   });
 
-  it('should keep only the rewards of an era, or of a validator', () => {
+  it('should keep only the rewards of a range of eras, or of a validator', () => {
     const result = stakingRewardsQuery({
       stashId: 'someAddress',
-      eraIndex: 42,
+      eraFrom: 42,
+      eraTo: 43,
       validatorId: 'validatorAddress',
     });
     const body = result.query.loc?.source.body;
 
     expect(result.variables).toEqual(
-      expect.objectContaining({ eraIndex: 42, validatorId: 'validatorAddress' })
+      expect.objectContaining({ eraFrom: 42, eraTo: 43, validatorId: 'validatorAddress' })
     );
-    expect(body).toContain('$eraIndex: Int!');
-    expect(body).toContain('eraIndex: { equalTo: $eraIndex }');
+    expect(body).toContain('$eraFrom: Int!,$eraTo: Int!');
+    expect(body).toContain(
+      'eraIndex: { greaterThanOrEqualTo: $eraFrom,lessThanOrEqualTo: $eraTo }'
+    );
     expect(body).toContain('validatorId: { equalTo: $validatorId }');
   });
 
   it('should keep era 0 as a filter', () => {
-    const result = stakingRewardsQuery({ stashId: 'someAddress', eraIndex: 0 });
+    const result = stakingRewardsQuery({ stashId: 'someAddress', eraTo: 0 });
 
-    expect(result.query.loc?.source.body).toContain('eraIndex: { equalTo: $eraIndex }');
+    expect(result.query.loc?.source.body).toContain('eraIndex: { lessThanOrEqualTo: $eraTo }');
   });
 
   it('should order newest first by default, and break ties by the unique key', () => {

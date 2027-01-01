@@ -82,10 +82,9 @@ function validatorFilter(
  */
 function rewardFilters(
   context: Context,
-  { era, eras, validator }: Pick<StakingRewardsOptions, 'era' | 'eras' | 'validator'>
-): Pick<StakingRewardFilters, 'eraIndex' | 'validatorId'> & EraFilters {
+  { eras, validator }: Pick<StakingRewardsOptions, 'eras' | 'validator'>
+): Pick<StakingRewardFilters, 'validatorId'> & EraFilters {
   return {
-    eraIndex: toEraIndex(era),
     ...eraRangeFilters(eras),
     ...validatorFilter(context, validator),
   };
@@ -94,8 +93,8 @@ function rewardFilters(
 /**
  * @hidden
  *
- * Read one page of the staking rewards of a stash or of an Identity, optionally of one era or of
- *   one validator's payouts, newest first unless the caller orders them otherwise
+ * Read one page of the staking rewards of a stash or of an Identity, optionally of a range of
+ *   eras or of one validator's payouts, newest first unless the caller orders them otherwise
  */
 export async function getStakingRewards(
   context: Context,

@@ -644,7 +644,7 @@ describe('Identity class', () => {
     });
   });
 
-  describe('method: getHoldings', () => {
+  describe('method: getHoldingSummaries', () => {
     it('should list fungible Assets and collections together', async () => {
       const identity = new Identity({ did: 'someDid' }, context);
       getAssetIdFromMiddlewareSpy.mockImplementation(id => id);
@@ -677,7 +677,7 @@ describe('Identity class', () => {
         }
       );
 
-      const { data, next, count } = await identity.getHoldings({
+      const { data, next, count } = await identity.getHoldingSummaries({
         search: 'some',
         heldNow: true,
         size: new BigNumber(2),
@@ -699,7 +699,7 @@ describe('Identity class', () => {
         assets: { totalCount: 0, nodes: [] },
       });
 
-      expect(await identity.getHoldings()).toEqual({
+      expect(await identity.getHoldingSummaries()).toEqual({
         data: [],
         next: null,
         count: new BigNumber(0),

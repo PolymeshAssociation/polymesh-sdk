@@ -417,7 +417,7 @@ export class Staking extends Namespace<Account> {
   /**
    * Retrieve the staking rewards the chain has paid to this Account as a stash, a page at a time
    *
-   * @param opts - the era and the validator to keep the rewards of, the page and the order, newest
+   * @param opts - the eras and the validator to keep the rewards of, the page and the order, newest
    *   first by default: see `StakingRewardsOptions`
    *
    * @note uses the middleware V2

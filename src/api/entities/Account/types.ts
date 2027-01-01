@@ -320,14 +320,10 @@ export interface EraRange {
  */
 export type StakingRewardsOptions = MiddlewarePaginationOptions & {
   /**
-   * (optional) only the rewards for the eras in this range. A reward the middleware knows no era of
-   *   never matches
+   * (optional) only the rewards for the eras in this range, which is one era if `from` and `to` are
+   *   the same. A reward the middleware knows no era of never matches
    */
   eras?: EraRange;
-  /**
-   * (optional) only the rewards for this era: a non-negative integer
-   */
-  era?: BigNumber;
   /**
    * (optional) only the rewards of this validator's payouts, by its stash address in the chain's
    *   SS58 format, or its Account. The middleware names the validator of a reward from 7.0, so an

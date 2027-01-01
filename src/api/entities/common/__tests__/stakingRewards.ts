@@ -86,7 +86,13 @@ describe('getStakingRewards', () => {
   });
 
   it('should keep only the rewards of an era and a validator, given as an address or an Account', async () => {
-    const filters = { stashId: 'stashAddress', eraIndex: 0, validatorId: validatorAddress };
+    const eras = { from: new BigNumber(0), to: new BigNumber(0) };
+    const filters = {
+      stashId: 'stashAddress',
+      eraFrom: 0,
+      eraTo: 0,
+      validatorId: validatorAddress,
+    };
 
     dsMockUtils.createApolloQueryMock(
       stakingRewardsQuery(filters, undefined, undefined, StakingEventsOrderBy.IdDesc),
@@ -96,7 +102,7 @@ describe('getStakingRewards', () => {
     let result = await getStakingRewards(
       context,
       { stashId: 'stashAddress' },
-      { era: new BigNumber(0), validator: validatorAddress }
+      { eras, validator: validatorAddress }
     );
 
     expect(result.data).toEqual([reward]);
@@ -105,7 +111,7 @@ describe('getStakingRewards', () => {
       context,
       { stashId: 'stashAddress' },
       {
-        era: new BigNumber(0),
+        eras,
         validator: entityMockUtils.getAccountInstance({ address: validatorAddress }),
       }
     );
@@ -120,10 +126,14 @@ describe('getStakingRewards', () => {
 
   it('should throw if the era is not a positive integer', async () => {
     await expect(
-      getStakingRewards(context, { stashId: 'stashAddress' }, { era: new BigNumber(1.5) })
+      getStakingRewards(
+        context,
+        { stashId: 'stashAddress' },
+        { eras: { from: new BigNumber(1.5) } }
+      )
     ).rejects.toThrow('The number must be an integer');
     await expect(
-      getStakingRewards(context, { stashId: 'stashAddress' }, { era: new BigNumber(-1) })
+      getStakingRewards(context, { stashId: 'stashAddress' }, { eras: { to: new BigNumber(-1) } })
     ).rejects.toThrow('The number must be positive');
   });
 });

@@ -526,7 +526,7 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    * @note supports pagination
    * @note `getHoldingBreakdown` divides one of them by portfolio and Account
    */
-  public async getHoldings(
+  public async getHoldingSummaries(
     opts: MiddlewarePaginationOptions & {
       search?: string;
       heldNow?: boolean;
@@ -1258,7 +1258,7 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    * Retrieve the staking rewards the chain has paid to the stash Accounts of this Identity, a page
    *   at a time. A reward counts for the Identity the stash had when it was paid
    *
-   * @param opts - the era and the validator to keep the rewards of, the page and the order, newest
+   * @param opts - the eras and the validator to keep the rewards of, the page and the order, newest
    *   first by default: see `StakingRewardsOptions`
    *
    * @note uses the middleware V2

@@ -35,7 +35,6 @@ export interface EraFilters {
 }
 
 const eraFilterTypes = {
-  eraIndex: 'Int',
   eraFrom: { type: 'Int', operator: 'greaterThanOrEqualTo', column: 'eraIndex' },
   eraTo: { type: 'Int', operator: 'lessThanOrEqualTo', column: 'eraIndex' },
 };
@@ -45,7 +44,7 @@ const eraFilterTypes = {
  */
 export type StakingRewardFilters = QueryArgs<
   StakingEvent,
-  'stashId' | 'identityId' | 'eraIndex' | 'validatorId'
+  'stashId' | 'identityId' | 'validatorId'
 > &
   EraFilters;
 
@@ -54,8 +53,8 @@ const rewardFilterTypes = { eventId: { type: '[EventIdEnum!]', operator: 'in' } 
 /**
  * @hidden
  *
- * Get the staking rewards of a stash or of an Identity, optionally only those of an era or of a
- *   validator's payouts. The chain renamed `Reward` to `Rewarded` in 7.0, and the middleware keeps
+ * Get the staking rewards of a stash or of an Identity, optionally only those of a range of eras
+ *   or of a validator's payouts. The chain renamed `Reward` to `Rewarded` in 7.0, and the middleware keeps
  *   each under the name it had
  *
  * @note the era is not indexed, but the stash, the Identity and the validator are, and every read
