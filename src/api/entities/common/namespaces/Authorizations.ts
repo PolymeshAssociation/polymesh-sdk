@@ -41,6 +41,7 @@ import {
   u64ToBigNumber,
 } from '~/utils/conversion';
 import {
+  areAgentRequestsOutdated,
   asAccount,
   asIdentity,
   calculateNextKey,
@@ -58,7 +59,7 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
    * @param opts.includeExpired - whether to include expired authorizations. Defaults to false.
    *   The chain applies this filter, against the timestamp of the last block
    * @param opts.includeOutdated - whether to include the authorizations that the chain has voided because this Account
-   *   has been removed from an Identity or a MultiSig since. Defaults to false
+   *   has been removed from an Identity or a MultiSig since, or this Identity as an Agent of the Asset. Defaults to false
    *
    * @note an expired Authorization Request can't be accepted, but stays on chain until it is removed.
    *   When included, it can be told apart with {@link api/entities/AuthorizationRequest!AuthorizationRequest.isExpired | isExpired}.
@@ -178,7 +179,8 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
   /**
    * @hidden
    *
-   * Leave out the requests that the chain has voided. It only does so for those made to an Account
+   * Leave out the requests that the chain has voided, which are those made to an Account that was removed
+   *   since, and those to become an Agent made to an Identity that was removed as one since
    */
   protected async excludeOutdated(
     requests: AuthorizationRequest[]
@@ -200,19 +202,25 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
 
     const addresses = [...new Set(requests.flatMap(addressOf))];
 
-    if (!addresses.length) {
-      return requests;
-    }
+    const [rawOutdatedIds, areOutdatedForAgent] = await Promise.all([
+      addresses.length
+        ? identity.outdatedAuthorizations.multi(
+            addresses.map(value =>
+              signerValueToSignatory({ type: SignerType.Account, value }, context)
+            )
+          )
+        : [],
+      areAgentRequestsOutdated(requests, context),
+    ]);
 
-    const rawOutdatedIds = await identity.outdatedAuthorizations.multi(
-      addresses.map(value => signerValueToSignatory({ type: SignerType.Account, value }, context))
-    );
-
-    return requests.filter(request => {
+    return requests.filter((request, index) => {
       const [address] = addressOf(request);
       const rawOutdatedId = address && rawOutdatedIds[addresses.indexOf(address)];
 
-      return !rawOutdatedId || !isAuthorizationOutdated(request.authId, rawOutdatedId);
+      return (
+        !areOutdatedForAgent[index] &&
+        (!rawOutdatedId || !isAuthorizationOutdated(request.authId, rawOutdatedId))
+      );
     });
   }
 
@@ -225,7 +233,8 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
    * @param opts.type - fetch only authorizations of this type. Fetches all types if not passed
    * @param opts.includeExpired - whether to include expired authorizations. Defaults to false
    * @param opts.includeOutdated - whether to include the authorizations that the chain has voided because the
-   *   Account they were sent to has been removed from an Identity or a MultiSig since. Defaults to false
+   *   Account they were sent to has been removed from an Identity or a MultiSig since, or the Identity as an Agent
+   *   of the Asset. Defaults to false
    * @param opts.orderBy - order of the results
    * @param opts.size - page size
    * @param opts.start - page offset

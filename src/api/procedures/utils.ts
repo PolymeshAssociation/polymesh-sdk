@@ -783,7 +783,7 @@ export async function assertAuthorizationRequestValid(
     throw new PolymeshError({
       code: ErrorCode.UnmetPrerequisite,
       message:
-        'The Authorization Request can no longer be accepted, because its target has been removed from an Identity or a MultiSig since it was made. A new one is needed',
+        'The Authorization Request can no longer be accepted, because its target has been removed from an Identity or a MultiSig, or as an Agent of the Asset, since it was made. A new one is needed',
     });
   }
   const { data, target } = authRequest;

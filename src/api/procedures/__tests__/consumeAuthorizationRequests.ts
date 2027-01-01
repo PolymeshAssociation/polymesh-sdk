@@ -184,6 +184,10 @@ describe('consumeAuthorizationRequests procedure', () => {
   });
 
   it('should return a batch spec of accept authorization transactions (dependent on the type of auth)', async () => {
+    dsMockUtils.createQueryMock('externalAgents', 'agentAuthCutoff', {
+      multi: [dsMockUtils.createMockU64(new BigNumber(0))],
+    });
+
     const proc = procedureMockUtils.getInstance<ConsumeAuthorizationRequestsParams, void>(
       mockContext
     );
