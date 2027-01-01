@@ -108,6 +108,11 @@ describe('stakingRewardTotalsQuery', () => {
 
     expect(text).toContain(eraRange);
     expect(text).toContain('groupedAggregates(groupBy: [ERA_INDEX, VALIDATOR_ID])');
+    // the middleware fails when it groups by a null, and only the overall sum has those rewards
+    const [overall, attributed] = text.split('attributed:');
+    const attributedOnly = 'and: [{eraIndex: {isNull: false}}, {validatorId: {isNull: false}}]';
+    expect(attributed).toContain(attributedOnly);
+    expect(overall).not.toContain(attributedOnly);
     // every variable that is declared must be used
     expect(text).not.toContain('$start');
     expect(text).not.toContain('$size');
