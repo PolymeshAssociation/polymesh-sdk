@@ -17,6 +17,7 @@ import {
   assertVenueExists,
   canAnswerForHolder,
   getAssetHolderDid,
+  getHolderActor,
 } from '~/api/procedures/utils';
 import {
   BaseAsset,
@@ -919,13 +920,7 @@ export async function prepareStorage(
 ): Promise<Storage> {
   const { context } = this;
 
-  const [{ did }, actingAccount] = await Promise.all([
-    context.getSigningIdentity(),
-    context.getActingAccount(),
-  ]);
-
-  const { portfolios: portfolioPermissions } = await actingAccount.getPermissions();
-  const actor = { did, address: actingAccount.address, portfolioPermissions };
+  const actor = await getHolderActor(context);
 
   const assetHoldersToAffirm = await Promise.all(
     instructions.map(async ({ legs }) => {

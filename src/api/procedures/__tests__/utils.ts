@@ -26,6 +26,7 @@ import {
   getAssetHolderDid,
   getControllerTransferOrigin,
   getGroupFromPermissions,
+  getHolderActor,
   UnreachableCaseError,
 } from '~/api/procedures/utils';
 import {
@@ -2240,6 +2241,35 @@ describe('canAnswerForHolder', () => {
 
     await expect(canAnswerForHolder(portfolio, actor)).resolves.toBe(false);
     expect(portfolio.isCustodiedBy).not.toHaveBeenCalled();
+  });
+});
+
+describe('getHolderActor', () => {
+  it('should be the acting Account, with the DID of the signing Identity', async () => {
+    dsMockUtils.initMocks();
+    entityMockUtils.initMocks();
+    const portfolioPermissions = { values: [], type: PermissionType.Include };
+    const context = dsMockUtils.getContextInstance({ did: 'someDid' });
+    context.getActingAccount.mockResolvedValue(
+      entityMockUtils.getAccountInstance({
+        address: 'multiSigAddress',
+        getPermissions: {
+          assets: null,
+          transactions: null,
+          transactionGroups: [],
+          portfolios: portfolioPermissions,
+        },
+      })
+    );
+
+    await expect(getHolderActor(context)).resolves.toEqual({
+      did: 'someDid',
+      address: 'multiSigAddress',
+      portfolioPermissions,
+    });
+
+    entityMockUtils.reset();
+    dsMockUtils.reset();
   });
 });
 

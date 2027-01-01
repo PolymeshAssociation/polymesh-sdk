@@ -4,6 +4,7 @@ import {
   assertHoldersNotFrozen,
   assertInstructionValidForManualExecution,
   canAnswerForHolder,
+  getHolderActor,
 } from '~/api/procedures/utils';
 import { BaseAsset, Context, Instruction, PolymeshError, Procedure } from '~/internal';
 import {
@@ -108,14 +109,8 @@ async function isHolderNeeded(
  *
  * Find a holder in the legs that the acting Account can answer for
  */
-async function findCallerHolder(
-  legs: Leg[],
-  did: string,
-  context: Context
-): Promise<AssetHolder | undefined> {
-  const actingAccount = await context.getActingAccount();
-  const { portfolios: portfolioPermissions } = await actingAccount.getPermissions();
-  const actor = { did, address: actingAccount.address, portfolioPermissions };
+async function findCallerHolder(legs: Leg[], context: Context): Promise<AssetHolder | undefined> {
+  const actor = await getHolderActor(context);
 
   const holders = legs.flatMap(leg => (isOffChainLeg(leg) ? [] : [leg.from, leg.to]));
   const areAnswerable = await Promise.all(holders.map(holder => canAnswerForHolder(holder, actor)));
@@ -247,7 +242,7 @@ export async function prepareStorage(
   );
 
   const needsHolder = await isHolderNeeded(details, legs, did, mediatorDids);
-  const callerHolder = needsHolder ? await findCallerHolder(legs, did, context) : undefined;
+  const callerHolder = needsHolder ? await findCallerHolder(legs, context) : undefined;
 
   return {
     needsHolder,

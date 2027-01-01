@@ -1138,6 +1138,23 @@ export interface HolderActor {
 /**
  * @hidden
  *
+ * Get who answers for the asset holders of an Instruction. The call runs as the MultiSig for one of its
+ *   signers, so it is the acting Account, and not the signing one, whose address and permissions count
+ */
+export async function getHolderActor(context: Context): Promise<HolderActor> {
+  const [{ did }, actingAccount] = await Promise.all([
+    context.getSigningIdentity(),
+    context.getActingAccount(),
+  ]);
+
+  const { portfolios: portfolioPermissions } = await actingAccount.getPermissions();
+
+  return { did, address: actingAccount.address, portfolioPermissions };
+}
+
+/**
+ * @hidden
+ *
  * Whether an Account can answer for an asset holder in an Instruction. The chain lets it do so for
  *   itself, though not for another Account of its Identity, and for the Portfolios in its Identity's
  *   custody that its permissions allow
