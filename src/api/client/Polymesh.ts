@@ -382,6 +382,8 @@ export class Polymesh {
    * @note a batch runs completely or not at all, but that holds for each group and not for the whole list. If one fails, those before it have
    *   already been run. Steps that must stay together can be passed as a batch, which is never divided
    * @note run the groups in order, each after the one before it has finished, if any transaction depends on an earlier one
+   * @note the result of every Asset creation after the first in the list is also the first Asset, even in another group, because each returns
+   *   the ID it was prepared with. Create the others separately if their results are needed
    * @note the permissions of the signing Account are only checked when each batch is created
    * @note batches run by a subsidized Account have a much lower limit, which this doesn't consider. See
    *   {@link base/PolymeshTransactionBatch!PolymeshTransactionBatch.supportsSubsidy | supportsSubsidy}
