@@ -1,5 +1,6 @@
 import { SubmittableResult } from '@polkadot/api';
 import { GenericExtrinsic } from '@polkadot/types/extrinsic';
+import { Codec } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 import { noop } from 'lodash';
@@ -1175,6 +1176,8 @@ describe('Network Class', () => {
   });
 
   describe('method: watchTransaction', () => {
+    let findSpy: jest.SpyInstance;
+
     const fakeReceipt = new SubmittableResult({
       blockNumber: dsMockUtils.createMockU32(new BigNumber(101)),
       status: dsMockUtils.createMockExtrinsicStatus({
@@ -1187,6 +1190,151 @@ describe('Network Class', () => {
     beforeEach(() => {
       context.supportsSubscription.mockReturnValue(false);
       jest.spyOn(baseUtils, 'getExtrinsicFailure').mockReturnValue(undefined);
+      findSpy = jest
+        .spyOn(baseUtils, 'findTxWithMiddleware')
+        .mockClear()
+        .mockResolvedValue(undefined);
+      context.createType.mockImplementation((_, value) => value as Codec);
+    });
+
+    it('should not search the chain for a transaction the middleware found', async () => {
+      findSpy.mockResolvedValue(fakeReceipt);
+      const pollSpy = jest
+        .spyOn(baseUtils, 'pollForTransactionFinalization')
+        .mockClear()
+        .mockResolvedValue(fakeReceipt);
+
+      const result = await network.watchTransaction({
+        startingBlock: new BigNumber(100),
+        txHash: '0xtxhash',
+      });
+
+      expect(result.result).toBe(fakeReceipt);
+      expect(pollSpy).not.toHaveBeenCalled();
+    });
+
+    it('should stop searching the chain once the wait has ended', async () => {
+      findSpy.mockReturnValue(new Promise(noop));
+      const pollSpy = jest
+        .spyOn(baseUtils, 'pollForTransactionFinalization')
+        .mockClear()
+        .mockReturnValue(new Promise(noop));
+
+      await expect(
+        network.watchTransaction({
+          startingBlock: new BigNumber(100),
+          txHash: '0xtxhash',
+          timeout: 10,
+        })
+      ).rejects.toThrow('not found in a finalized block');
+
+      expect(pollSpy.mock.calls[0]![3]!.signal!.aborted).toBe(true);
+    });
+
+    describe('with a middleware that is slow to answer', () => {
+      let answer: (value: unknown) => void;
+
+      beforeEach(() => {
+        jest.useFakeTimers();
+        findSpy.mockReturnValue(
+          new Promise(resolve => {
+            answer = resolve;
+          })
+        );
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it('should search the chain after a short head start', async () => {
+        const pollSpy = jest
+          .spyOn(baseUtils, 'pollForTransactionFinalization')
+          .mockClear()
+          .mockResolvedValue(fakeReceipt);
+
+        const watching = network.watchTransaction({
+          startingBlock: new BigNumber(100),
+          txHash: '0xtxhash',
+          timeout: 4500,
+        });
+
+        await jest.advanceTimersByTimeAsync(999);
+        expect(pollSpy).not.toHaveBeenCalled();
+
+        await jest.advanceTimersByTimeAsync(1);
+        expect((await watching).result).toBe(fakeReceipt);
+      });
+
+      it('should leave half of a short timeout to the chain', async () => {
+        jest
+          .spyOn(baseUtils, 'pollForTransactionFinalization')
+          .mockClear()
+          .mockResolvedValue(fakeReceipt);
+
+        const watching = network.watchTransaction({
+          startingBlock: new BigNumber(100),
+          txHash: '0xtxhash',
+          timeout: 600,
+        });
+
+        await jest.advanceTimersByTimeAsync(300);
+
+        expect((await watching).result).toBe(fakeReceipt);
+      });
+
+      it('should take a late answer if the chain has not found the transaction yet', async () => {
+        const pollSpy = jest
+          .spyOn(baseUtils, 'pollForTransactionFinalization')
+          .mockClear()
+          .mockReturnValue(new Promise(noop));
+
+        const watching = network.watchTransaction({
+          startingBlock: new BigNumber(100),
+          txHash: '0xtxhash',
+        });
+
+        await jest.advanceTimersByTimeAsync(1000);
+        answer(fakeReceipt);
+
+        expect((await watching).result).toBe(fakeReceipt);
+        expect(pollSpy.mock.calls[0]![3]!.signal!.aborted).toBe(true);
+      });
+
+      it('should keep searching the chain if the late answer has nothing', async () => {
+        let find: (value: SubmittableResult) => void = noop;
+        jest
+          .spyOn(baseUtils, 'pollForTransactionFinalization')
+          .mockClear()
+          .mockReturnValue(
+            new Promise(resolve => {
+              find = resolve;
+            })
+          );
+
+        const watching = network.watchTransaction({
+          startingBlock: new BigNumber(100),
+          txHash: '0xtxhash',
+        });
+
+        await jest.advanceTimersByTimeAsync(1000);
+        answer(undefined);
+        await jest.advanceTimersByTimeAsync(1000);
+        find(fakeReceipt);
+
+        expect((await watching).result).toBe(fakeReceipt);
+      });
+    });
+
+    it('should ask the middleware for the hash as the chain spells it', async () => {
+      when(context.createType)
+        .calledWith('Hash', '0xTXHASH')
+        .mockReturnValue(dsMockUtils.createMockHash('0xtxhash'));
+      jest.spyOn(baseUtils, 'pollForTransactionFinalization').mockResolvedValue(fakeReceipt);
+
+      await network.watchTransaction({ startingBlock: new BigNumber(100), txHash: '0xTXHASH' });
+
+      expect(findSpy.mock.calls.at(-1)![0]).toBe('0xtxhash');
     });
 
     it('should locate a native transaction by its extrinsic hash', async () => {
@@ -1240,6 +1388,7 @@ describe('Network Class', () => {
 
       expect(keccakMatcherSpy).toHaveBeenCalledWith('0xethtxhash');
       expect(hashMatcherSpy).not.toHaveBeenCalled();
+      expect(findSpy).not.toHaveBeenCalled();
       expect(pollSpy).toHaveBeenCalledWith(
         matcher,
         new BigNumber(100),
@@ -1403,6 +1552,28 @@ describe('Network Class', () => {
           code: ErrorCode.TransactionTimeout,
           data: { error: 'bad gateway', txHash: '0xtxhash', startingBlock, timeout: undefined },
         })
+      );
+    });
+
+    it('should say how far it read when it stops', async () => {
+      const lastCheckedBlock = new BigNumber(120);
+
+      jest
+        .spyOn(baseUtils, 'pollForTransactionFinalization')
+        .mockImplementation((_matcher, _startingBlock, _context, opts) => {
+          opts!.progress!.lastCheckedBlock = lastCheckedBlock;
+
+          return new Promise(noop) as never;
+        });
+
+      await expect(
+        network.watchTransaction({
+          startingBlock: new BigNumber(100),
+          txHash: '0xtxhash',
+          timeout: 5,
+        })
+      ).rejects.toThrow(
+        expect.objectContaining({ data: expect.objectContaining({ lastCheckedBlock }) })
       );
     });
 

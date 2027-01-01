@@ -1,6 +1,7 @@
 import { Option, StorageKey, u64, Vec } from '@polkadot/types';
 import { AccountId32 } from '@polkadot/types/interfaces';
 import {
+  PolymeshPrimitivesAssetAssetHolder,
   PolymeshPrimitivesIdentityDidRecord,
   PolymeshPrimitivesIdentityId,
 } from '@polkadot/types/lookup';
@@ -11,7 +12,6 @@ import { getStakingRewards, getStakingRewardTotals } from '~/api/entities/common
 import { AssetPermissions } from '~/api/entities/Identity/AssetPermissions';
 import { IdentityAuthorizations } from '~/api/entities/Identity/IdentityAuthorizations';
 import { Portfolios } from '~/api/entities/Identity/Portfolios';
-import { assertAssetHolderExists } from '~/api/procedures/utils';
 import {
   Account,
   BaseAsset,
@@ -117,7 +117,9 @@ import {
   middlewareInstructionToHistoricInstruction,
   middlewareMultiSigToMultiSigSummary,
   middlewareVenueToVenueSummary,
+  portfolioIdToMeshPortfolioId,
   portfolioIdToPortfolio,
+  portfolioLikeToPortfolioId,
   stringToAccountId,
   stringToIdentityId,
   transactionPermissionsToTxGroups,
@@ -129,6 +131,7 @@ import {
   calculateNextKey,
   createProcedureMethod,
   getAccount,
+  getAccounts,
   getAssetIdForMiddleware,
   getAssetIdFromMiddleware,
   getSecondaryAccountPermissions,
@@ -883,7 +886,7 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    *   grouped by status
    */
   public async getInstructions(): Promise<GroupedInstructions> {
-    const { did, portfolios } = this;
+    const { portfolios } = this;
 
     const [ownedPortfolios, primaryAccount, secondaryPermissionedAccounts] = await Promise.all([
       portfolios.getPortfolios(),
@@ -891,19 +894,11 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
       this.getSecondaryAccounts(),
     ]);
 
-    const ownedPortfolioChecks = await Promise.all(
-      ownedPortfolios.map(async portfolio => {
-        const isCustodied = await portfolio.isCustodiedBy({ identity: did });
-        return { portfolio, isCustodied };
-      })
-    );
-    const filteredOwnedPortfolios = ownedPortfolioChecks
-      .filter(r => r.isCustodied)
-      .map(r => r.portfolio);
-    const [ownedCustodiedPortfolios, { data: custodiedPortfolios }] = await Promise.all([
-      filteredOwnedPortfolios,
-      this.portfolios.getCustodiedPortfolios(),
-    ]);
+    const [{ inCustody: ownedCustodiedPortfolios }, { data: custodiedPortfolios }] =
+      await Promise.all([
+        this.splitByCustody(ownedPortfolios),
+        portfolios.getCustodiedPortfolios(),
+      ]);
 
     const secondaryAccounts = secondaryPermissionedAccounts.data.map(({ account }) => account);
 
@@ -921,6 +916,39 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
       pending,
       failed,
     };
+  }
+
+  /**
+   * @hidden
+   *
+   * Split Portfolios owned by this Identity into those in its own custody and those in someone else's
+   *
+   * @note the Portfolios have to come from the chain, since this doesn't check that they exist
+   */
+  private async splitByCustody(ownedPortfolios: (DefaultPortfolio | NumberedPortfolio)[]): Promise<{
+    inCustody: (DefaultPortfolio | NumberedPortfolio)[];
+    others: (DefaultPortfolio | NumberedPortfolio)[];
+  }> {
+    const { did, context } = this;
+
+    const rawCustodians = await context.polymeshApi.query.portfolio.portfolioCustodian.multi(
+      ownedPortfolios.map(portfolio =>
+        portfolioIdToMeshPortfolioId(portfolioLikeToPortfolioId(portfolio), context)
+      )
+    );
+
+    const inCustody: (DefaultPortfolio | NumberedPortfolio)[] = [];
+    const others: (DefaultPortfolio | NumberedPortfolio)[] = [];
+
+    ownedPortfolios.forEach((portfolio, index) => {
+      // set only when the custodian isn't the owner
+      const rawCustodian = rawCustodians[index]!;
+      const isOwn = rawCustodian.isNone || identityIdToString(rawCustodian.unwrap()) === did;
+
+      (isOwn ? inCustody : others).push(portfolio);
+    });
+
+    return { inCustody, others };
   }
 
   /**
@@ -944,48 +972,61 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
     const pending: Instruction[] = [];
     const failed: Instruction[] = [];
 
-    const accountHolderIds = accountHolders.map(assetHolderLikeToAssetHolderId);
+    const affirmationKeys: StorageKey<[PolymeshPrimitivesAssetAssetHolder, u64]>[] = [];
 
-    await Promise.all(
-      accountHolderIds.map(accountHolderId => assertAssetHolderExists(accountHolderId, context))
-    );
-
-    const accountHolderIdChunks = chunk(accountHolderIds, MAX_CONCURRENT_REQUESTS);
-
-    for (const accountHolderIdChunk of accountHolderIdChunks) {
-      // each chunk waits for the last, so no more than MAX_CONCURRENT_REQUESTS reads are in flight
-      const authsRequest = Promise.all(
-        accountHolderIdChunk.map(accountHolderId =>
-          settlement.userAffirmations.entries(
-            assetHolderIdToMeshAssetHolder(accountHolderId, context)
+    for (const holderChunk of chunk(accountHolders, MAX_CONCURRENT_REQUESTS)) {
+      // the chain can only list the affirmations of one holder at a time. Each chunk waits for the
+      // last, so no more than MAX_CONCURRENT_REQUESTS reads are in flight
+      const keysRequest = Promise.all(
+        holderChunk.map(holder =>
+          settlement.userAffirmations.keys(
+            assetHolderIdToMeshAssetHolder(assetHolderLikeToAssetHolderId(holder), context)
           )
         )
       );
-      const auths = await authsRequest; // NOSONAR
+      const keys = await keysRequest; // NOSONAR
 
-      const uniqueEntries = uniqBy(
-        auths.flat().map(([key, status]) => ({ id: key.args[1], status })),
-        ({ id, status }) => `${id.toString()}-${status.type}`
-      );
-
-      const statusesRequest = settlement.instructionStatuses.multi(
-        uniqueEntries.map(({ id }) => id)
-      );
-      const instructionStatuses = await statusesRequest; // NOSONAR
-
-      uniqueEntries.forEach(({ id, status: affirmationStatus }, index) => {
-        const instruction = new Instruction({ id: u64ToBigNumber(id) }, context);
-        const status = instructionStatuses[index]!;
-
-        if (status.isFailed) {
-          failed.push(instruction);
-        } else if (affirmationStatus.isAffirmed) {
-          affirmed.push(instruction);
-        } else if (status.isPending) {
-          pending.push(instruction);
-        }
-      });
+      affirmationKeys.push(...keys.flat());
     }
+
+    if (!affirmationKeys.length) {
+      return { affirmed, pending, failed };
+    }
+
+    const instructionIds = uniqBy(
+      affirmationKeys.map(({ args: [, id] }) => id),
+      id => id.toString()
+    );
+
+    const [affirmationStatuses, instructionStatuses] = await Promise.all([
+      settlement.userAffirmations.multi(affirmationKeys.map(({ args }) => args)),
+      settlement.instructionStatuses.multi(instructionIds),
+    ]);
+
+    const statusById = new Map(
+      instructionIds.map((id, index) => [id.toString(), instructionStatuses[index]!])
+    );
+
+    const uniqueAffirmations = uniqBy(
+      affirmationKeys.map(({ args: [, id] }, index) => ({
+        id,
+        affirmationStatus: affirmationStatuses[index]!,
+      })),
+      ({ id, affirmationStatus }) => `${id.toString()}-${affirmationStatus.type}`
+    );
+
+    uniqueAffirmations.forEach(({ id, affirmationStatus }) => {
+      const instruction = new Instruction({ id: u64ToBigNumber(id) }, context);
+      const status = statusById.get(id.toString())!;
+
+      if (status.isFailed) {
+        failed.push(instruction);
+      } else if (affirmationStatus.isAffirmed) {
+        affirmed.push(instruction);
+      } else if (status.isPending) {
+        pending.push(instruction);
+      }
+    });
 
     return {
       affirmed,
@@ -999,7 +1040,7 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    *   grouped by the role of the Identity and Instruction status
    */
   public async getInvolvedInstructions(): Promise<GroupedInvolvedInstructions> {
-    const { portfolios, did } = this;
+    const { portfolios } = this;
 
     const [
       allPortfolios,
@@ -1013,21 +1054,8 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
       this.getSecondaryAccounts(),
     ]);
 
-    const ownedPortfolios: (DefaultPortfolio | NumberedPortfolio)[] = [];
-    const ownedCustodiedPortfolios: (DefaultPortfolio | NumberedPortfolio)[] = [];
-    const custodies = await Promise.all(
-      allPortfolios.map(portfolio => portfolio.isCustodiedBy({ identity: did }))
-    );
-
-    custodies.forEach((custody, index) => {
-      const portfolio = allPortfolios[index]!;
-
-      if (custody) {
-        ownedCustodiedPortfolios.push(portfolio);
-      } else {
-        ownedPortfolios.push(portfolio);
-      }
-    });
+    const { inCustody: ownedCustodiedPortfolios, others: ownedPortfolios } =
+      await this.splitByCustody(allPortfolios);
 
     const secondaryAccounts = secondaryPermissionedAccounts.map(({ account }) => account);
 
@@ -1421,26 +1449,14 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
       }
     }
 
-    const keyToAccount = async (
-      key: StorageKey<[PolymeshPrimitivesIdentityId, AccountId32]>
-    ): Promise<Account | MultiSig> => {
-      const [, value] = key.args;
-
-      const account = await getAccount(
-        {
-          address: accountIdToString(value),
-        },
-        this.context
-      );
-
-      return account;
-    };
-
     const { entries: keys, lastKey: next } = await requestPaginated(identity.didKeys, {
       arg: did,
       paginationOpts: opts,
     });
-    const accounts = await Promise.all(keys.map(([key]) => keyToAccount(key)));
+    const accounts = await getAccounts(
+      keys.map(([key]) => accountIdToString(key.args[1])),
+      context
+    );
 
     if (cb) {
       context.assertSupportsSubscription();

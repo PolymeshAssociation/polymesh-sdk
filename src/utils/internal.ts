@@ -1516,12 +1516,7 @@ export function balanceEntriesByAssetId(
  * @note alternatively {@link asBaseAsset} returns a generic `BaseAsset`, but is synchronous
  */
 export async function asAsset(asset: string | Asset, context: Context): Promise<Asset> {
-  let assetId: string;
-  if (typeof asset !== 'string') {
-    assetId = asset.id;
-  } else {
-    assetId = await asAssetId(asset, context);
-  }
+  const assetId = typeof asset === 'string' ? await asAssetId(asset, context) : asset.id;
 
   const fungible = new FungibleAsset({ assetId }, context);
   const collection = new NftCollection({ assetId }, context);
@@ -2638,26 +2633,48 @@ export async function assertIdentityExists(identity: Identity): Promise<void> {
 
 /**
  * @hidden
+ *
+ * Get the Account or MultiSig behind each address, reading the chain once for all of them
+ */
+export async function getAccounts(
+  addresses: string[],
+  context: Context
+): Promise<(Account | MultiSig)[]> {
+  const {
+    entityKinds,
+    polymeshApi: {
+      query: { multiSig },
+    },
+  } = context;
+
+  // set when the MultiSig is created, while its signers are only stored as each of them accepts
+  const { multiSigSignsRequired } = multiSig;
+
+  const areMultiSigs = await entityKinds.areMultiSigs(addresses, async unknown => {
+    const rawAddresses = unknown.map(address => stringToAccountId(address, context));
+    const rawSignsRequired =
+      rawAddresses.length === 1
+        ? [await multiSigSignsRequired(rawAddresses[0]!)]
+        : await multiSigSignsRequired.multi(rawAddresses);
+
+    return rawSignsRequired.map(signsRequired => !signsRequired.isZero());
+  });
+
+  return addresses.map((address, index) =>
+    areMultiSigs[index] ? new MultiSig({ address }, context) : new Account({ address }, context)
+  );
+}
+
+/**
+ * @hidden
  */
 export async function getAccount(
   args: { address: string },
   context: Context
 ): Promise<Account | MultiSig> {
-  const {
-    polymeshApi: {
-      query: { multiSig },
-    },
-  } = context;
-  const { address } = args;
+  const [account] = await getAccounts([args.address], context);
 
-  const rawAddress = stringToAccountId(address, context);
-  // set when the MultiSig is created, while its signers are only stored as each of them accepts
-  const rawSignsRequired = await multiSig.multiSigSignsRequired(rawAddress);
-  if (!rawSignsRequired.isZero()) {
-    return new MultiSig(args, context);
-  }
-
-  return new Account(args, context);
+  return account!;
 }
 
 /**

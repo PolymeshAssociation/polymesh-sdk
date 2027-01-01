@@ -6,6 +6,7 @@ import {
   createMultiSigResolver,
   prepareCreateMultiSigAccount,
 } from '~/api/procedures/createMultiSig';
+import { EntityKinds } from '~/base/EntityKinds';
 import { Context, PolymeshError } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
@@ -146,10 +147,11 @@ describe('createMultiSigResolver', () => {
   });
 
   it('should return the new MultiSig', () => {
-    const fakeContext = {} as Context;
+    const fakeContext = { entityKinds: new EntityKinds() } as unknown as Context;
 
     const multiSig = createMultiSigResolver(fakeContext)({} as ISubmittableResult);
 
     expect(multiSig.address).toEqual(address);
+    expect(fakeContext.entityKinds.isMultiSig(address)).toBe(true);
   });
 });

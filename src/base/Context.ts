@@ -23,6 +23,7 @@ import BigNumber from 'bignumber.js';
 import { chunk, clone, flattenDeep } from 'lodash';
 
 import { HistoricPolyxTransaction } from '~/api/entities/Account/types';
+import { EntityKinds } from '~/base/EntityKinds';
 import { EthSigner } from '~/base/types';
 import { processType } from '~/base/utils';
 import {
@@ -124,6 +125,13 @@ interface ConstructorParams {
  */
 export class Context {
   private isDisconnected = false;
+
+  /**
+   * @hidden
+   *
+   * which kinds of entities this connection has already looked up
+   */
+  public readonly entityKinds = new EntityKinds();
 
   public polymeshApi: ApiPromise;
 

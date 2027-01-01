@@ -116,6 +116,7 @@ import {
   extractProtocol,
   filterEventRecords,
   getAccount,
+  getAccounts,
   getAllowedMajors,
   getApiAtBlock,
   getAssetIdAndTicker,
@@ -4242,6 +4243,26 @@ describe('getAccount', () => {
 
     const account = await getAccount({ address }, context);
     expect(account).toBeInstanceOf(MultiSig);
+  });
+
+  it('should read the chain once for several addresses', async () => {
+    const context = dsMockUtils.getContextInstance();
+    const addresses = [
+      '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY',
+      '5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty',
+    ];
+    const signsRequiredMock = dsMockUtils.createQueryMock('multiSig', 'multiSigSignsRequired', {
+      multi: [0, 2].map(count => dsMockUtils.createMockU64(new BigNumber(count))),
+    });
+
+    const accounts = await getAccounts(addresses, context);
+
+    expect(accounts.map(({ address }) => address)).toEqual(addresses);
+    expect(accounts[0]).not.toBeInstanceOf(MultiSig);
+    expect(accounts[1]).toBeInstanceOf(MultiSig);
+
+    await getAccounts(addresses, context);
+    expect(signsRequiredMock.multi).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -1188,7 +1188,14 @@ describe('Fungible class', () => {
       const asset = new FungibleAsset({ assetId }, context);
 
       dsMockUtils.createQueryMock('asset', 'assets', {
-        size: new BigNumber(10),
+        returnValue: dsMockUtils.createMockOption(
+          dsMockUtils.createMockSecurityToken({
+            ownerDid: dsMockUtils.createMockIdentityId('someDid'),
+            totalSupply: dsMockUtils.createMockBalance(new BigNumber(0)),
+            divisible: dsMockUtils.createMockBool(false),
+            assetType: dsMockUtils.createMockAssetType('EquityCommon'),
+          })
+        ),
       });
 
       dsMockUtils.createQueryMock('nft', 'collectionAsset', {
@@ -1203,21 +1210,66 @@ describe('Fungible class', () => {
         returnValue: dsMockUtils.createMockU64(new BigNumber(2)),
       });
 
-      result = await asset.exists();
+      result = await new FungibleAsset(
+        { assetId: '22341234-1234-1234-1234-123412341234' },
+        context
+      ).exists();
 
       expect(result).toBe(false);
 
       dsMockUtils.createQueryMock('asset', 'assets', {
-        size: new BigNumber(0),
+        returnValue: dsMockUtils.createMockOption(),
       });
 
       dsMockUtils.createQueryMock('nft', 'collectionAsset', {
         returnValue: dsMockUtils.createMockU64(new BigNumber(0)),
       });
 
-      result = await asset.exists();
+      result = await new FungibleAsset(
+        { assetId: '32341234-1234-1234-1234-123412341234' },
+        context
+      ).exists();
 
       expect(result).toBe(false);
+    });
+
+    it('should only remember the kind of an Asset that can not be given a collection', async () => {
+      const assetId = '12341234-1234-1234-1234-123412341234';
+      const context = dsMockUtils.getContextInstance();
+      const asset = new FungibleAsset({ assetId }, context);
+      const mockType = (
+        assetType: Parameters<typeof dsMockUtils.createMockAssetType>[0]
+      ): jest.Mock =>
+        dsMockUtils.createQueryMock('asset', 'assets', {
+          returnValue: dsMockUtils.createMockOption(
+            dsMockUtils.createMockSecurityToken({
+              ownerDid: dsMockUtils.createMockIdentityId('someDid'),
+              totalSupply: dsMockUtils.createMockBalance(new BigNumber(0)),
+              divisible: dsMockUtils.createMockBool(false),
+              assetType: dsMockUtils.createMockAssetType(assetType),
+            })
+          ),
+        });
+
+      dsMockUtils.createQueryMock('nft', 'collectionAsset', {
+        returnValue: dsMockUtils.createMockU64(new BigNumber(0)),
+      });
+
+      mockType({ NonFungible: dsMockUtils.createMockNftType('Derivative') });
+      expect(await asset.exists()).toBe(true);
+      expect(context.entityKinds.isCollection(assetId)).toBeUndefined();
+
+      const assetsMock = mockType('EquityCommon');
+      expect(await asset.exists()).toBe(true);
+      expect(context.entityKinds.isCollection(assetId)).toBe(false);
+
+      // answered from what is remembered
+      assetsMock.mockClear();
+      expect(await asset.exists()).toBe(true);
+      expect(assetsMock).not.toHaveBeenCalled();
+
+      context.entityKinds.setIsCollection(assetId, true);
+      expect(await asset.exists()).toBe(false);
     });
   });
 

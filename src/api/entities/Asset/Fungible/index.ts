@@ -319,14 +319,32 @@ export class FungibleAsset extends BaseAsset {
         },
       },
     } = this;
+
+    // an Asset is never removed, and its kind is only remembered once it can't change
+    const known = context.entityKinds.isCollection(this.id);
+
+    if (known !== undefined) {
+      return !known;
+    }
+
     const rawAssetId = assetToMeshAssetId(this, context);
 
-    const [tokenSize, nftId] = await Promise.all([
-      asset.assets.size(rawAssetId),
+    const [rawAsset, nftId] = await Promise.all([
+      asset.assets(rawAssetId),
       nft.collectionAsset(rawAssetId),
     ]);
 
-    return !tokenSize.isZero() && nftId.isZero();
+    if (rawAsset.isNone || !nftId.isZero()) {
+      return false;
+    }
+
+    // the chain never lets a fungible type become a non-fungible one, but an Asset that has a
+    // non-fungible type and no collection yet can still be given one
+    if (!rawAsset.unwrap().assetType.isNonFungible) {
+      context.entityKinds.setIsCollection(this.id, false);
+    }
+
+    return true;
   }
 
   /**
