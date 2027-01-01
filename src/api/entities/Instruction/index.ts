@@ -1477,6 +1477,10 @@ export class Instruction extends Entity<UniqueIdentifiers, string> {
    *   here can pass once an earlier one has made room for it
    * @note not checked: who executes the Instruction, whether its end block was reached, and whether
    *   one made with `endAfterLock` has been locked, without which the chain won't execute it
+   * @note also not checked: whether the two holders of a fungible leg now belong to the same Identity, which
+   *   can happen if an Account joined the other holder's Identity since the Instruction was added. The
+   *   chain refuses to execute such a leg. {@link api/client/Assets!Assets.transferFunds | assets.transferFunds}
+   *   moves Assets between two holders of one Identity without an Instruction
    * @note the reasons are those of the Instruction as a whole, and are not told apart by leg. Check a
    *   leg by itself with `asset.settlements.canTransfer()`
    * @note tokens and NFTs that are locked count as available, since an affirmed leg locks its own. For

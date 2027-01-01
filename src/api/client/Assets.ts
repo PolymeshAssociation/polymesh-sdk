@@ -618,6 +618,8 @@ export class Assets {
   /**
    * Transfer funds between two asset holders (Account or Portfolio), which may be owned by the same or different identities.
    *
+   * @note When `from` and `to` belong to the same Identity, the funds are moved directly. No Instruction is created, nobody has to affirm, and `undefined` is returned. An Instruction can't have a leg between two holders of one Identity.
+   *
    * @note When `from` account is of type account and the caller is the subsidizer of `from` account, there should be allowance available for transfer and for each transfer said amount is decremented.
    *
    * @note When `from` and `to` belong to different identities, this creates a settlement instruction that is immediately affirmed on behalf of `from`. If the caller's identity doesn't also own `to`, the instruction remains pending until the receiver affirms it (a resolved {@link api/entities/Instruction!Instruction | Instruction} is returned in that case). If both sides are affirmed, the transfer settles immediately and `undefined` is returned.
