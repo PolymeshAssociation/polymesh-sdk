@@ -218,7 +218,7 @@ describe('AssetHolder class', () => {
       expect(portfolioHolding!.frozenSince).toBeNull();
 
       expect(accountHolding!.holder).toEqual(expect.objectContaining({ address: holderAddress }));
-      expect(accountHolding!.identity).toBeUndefined();
+      expect(accountHolding!.identity).toBeNull();
       expect(accountHolding!.amount).toEqual(new BigNumber(0));
       expect(accountHolding!.frozenSince).toEqual(new Date('2024-01-02T03:04:05Z'));
 

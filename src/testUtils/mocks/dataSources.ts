@@ -809,7 +809,7 @@ const defaultContextOptions: ContextOptions = {
         amount: new BigNumber(3000).shiftedBy(-6),
         identity: 'fromDid' as unknown as Identity,
         account: 'fromAddress' as unknown as Account,
-        counterpartyIdentity: undefined,
+        counterpartyIdentity: null,
         counterpartyAccount: undefined,
         memo: undefined,
         movementId: '0000000123/0000000000',

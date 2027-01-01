@@ -198,18 +198,18 @@ export interface HistoricPolyxTransaction extends EventIdentifier {
    */
   account: Account;
   /**
-   * Identity of `account` when the movement happened, if it had one
+   * Identity of `account` when the movement happened, or null if it had none
    */
-  identity: Identity | undefined;
+  identity: Identity | null;
   /**
    * Account on the other side of the movement, such as the receiver of a transfer
    * @note undefined for movements with no other side, such as fees, mints and burns
    */
   counterpartyAccount: Account | undefined;
   /**
-   * Identity of `counterpartyAccount`, if it had one
+   * Identity of `counterpartyAccount`, or null if it had none or there is no other side
    */
-  counterpartyIdentity: Identity | undefined;
+  counterpartyIdentity: Identity | null;
   /**
    * amount moved, always positive. `direction` says whether it was added or removed
    */

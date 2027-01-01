@@ -1559,13 +1559,13 @@ export class Context {
 
       return {
         account: new Account({ address: accountId }, this),
-        identity: identityId ? new Identity({ did: identityId }, this) : undefined,
+        identity: identityId ? new Identity({ did: identityId }, this) : null,
         counterpartyAccount: counterpartyAddress
           ? new Account({ address: counterpartyAddress }, this)
           : undefined,
         counterpartyIdentity: counterpartyIdentityId
           ? new Identity({ did: counterpartyIdentityId }, this)
-          : undefined,
+          : null,
         amount: new BigNumber(amountAbs).shiftedBy(-6),
         direction,
         kind,

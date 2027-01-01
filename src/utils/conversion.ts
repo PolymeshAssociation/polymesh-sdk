@@ -5542,7 +5542,7 @@ export function middlewareHoldingToAssetHolding(
     holder: isAccount
       ? new Account({ address: holderId }, context)
       : middlewarePortfolioToPortfolio(portfolioIdStringToPortfolio(holderId), context),
-    identity: identityId ? new Identity({ did: identityId }, context) : undefined,
+    identity: identityId ? new Identity({ did: identityId }, context) : null,
     amount: new BigNumber(amount).shiftedBy(-6),
     frozen: new BigNumber(frozen).shiftedBy(-6),
     frozenSince: frozenSince ? middlewareDateToDate(frozenSince) : null,
