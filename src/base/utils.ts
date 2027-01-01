@@ -1257,7 +1257,14 @@ export const isSubsidyManagementTx = (tag: TxTag): boolean =>
 /**
  * @hidden
  *
- * Transactions the chain accepts from any signed Account, with or without an Identity
+ * Transactions the chain accepts from any signed Account, with or without an Identity. A batch and
+ *   `actAsSigningKey` go by this list, and the procedure of a single transaction by its own
+ *   `permissions: true` or `signerPermissions: true`, so a transaction whose procedure asks for no permission
+ *   belongs here too
+ *
+ * @note not every transaction that can be sent without an Identity is here. `identity.selfRegisterDid` is
+ *   refused in a batch, votes on a MultiSig proposal are covered by `isMultiSigNoWrapTx`, and accepting or
+ *   removing an Authorization Request is decided by the `roles` of its procedure
  */
 const noIdentityTxs = new Set<TxTag>([
   TxTags.balances.TransferWithMemo,
