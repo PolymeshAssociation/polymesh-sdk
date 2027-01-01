@@ -1863,8 +1863,9 @@ export abstract class PolymeshTransactionBase<
    *
    * @throws if the transaction is a proposal, and its expiry is not a valid date in the future
    *
-   * @note a MultiSig signer's transaction is always returned as the proposal {@link runAsProposal} makes. For
-   *   the call the signer makes as its own key, prepare the transaction with the `actAsSigningKey` option
+   * @note a MultiSig signer's transaction is returned as the proposal {@link runAsProposal} makes, unless it is
+   *   to approve or reject a proposal, which the signer sends itself. For the call the signer makes as its own
+   *   key, prepare the transaction with the `actAsSigningKey` option
    * @note the nonce, mortality and tip are not part of the call. Use {@link toSignablePayload} or
    *   {@link toEthSignablePayload} for something that can be signed
    */

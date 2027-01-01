@@ -284,9 +284,11 @@ export interface TransactionPayload {
 export interface SignableCall {
   /**
    * the call decoded, as `{ section, method, args }` with each argument under its name on chain. A
-   *   call in a batch or a MultiSig proposal is decoded in the same way inside its arguments. Every
-   *   value is formatted for display: an amount is in the chain's smallest unit with thousands
-   *   separators, such as `1,000,000` for 1 POLYX
+   *   call in a batch or a MultiSig proposal is decoded in the same way inside its arguments. Values are
+   *   as the chain's types show them, which is not always fit for display. An amount is in the chain's
+   *   smallest unit with thousands separators, such as `1,000,000` for 1 POLYX, and a date is in
+   *   milliseconds. A memo or a ticker is hex, padded with zeros, and so are an Asset ID and any name
+   *   that isn't plain ASCII
    */
   readonly humanReadable: AnyJson;
   /**
