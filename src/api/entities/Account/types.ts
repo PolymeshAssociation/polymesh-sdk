@@ -449,9 +449,13 @@ export interface StakingSlash extends EventIdentifier {
  */
 export interface StakingEraSummary {
   era: BigNumber;
-  startedAt: EventIdentifier;
   /**
-   * null while the era is still active
+   * when the validators of the era were elected, which is one session before it starts. It starts when
+   *   the era before it ends
+   */
+  electedAt: EventIdentifier;
+  /**
+   * null while the era is still active, or has been elected but has yet to start
    */
   endedAt: EventIdentifier | null;
   /**

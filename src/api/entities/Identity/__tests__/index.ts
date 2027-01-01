@@ -1308,6 +1308,7 @@ describe('Identity class', () => {
         [rawPortfolioHolder, rawId4, 'Affirmed'],
         [rawCustodiedPortfolioHolder, rawId1, 'Affirmed'],
         [rawCustodiedPortfolioHolder, rawId2, 'Affirmed'],
+        [rawCustodiedPortfolioHolder, rawId4, 'Pending'],
         [rawNumberedPortfolioHolder, rawId5, 'Pending'],
       ];
 

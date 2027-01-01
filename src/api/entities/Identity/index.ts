@@ -1031,7 +1031,8 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
     return {
       affirmed,
       pending,
-      failed,
+      // listed once for each affirmation status its holders have
+      failed: uniqBy(failed, ({ id }) => id.toString()),
     };
   }
 

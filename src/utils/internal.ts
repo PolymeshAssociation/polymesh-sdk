@@ -466,7 +466,8 @@ export function createClaim(
   customClaimTypeId: Falsyable<BigNumber>
 ): Claim {
   const type = claimType as ClaimType;
-  const scope = (middlewareScope ? middlewareScopeToScope(middlewareScope) : {}) as Scope;
+  // only a custom claim can have none, and its type allows for it
+  const scope = (middlewareScope ? middlewareScopeToScope(middlewareScope) : undefined) as Scope;
 
   switch (type) {
     case ClaimType.Jurisdiction: {
