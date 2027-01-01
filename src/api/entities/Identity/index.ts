@@ -461,8 +461,8 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    * Retrieve a list of all Assets which were held at one point by this Identity
    *
    * @deprecated in favour of {@link getAssetHoldings}, which reports the amount held alongside
-   *   each Asset and can exclude the ones held down to zero. This method will be removed in the
-   *   next major version
+   *   each Asset and can exclude the ones held down to zero, or of {@link getHoldingSummaries}, which
+   *   also lists NFT collections. This method will be removed in the next major version
    *
    * @param opts.orderBy - how to order the results: one key, or several to decide the rows a
    *   single key leaves tied. The read's own unique key is appended to whatever is passed, so
@@ -529,7 +529,10 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    *
    * @note uses the middlewareV2
    * @note supports pagination
-   * @note `getHoldingBreakdown` divides one of them by portfolio and Account
+   * @note this is the read for a list of what an Identity holds. {@link getAssetHoldings} and
+   *   {@link getHeldNfts} give only the amount of each fungible Asset, or the number of NFTs of each
+   *   collection, and can order by it
+   * @note {@link getHoldingBreakdown} divides one of them by portfolio and Account
    */
   public async getHoldingSummaries(
     opts: MiddlewarePaginationOptions & {
@@ -579,6 +582,7 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    * @note uses the middlewareV2
    * @note supports pagination
    * @note a holder that holds nothing, has nothing frozen and is not frozen outright is left out
+   * @note {@link getHeldNftsOfCollection} lists the NFTs themselves
    */
   public async getHoldingBreakdown(
     opts: MiddlewarePaginationOptions & {
@@ -623,6 +627,8 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    *
    * @note uses the middlewareV2
    * @note supports pagination
+   * @note {@link getHoldingSummaries} lists NFT collections too, with the name, ticker and other details
+   *   of each Asset
    */
   public async getAssetHoldings(
     opts: MiddlewarePaginationOptions & {
@@ -678,7 +684,9 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    *
    * @note uses the middlewareV2
    * @note supports pagination
-   * @note `getHeldNftsOfCollection` lists the NFTs held in a collection
+   * @note {@link getHeldNftsOfCollection} lists the NFTs held in a collection
+   * @note {@link getHoldingSummaries} lists fungible Assets too, with the name, ticker and other details
+   *   of each Asset
    */
   public async getHeldNfts(
     opts: MiddlewarePaginationOptions & {
@@ -730,6 +738,8 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    *
    * @note uses the middlewareV2
    * @note supports pagination
+   * @note {@link api/entities/Asset/NonFungible/NftCollection!NftCollection.getNfts | nftCollection.getNfts} lists the same
+   *   NFTs when given this Identity, with the portfolio or Account that holds each, in any order
    */
   public async getHeldNftsOfCollection(
     opts: MiddlewarePaginationOptions & { collection: string | NftCollection }
