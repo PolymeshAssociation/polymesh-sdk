@@ -1268,7 +1268,8 @@ describe('Staking Class', () => {
               totalStaked: null,
               validatorCount: 1,
               totalPoints: null,
-              startEvent: event(20),
+              // elected before the era ahead of it ends
+              startEvent: event(18),
               endEvent: null,
             },
             {
@@ -1288,7 +1289,7 @@ describe('Staking Class', () => {
 
       expect(data[0]).toEqual({
         era: new BigNumber(2),
-        startedAt: expect.objectContaining({ blockNumber: new BigNumber(20) }),
+        electedAt: expect.objectContaining({ blockNumber: new BigNumber(18) }),
         endedAt: null,
         validatorReward: null,
         totalStaked: null,

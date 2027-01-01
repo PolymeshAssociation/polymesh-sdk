@@ -7200,7 +7200,7 @@ export function middlewareEraToStakingEraSummary({
   return {
     era: new BigNumber(eraIndex),
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    startedAt: middlewareEventToEventIdentifier(startEvent!),
+    electedAt: middlewareEventToEventIdentifier(startEvent!),
     endedAt: optionize(middlewareEventToEventIdentifier)(endEvent),
     validatorReward: optionalPolyx(validatorPayout),
     totalStaked: optionalPolyx(totalStaked),
