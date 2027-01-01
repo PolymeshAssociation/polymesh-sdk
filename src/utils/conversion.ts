@@ -5568,7 +5568,7 @@ export function middlewareApprovalToNft(id: string, assetId: string, context: Co
  * @hidden
  */
 export function middlewareAllowanceToReceivedApproval(
-  { assetId, ownerId, amount, totalSpent, createdEvent }: MiddlewareAssetAllowance,
+  { assetId, ownerId, amount, totalSpent, approvedEvent }: MiddlewareAssetAllowance,
   context: Context
 ): ReceivedApproval {
   const rawAmount = new BigNumber(amount);
@@ -5581,7 +5581,7 @@ export function middlewareAllowanceToReceivedApproval(
     unlimited: rawAmount.eq(UNLIMITED_ALLOWANCE),
     totalSpent: new BigNumber(totalSpent).shiftedBy(-6),
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    approvedAt: middlewareEventToEventIdentifier(createdEvent!),
+    approvedAt: middlewareEventToEventIdentifier(approvedEvent!),
   };
 }
 

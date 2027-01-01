@@ -978,9 +978,7 @@ export class Account extends Entity<UniqueIdentifiers, string> {
    *
    * @note uses the middlewareV2
    * @note supports pagination. A page has at most 100 entries, whatever `size` asks for
-   * @note the allowances come first, then the NFTs, then the collections, each with the latest first.
-   *   An allowance is placed by when its owner first gave this Account one for the Asset, so one that was
-   *   given again after a while is not at the top
+   * @note the allowances come first, then the NFTs, then the collections, each with the latest first
    * @note every entry returned is live, but that doesn't mean it can be used in full: an owner can
    *   approve more than it holds
    */

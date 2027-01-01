@@ -754,8 +754,7 @@ export type ReceivedApproval = {
    */
   owner: Account;
   /**
-   * when the approval was given. For an `Allowance`, when `owner` first gave this Account one for
-   *   the Asset
+   * when the approval was given. For an `Allowance`, when `owner` last set its amount
    */
   approvedAt: EventIdentifier;
 } & (
