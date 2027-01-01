@@ -121,12 +121,14 @@ import {
 } from '~/internal';
 import {
   AffirmStatusEnum,
+  Asset as MiddlewareAsset,
   AssetTransaction,
   AuthTypeEnum,
   Block,
   CallIdEnum,
   Claim as MiddlewareClaim,
   ClaimTypeEnum,
+  CorporateBallot as MiddlewareCorporateBallot,
   CustomClaimType as MiddlewareCustomClaimType,
   DistributionPayment as MiddlewareDistributionPayment,
   EventIdEnum,
@@ -355,9 +357,11 @@ import {
   metadataValueToMeshMetadataValue,
   middlewareAgentGroupDataToPermissionGroup,
   middlewareAssetHolderToAssetHolder,
+  middlewareAssetToAssetSummary,
   middlewareAssetTransactionToHistoricHolderTransaction,
   middlewareAssetTransactionToHistoricTransaction,
   middlewareAuthorizationDataToAuthorization,
+  middlewareBallotToCorporateBallotDetails,
   middlewareClaimToClaimData,
   middlewareDateToDate,
   middlewareDistributionPaymentToReceivedDistributionPayment,
@@ -11265,6 +11269,76 @@ describe('expiryToMoment', () => {
   });
 });
 
+describe('middlewareAssetToAssetSummary', () => {
+  const base = {
+    id: '0x12341234123482348234123412341234',
+    name: 'Some name',
+    ticker: 'TICKER',
+    type: 'EquityCommon',
+    isNftCollection: false,
+    isDivisible: true,
+    isFrozen: false,
+    ownerId: 'someDid',
+    totalSupply: '5000000',
+  };
+
+  it('should convert a fungible Asset', () => {
+    const context = dsMockUtils.getContextInstance();
+    const result = middlewareAssetToAssetSummary(base as unknown as MiddlewareAsset, context);
+
+    expect(result.asset).toBeInstanceOf(FungibleAsset);
+    expect(result.asset.id).toBe('12341234-1234-8234-8234-123412341234');
+    expect(result.owner.did).toBe('someDid');
+    expect(result).toEqual(
+      expect.objectContaining({
+        name: 'Some name',
+        ticker: 'TICKER',
+        assetType: 'EquityCommon',
+        nonFungible: false,
+        isDivisible: true,
+        isFrozen: false,
+        totalSupply: new BigNumber(5),
+      })
+    );
+  });
+
+  it("should give a REIT the SDK's name, not the chain's", () => {
+    const context = dsMockUtils.getContextInstance();
+    const { assetType } = middlewareAssetToAssetSummary(
+      { ...base, type: 'REIT' } as unknown as MiddlewareAsset,
+      context
+    );
+
+    expect(assetType).toBe(KnownAssetType.Reit);
+  });
+
+  it('should count the NFTs of a collection, and fill in what the middleware lacks', () => {
+    const context = dsMockUtils.getContextInstance();
+    const result = middlewareAssetToAssetSummary(
+      {
+        ...base,
+        isNftCollection: true,
+        name: null,
+        ticker: null,
+        type: null,
+        totalSupply: '3',
+      } as unknown as MiddlewareAsset,
+      context
+    );
+
+    expect(result.asset).toBeInstanceOf(NftCollection);
+    expect(result).toEqual(
+      expect.objectContaining({
+        name: '',
+        ticker: null,
+        assetType: '',
+        nonFungible: true,
+        totalSupply: new BigNumber(3),
+      })
+    );
+  });
+});
+
 describe('middlewarePortfolioDataToPortfolio', () => {
   it('should convert middleware portfolio like data into a Portfolio', () => {
     const context = dsMockUtils.getContextInstance();
@@ -14433,5 +14507,18 @@ describe('middlewareStakingEventToStakingReward', () => {
         context
       )
     ).toThrow(message);
+  });
+});
+
+describe('middlewareBallotToCorporateBallotDetails', () => {
+  it('should give an empty title and no motions when the middleware has none', () => {
+    const { meta } = middlewareBallotToCorporateBallotDetails({
+      startDate: '2026-05-01T00:00:00',
+      endDate: '2026-07-01T00:00:00',
+      meta: null,
+      rcv: false,
+    } as unknown as MiddlewareCorporateBallot);
+
+    expect(meta).toEqual({ title: '', motions: [] });
   });
 });

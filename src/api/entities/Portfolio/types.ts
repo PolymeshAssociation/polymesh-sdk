@@ -1,7 +1,8 @@
 import BigNumber from 'bignumber.js';
 
-import { FungibleAsset, Nft } from '~/internal';
-import { Balance, NftCollection } from '~/types';
+import { DefaultPortfolio, FungibleAsset, Identity, Nft, NumberedPortfolio } from '~/internal';
+import { PortfoliosOrderBy } from '~/middleware/types';
+import { Balance, EventIdentifier, MiddlewarePaginationOptions, NftCollection } from '~/types';
 
 /**
  * A holder's balance of a fungible Asset
@@ -39,4 +40,29 @@ export interface PortfolioCollection {
    * Total number of NFTs held for a collection
    */
   total: BigNumber;
+}
+
+/**
+ * What a list of Portfolios needs to show about each of them
+ */
+export interface PortfolioSummary {
+  portfolio: DefaultPortfolio | NumberedPortfolio;
+  /**
+   * null for the default Portfolio, which has no name
+   */
+  name: string | null;
+  owner: Identity;
+  /**
+   * the owner, unless the Portfolio is in the custody of another Identity
+   */
+  custodian: Identity;
+  /**
+   * when and where the Portfolio was created
+   */
+  createdAt: EventIdentifier;
+}
+
+export interface PortfolioSummariesOptions extends MiddlewarePaginationOptions {
+  search?: string;
+  orderBy?: PortfoliosOrderBy | PortfoliosOrderBy[];
 }

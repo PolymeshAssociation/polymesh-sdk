@@ -1,5 +1,5 @@
 import { StorageKey, u64 } from '@polkadot/types';
-import { AccountId32, Balance } from '@polkadot/types/interfaces';
+import { AccountId32 } from '@polkadot/types/interfaces';
 import {
   PolymeshPrimitivesAssetAssetId,
   PolymeshPrimitivesNftNftOwnerStatus,
@@ -36,8 +36,18 @@ import {
   PolymeshError,
   Staking,
 } from '~/internal';
+import {
+  nftApprovalsQuery,
+  receivedApprovalCountsQuery,
+  receivedApprovalsQuery,
+} from '~/middleware/queries/approvals';
 import { extrinsicsByArgs } from '~/middleware/queries/extrinsics';
-import { ExtrinsicsOrderBy, PolyxEntriesOrderBy, Query } from '~/middleware/types';
+import {
+  ExtrinsicsOrderBy,
+  NftApprovalsOrderBy,
+  PolyxEntriesOrderBy,
+  Query,
+} from '~/middleware/types';
 import {
   AccountBalance,
   AccountCollection,
@@ -50,12 +60,15 @@ import {
   HolderTransactionHistoryOptions,
   MiddlewarePaginationOptions,
   MultiSigTx,
+  NftApproval,
   NftOperatorApproval,
   NftOwnerStatus,
   PaginationOptions,
   Permissions,
   PermissionType,
   PortfolioCollection,
+  ReceivedApproval,
+  ReceivedApprovalType,
   ResultSet,
   SignerType,
   SimplePermissions,
@@ -65,7 +78,12 @@ import {
 } from '~/types';
 import { Ensured, tuple } from '~/types/utils';
 import { hexToUuid } from '~/utils';
-import { ASSET_ID_PREFIX, UNLIMITED_ALLOWANCE } from '~/utils/constants';
+import {
+  ASSET_ID_PREFIX,
+  DEFAULT_GQL_PAGE_SIZE,
+  MAX_MIDDLEWARE_PAGE_SIZE,
+  UNLIMITED_ALLOWANCE,
+} from '~/utils/constants';
 import {
   accountIdToString,
   addressToKey,
@@ -74,7 +92,10 @@ import {
   bigNumberToMiddlewareSequenceId,
   extrinsicIdentifierToTxTag,
   meshNftOwnerStatusToNftOwnerStatus,
+  middlewareAllowanceToReceivedApproval,
+  middlewareApprovalToNft,
   middlewareDateToDate,
+  middlewareEventToEventIdentifier,
   stringToAccountId,
   stringToAssetId,
   stringToHash,
@@ -98,8 +119,11 @@ import {
   assertAddressValid,
   balanceEntriesByAssetId,
   calculateNextKey,
+  getAssetIdFromMiddleware,
+  getHolderBalances,
   getIdentityFromKeyRecord,
   getSecondaryAccountPermissions,
+  groupHeldNfts,
   requestMulti,
   requestPaginated,
 } from '~/utils/internal';
@@ -907,6 +931,135 @@ export class Account extends Entity<UniqueIdentifiers, string> {
   }
 
   /**
+   * Retrieve the NFTs of this Account that it has approved another to transfer, and to whom. The
+   *   latest approvals come first unless `orderBy` is passed
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   * @note an approval ends when it is used, revoked or replaced, or the NFT leaves this Account, so
+   *   every entry returned is live
+   * @note only an Account can approve one, so the NFTs in portfolios are never here. The operators
+   *   approved for a whole collection are in {@link getNftOperators}
+   */
+  public async getNftApprovals(
+    opts: MiddlewarePaginationOptions & {
+      orderBy?: NftApprovalsOrderBy | NftApprovalsOrderBy[];
+    } = {}
+  ): Promise<ResultSet<NftApproval>> {
+    const { address, context } = this;
+    const { size, start, orderBy } = opts;
+
+    const {
+      data: {
+        nftApprovals: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'nftApprovals'>>(
+      nftApprovalsQuery(address, size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(({ id, assetId, spenderId, updatedEvent }) => ({
+        nft: middlewareApprovalToNft(id, assetId, context),
+        spender: new Account({ address: spenderId }, context),
+        // a replaced approval keeps the event it was created by
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+        approvedAt: middlewareEventToEventIdentifier(updatedEvent!),
+      })),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
+  }
+
+  /**
+   * Retrieve what other Accounts have approved this one to transfer on their behalf: amounts of
+   *   fungible Assets, single NFTs and whole collections, with the owner of each
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination. A page has at most 100 entries, whatever `size` asks for
+   * @note the allowances come first, then the NFTs, then the collections, each with the latest first.
+   *   An allowance is placed by when its owner first gave this Account one for the Asset, so one that was
+   *   given again after a while is not at the top
+   * @note every entry returned is live, but that doesn't mean it can be used in full: an owner can
+   *   approve more than it holds
+   */
+  public async getReceivedApprovals(
+    opts: MiddlewarePaginationOptions = {}
+  ): Promise<ResultSet<ReceivedApproval>> {
+    const { address, context } = this;
+    // the middleware caps each kind at this many rows, so a larger page would leave some out
+    const size = Math.min(
+      opts.size?.toNumber() ?? DEFAULT_GQL_PAGE_SIZE,
+      MAX_MIDDLEWARE_PAGE_SIZE.toNumber()
+    );
+    const start = opts.start?.toNumber() ?? 0;
+
+    const { data: counts } = await context.queryMiddleware<
+      Ensured<Query, 'assetAllowances' | 'nftApprovals' | 'nftOperatorApprovals'>
+    >(receivedApprovalCountsQuery(address));
+
+    const allowanceCount = counts.assetAllowances.totalCount;
+    const nftCount = counts.nftApprovals.totalCount;
+    const operatorCount = counts.nftOperatorApprovals.totalCount;
+
+    // the part of the page that falls in a kind with `total` entries, after the `before` of others
+    const slice = (before: number, total: number): { size: number; start: number } => {
+      const from = Math.min(Math.max(start - before, 0), total);
+      const to = Math.min(Math.max(start + size - before, 0), total);
+
+      return { start: from, size: to - from };
+    };
+
+    const allowances = slice(0, allowanceCount);
+    const nfts = slice(allowanceCount, nftCount);
+    const operators = slice(allowanceCount + nftCount, operatorCount);
+
+    const {
+      data: { assetAllowances, nftApprovals, nftOperatorApprovals },
+    } = await context.queryMiddleware<
+      Ensured<Query, 'assetAllowances' | 'nftApprovals' | 'nftOperatorApprovals'>
+    >(
+      receivedApprovalsQuery({
+        spenderId: address,
+        // the middleware reads `first: 0` as no limit, so an empty slice asks for a row and drops it
+        allowanceSize: Math.max(allowances.size, 1),
+        allowanceStart: allowances.start,
+        nftSize: Math.max(nfts.size, 1),
+        nftStart: nfts.start,
+        operatorSize: Math.max(operators.size, 1),
+        operatorStart: operators.start,
+      })
+    );
+
+    const data: ReceivedApproval[] = [
+      ...assetAllowances.nodes
+        .slice(0, allowances.size)
+        .map(allowance => middlewareAllowanceToReceivedApproval(allowance, context)),
+      ...nftApprovals.nodes.slice(0, nfts.size).map(({ id, assetId, ownerId, updatedEvent }) => ({
+        type: ReceivedApprovalType.Token as const,
+        nft: middlewareApprovalToNft(id, assetId, context),
+        owner: new Account({ address: ownerId }, context),
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+        approvedAt: middlewareEventToEventIdentifier(updatedEvent!),
+      })),
+      ...nftOperatorApprovals.nodes
+        .slice(0, operators.size)
+        .map(({ assetId, ownerId, createdEvent }) => ({
+          type: ReceivedApprovalType.Operator as const,
+          collection: new NftCollection({ assetId: getAssetIdFromMiddleware(assetId) }, context),
+          owner: new Account({ address: ownerId }, context),
+          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+          approvedAt: middlewareEventToEventIdentifier(createdEvent!),
+        })),
+    ];
+
+    const count = new BigNumber(allowanceCount + nftCount + operatorCount);
+
+    return { data, next: calculateNextKey(count, data.length, opts.start), count };
+  }
+
+  /**
    * Retrieve the balances of all fungible assets in this Account
    *
    * @param args.assets - array of FungibleAssets (or tickers) for which to fetch balances (optional, all balances are retrieved if not passed)
@@ -940,21 +1093,10 @@ export class Account extends Entity<UniqueIdentifiers, string> {
         tuple(rawAccountId, stringToAssetId(id, context))
       );
 
-      const [totalBalances, lockedBalances, frozenBalances] = await Promise.all([
-        asset.assetBalance.multi(multiParams),
-        asset.lockedBalance.multi(multiParams),
-        frozenBalance?.multi(multiParams) ?? [],
-      ]);
-
-      return queriedAssets.map((queriedAsset, index) => {
-        const rawFrozen = frozenBalances[index];
-
-        return assembleHolderBalance(
-          queriedAsset,
-          balanceToBigNumber(totalBalances[index] as Balance),
-          balanceToBigNumber(lockedBalances[index] as Balance),
-          rawFrozen ? balanceToBigNumber(rawFrozen) : new BigNumber(0)
-        );
+      return getHolderBalances(queriedAssets, multiParams, {
+        totals: asset.assetBalance,
+        locked: asset.lockedBalance,
+        frozen: frozenBalance,
       });
     }
 
@@ -977,6 +1119,89 @@ export class Account extends Entity<UniqueIdentifiers, string> {
         frozenByAsset[assetId] ?? new BigNumber(0)
       );
     });
+  }
+
+  /**
+   * Retrieve a page of the balances of the fungible Assets in this Account
+   *
+   * @param paginationOpts.size - page size
+   * @param paginationOpts.start - key to start the page from
+   *
+   * @note supports pagination
+   * @note the order is the chain's own, and has no meaning
+   */
+  public async getAssetBalancesPage(
+    paginationOpts: PaginationOptions
+  ): Promise<ResultSet<AssetHolderBalance>> {
+    const {
+      address,
+      context: {
+        polymeshApi: {
+          query: { asset },
+        },
+      },
+      context,
+    } = this;
+
+    const rawAccountId = stringToAccountId(address, context);
+    // absent before Polymesh 8.1.1, where nothing can be frozen
+    const frozenBalance = asOptionalApi(asset.frozenBalance);
+
+    const { entries, lastKey: next } = await requestPaginated(asset.assetBalance, {
+      arg: rawAccountId,
+      paginationOpts,
+    });
+
+    return {
+      data: await getHolderBalances(
+        entries.map(
+          ([{ args }]) => new FungibleAsset({ assetId: assetIdToString(args[1]) }, context)
+        ),
+        entries.map(([{ args }]) => tuple(rawAccountId, args[1])),
+        {
+          totals: entries.map(([, balance]) => balance),
+          locked: asset.lockedBalance,
+          frozen: frozenBalance,
+        }
+      ),
+      next,
+    };
+  }
+
+  /**
+   * Retrieve a page of the NFTs held in this Account, grouped by collection
+   *
+   * @param paginationOpts.size - how many NFTs to read
+   * @param paginationOpts.start - key to start the page from
+   *
+   * @note supports pagination
+   * @note the page is made of NFTs, not of collections. The last collection of a page can continue on
+   *   the next one, and its `total` is how many of its NFTs are on this page
+   */
+  public async getCollectionsPage(
+    paginationOpts: PaginationOptions
+  ): Promise<ResultSet<AccountCollection>> {
+    const {
+      address,
+      context: {
+        polymeshApi: {
+          query: { nft },
+        },
+      },
+      context,
+    } = this;
+
+    const { entries, lastKey: next } = await requestPaginated(nft.nftHolder, {
+      arg: stringToAccountId(address, context),
+      paginationOpts,
+    });
+
+    const held = entries.map(([{ args }, rawStatus]) => ({
+      nft: new Nft({ id: u64ToBigNumber(args[2]), assetId: assetIdToString(args[1]) }, context),
+      isLocked: meshNftOwnerStatusToNftOwnerStatus(rawStatus) === NftOwnerStatus.OwnerLocked,
+    }));
+
+    return { data: groupHeldNfts(held, context), next };
   }
 
   /**

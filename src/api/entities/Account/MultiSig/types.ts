@@ -1,11 +1,39 @@
 import BigNumber from 'bignumber.js';
 
-import { Account, MultiSig, MultiSigProposal } from '~/internal';
+import { Account, Identity, MultiSig, MultiSigProposal } from '~/internal';
 import { AnyJson, EventIdentifier, MultiSigProposalVote, ProposalStatus, TxTag } from '~/types';
 
 export interface MultiSigDetails {
   signers: Account[];
   requiredSignatures: BigNumber;
+}
+
+/**
+ * What a list of MultiSigs needs to show about each of them
+ */
+export interface MultiSigSummary extends MultiSigDetails {
+  multiSig: MultiSig;
+  /**
+   * Accounts that were asked to be signers and have not accepted yet. An Identity, which could be a
+   *   signer before 7.0, is in neither list of signers
+   */
+  pendingSigners: Account[];
+  /**
+   * the Identity of the key that created the MultiSig, or null if the key had none
+   */
+  creator: Identity | null;
+  /**
+   * the Identity that can change the MultiSig without a proposal, if there is one
+   */
+  admin: Identity | null;
+  /**
+   * the Identity whose primary key pays the MultiSig's fees, or null if the MultiSig pays its own
+   */
+  payer: Identity | null;
+  /**
+   * when and where the MultiSig was created
+   */
+  createdAt: EventIdentifier;
 }
 
 export interface MultiSigSigners {

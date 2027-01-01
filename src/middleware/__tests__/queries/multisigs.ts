@@ -5,6 +5,7 @@ import {
   multiSigProposalQuery,
   multiSigProposalsQuery,
   multiSigProposalVotesQuery,
+  multiSigsQuery,
 } from '~/middleware/queries/multisigs';
 import { ProposalStatus } from '~/types';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
@@ -115,5 +116,27 @@ describe('multiSigProposalsQuery', () => {
 
     expect(print(result.query)).not.toContain('or:');
     expect(result.variables).toEqual({ size: DEFAULT_GQL_PAGE_SIZE, start: 0, multisigId });
+  });
+});
+
+describe('multiSigsQuery', () => {
+  it('should read the MultiSigs an Identity created or is the admin of', () => {
+    const { query, variables } = multiSigsQuery({ identityId: 'someDid' });
+    const text = print(query);
+
+    expect(text).toContain('{creatorId: {equalTo: $identityId}}');
+    expect(text).toContain('status: {equalTo: Authorized}');
+    expect(text).toContain('orderBy: [CREATED_EVENT_ID_DESC, ID_DESC]');
+    expect(variables).toEqual(expect.objectContaining({ identityId: 'someDid' }));
+  });
+});
+
+describe('multiSigProposalsQuery by ID', () => {
+  it('should read one proposal, zero included', () => {
+    const { query, variables } = multiSigProposalsQuery({ multisigId: 'address', proposalId: 0 });
+
+    expect(print(query)).toContain('$proposalId: Int!');
+    expect(print(query)).toContain('proposalId: {equalTo: $proposalId}');
+    expect(variables).toEqual(expect.objectContaining({ multisigId: 'address', proposalId: 0 }));
   });
 });

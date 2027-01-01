@@ -5,7 +5,9 @@ import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
 import { Staking } from '~/api/client/Staking';
+import * as stakingRewardsModule from '~/api/entities/common/stakingRewards';
 import { Account, Context } from '~/internal';
+import { erasQuery } from '~/middleware/queries/staking';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { createMockBool, createMockU128 } from '~/testUtils/mocks/dataSources';
 import { Mocked } from '~/testUtils/types';
@@ -1246,6 +1248,83 @@ describe('Staking Class', () => {
       expect(activeUnsub).toHaveBeenCalled();
       expect(eraUnsub).toHaveBeenCalled();
       expect(sessionUnsub).toHaveBeenCalled();
+    });
+  });
+
+  describe('method: getEras', () => {
+    const event = (blockId: number): unknown => ({
+      eventIdx: 1,
+      block: { blockId, hash: '0x05', datetime: '2026-01-01T00:00:00' },
+    });
+
+    it('should list the eras of a range', async () => {
+      dsMockUtils.createApolloQueryMock(erasQuery({ eraFrom: 1 }), {
+        eras: {
+          totalCount: 2,
+          nodes: [
+            {
+              eraIndex: 2,
+              validatorPayout: null,
+              totalStaked: null,
+              validatorCount: 1,
+              totalPoints: null,
+              startEvent: event(20),
+              endEvent: null,
+            },
+            {
+              eraIndex: 1,
+              validatorPayout: '3000000',
+              totalStaked: '9000000',
+              validatorCount: 1,
+              totalPoints: 20,
+              startEvent: event(10),
+              endEvent: event(20),
+            },
+          ],
+        },
+      });
+
+      const { data, next, count } = await staking.getEras({ eras: { from: new BigNumber(1) } });
+
+      expect(data[0]).toEqual({
+        era: new BigNumber(2),
+        startedAt: expect.objectContaining({ blockNumber: new BigNumber(20) }),
+        endedAt: null,
+        validatorReward: null,
+        totalStaked: null,
+        validatorCount: new BigNumber(1),
+        totalPoints: null,
+      });
+      expect(data[1]).toEqual(
+        expect.objectContaining({
+          endedAt: expect.objectContaining({ blockNumber: new BigNumber(20) }),
+          validatorReward: new BigNumber(3),
+          totalStaked: new BigNumber(9),
+          totalPoints: new BigNumber(20),
+        })
+      );
+      expect(next).toBeNull();
+      expect(count).toEqual(new BigNumber(2));
+
+      dsMockUtils.createApolloQueryMock(erasQuery({}), { eras: { totalCount: 0, nodes: [] } });
+
+      expect((await staking.getEras()).data).toEqual([]);
+    });
+  });
+
+  describe('methods: getValidatorEras & getSlashes', () => {
+    it('should read them for the whole network', async () => {
+      const page = { data: [], next: null, count: new BigNumber(0) };
+      const erasSpy = jest.spyOn(stakingRewardsModule, 'getValidatorEras').mockResolvedValue(page);
+      const slashesSpy = jest.spyOn(stakingRewardsModule, 'getSlashes').mockResolvedValue(page);
+
+      expect(await staking.getValidatorEras()).toBe(page);
+      expect(await staking.getSlashes()).toBe(page);
+      expect(erasSpy).toHaveBeenCalledWith(mockContext, undefined, {});
+      expect(slashesSpy).toHaveBeenCalledWith(mockContext, undefined, {});
+
+      erasSpy.mockRestore();
+      slashesSpy.mockRestore();
     });
   });
 });

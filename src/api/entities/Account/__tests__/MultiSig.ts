@@ -235,6 +235,21 @@ describe('MultiSig class', () => {
     });
   });
 
+  describe('method: getHistoricalProposals, by ID', () => {
+    it('should ask for the one proposal', async () => {
+      dsMockUtils.createApolloQueryMock(
+        multiSigProposalsQuery({ multisigId: address, proposalId: 0 }),
+        { multiSigProposals: { nodes: [], totalCount: 0 } }
+      );
+
+      expect(await multiSig.getHistoricalProposals({ id: new BigNumber(0) })).toEqual({
+        data: [],
+        next: null,
+        count: new BigNumber(0),
+      });
+    });
+  });
+
   describe('method: getHistoricalProposals', () => {
     const creatorAddress = 'creatorAddress';
     const signerAddress = 'signerAddress';

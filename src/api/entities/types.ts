@@ -1,5 +1,6 @@
 import BigNumber from 'bignumber.js';
 
+import { AssetSummary } from '~/api/entities/Asset/types';
 import { CorporateBallotDetails } from '~/api/entities/CorporateBallot/types';
 import {
   Account as AccountClass,
@@ -630,6 +631,24 @@ export interface DistributionWithDetails {
 export interface CorporateBallotWithDetails {
   ballot: CorporateBallot;
   details: CorporateBallotDetails;
+}
+
+/**
+ * A Ballot that is open, and that an Identity can vote in
+ */
+export interface OpenBallot extends CorporateBallotWithDetails {
+  /**
+   * the Asset whose holders vote
+   */
+  assetSummary: AssetSummary;
+  /**
+   * the most the Identity can vote with on each motion: its balance at the record date
+   */
+  votingPower: BigNumber;
+  /**
+   * whether the Identity has voted. A vote can be changed for as long as the Ballot is open
+   */
+  hasVoted: boolean;
 }
 
 export interface DistributionPayment {

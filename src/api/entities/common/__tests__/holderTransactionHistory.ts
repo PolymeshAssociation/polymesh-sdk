@@ -4,6 +4,7 @@ import { getHolderTransactionHistory } from '~/api/entities/common/holderTransac
 import { assetTransactionQuery } from '~/middleware/queries/assets';
 import { AssetTransaction, AssetTransactionsOrderBy, EventIdEnum } from '~/middleware/types';
 import { dsMockUtils } from '~/testUtils/mocks';
+import { HolderTransactionDirection } from '~/types';
 import * as utilsInternalModule from '~/utils/internal';
 
 describe('getHolderTransactionHistory', () => {
@@ -248,5 +249,27 @@ describe('getHolderTransactionHistory', () => {
     await expect(getHolderTransactionHistory(context, { holder })).rejects.toThrow(
       'The middleware returned a transaction of an NFT collection with no NFT IDs'
     );
+  });
+
+  it('should pass the direction and the kinds of event on', async () => {
+    const filters = {
+      direction: HolderTransactionDirection.In,
+      eventIds: [EventIdEnum.Issued],
+    };
+
+    mockPage(
+      assetTransactionQuery(
+        { holder, ...filters },
+        undefined,
+        undefined,
+        AssetTransactionsOrderBy.IdDesc
+      ),
+      [fungibleRow],
+      1
+    );
+
+    const { count } = await getHolderTransactionHistory(context, { holder }, filters);
+
+    expect(count).toEqual(new BigNumber(1));
   });
 });

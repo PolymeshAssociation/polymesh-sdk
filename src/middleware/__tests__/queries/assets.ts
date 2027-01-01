@@ -4,12 +4,23 @@ import { print } from 'graphql';
 import {
   assetHoldersQuery,
   assetQuery,
+  assetsQuery,
   assetTransactionQuery,
+  collectionNftsQuery,
+  fungibleHoldersQuery,
   heldNftsQuery,
+  holdingsQuery,
+  identityHoldingsQuery,
   nftCollectionHolders,
   nftHoldersQuery,
 } from '~/middleware/queries/assets';
-import { AssetHoldersOrderBy, AssetTransactionsOrderBy } from '~/middleware/types';
+import {
+  AssetHoldersOrderBy,
+  AssetsOrderBy,
+  AssetTransactionsOrderBy,
+  EventIdEnum,
+} from '~/middleware/types';
+import { HolderTransactionDirection } from '~/types';
 import { DEFAULT_GQL_PAGE_SIZE } from '~/utils/constants';
 
 describe('assetQuery', () => {
@@ -46,6 +57,74 @@ describe('assetHoldersQuery', () => {
       size: 1,
       start: 0,
     });
+  });
+});
+
+describe('assetsQuery', () => {
+  it('should list every Asset by name when there is nothing to search for', () => {
+    const { query, variables } = assetsQuery({}, new BigNumber(5), new BigNumber(10));
+    const text = print(query);
+
+    expect(text).not.toContain('filter');
+    expect(text).not.toContain('$search');
+    expect(text).toContain('orderBy: [NAME_ASC, ID_ASC]');
+    expect(variables).toEqual({ size: 5, start: 10 });
+  });
+
+  it('should search the name and the ticker', () => {
+    const { query, variables } = assetsQuery(
+      { search: 'abc' },
+      undefined,
+      undefined,
+      AssetsOrderBy.TotalSupplyDesc
+    );
+    const text = print(query);
+
+    expect(text).toContain('{name: {includesInsensitive: $search}}');
+    expect(text).toContain('{ticker: {includesInsensitive: $search}}');
+    expect(text).toContain('orderBy: [TOTAL_SUPPLY_DESC, ID_DESC]');
+    expect(variables).toEqual({ search: 'abc', size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
+  });
+});
+
+describe('identityHoldingsQuery', () => {
+  it('should list everything the Identity has held, by name', () => {
+    const { query, variables } = identityHoldingsQuery({ identityId: 'someDid' });
+    const text = print(query);
+
+    expect(text).not.toContain('isNftCollection: {');
+    expect(text).not.toContain('greaterThan');
+    expect(text).not.toContain('$search');
+    expect(text).toContain('orderBy: [NAME_ASC, ID_ASC]');
+    expect(variables).toEqual({ identityId: 'someDid', size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
+  });
+
+  it('should combine the search with leaving out what is no longer held', () => {
+    const { query, variables } = identityHoldingsQuery(
+      { identityId: 'someDid', heldNow: true, search: 'abc' },
+      new BigNumber(1),
+      new BigNumber(2),
+      AssetsOrderBy.CreatedEventIdDesc
+    );
+    const text = print(query);
+
+    expect(text).toContain('or: [{amount: {greaterThan: "0"}}, {nftCount: {greaterThan: 0}}]');
+    expect(text).toContain('{name: {includesInsensitive: $search}}');
+    expect(text).toContain('orderBy: [CREATED_EVENT_ID_DESC, ID_DESC]');
+    expect(variables).toEqual({ identityId: 'someDid', search: 'abc', size: 1, start: 2 });
+  });
+});
+
+describe('holdingsQuery', () => {
+  it('should read the holders of an Asset, or only those of one Identity', () => {
+    const everyone = holdingsQuery({ assetId: '0x01' });
+    const one = holdingsQuery({ assetId: '0x01', identityId: 'someDid' });
+
+    expect(print(everyone.query)).not.toContain('$identityId');
+    expect(everyone.variables).toEqual({ assetId: '0x01', size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
+    expect(print(one.query)).toContain('identityId: {equalTo: $identityId}');
+    expect(print(one.query)).toContain('{nftCount: {greaterThan: 0}}');
+    expect(one.variables).toEqual(expect.objectContaining({ identityId: 'someDid' }));
   });
 });
 
@@ -341,5 +420,84 @@ describe('holder queries', () => {
     expect(print(query)).toContain('nftCount: {greaterThan: 0}');
     expect(variables).toEqual({ identityId, size: DEFAULT_GQL_PAGE_SIZE, start: 0 });
     expect(print(nftHoldersQuery({ identityId }).query)).not.toContain('nftCount: {');
+  });
+});
+
+describe('fungibleHoldersQuery', () => {
+  it('should read the Identities that hold something, the largest first', () => {
+    const { query, variables } = fungibleHoldersQuery('0x01', new BigNumber(1), new BigNumber(2));
+    const text = print(query);
+
+    expect(text).toContain('amount: {greaterThan: "0"}');
+    expect(text).toContain('orderBy: [AMOUNT_DESC, IDENTITY_ID_DESC]');
+    expect(variables).toEqual({ assetId: '0x01', size: 1, start: 2 });
+  });
+});
+
+describe('holdingsQuery', () => {
+  it('should read the holders of NFTs too', () => {
+    expect(print(holdingsQuery({ assetId: '0x01' }).query)).toContain('nftCount: {greaterThan: 0}');
+  });
+
+  it('should read the frozen holders alone', () => {
+    const { query, variables } = holdingsQuery({ assetId: '0x01', frozenOnly: true });
+
+    expect(print(query)).toContain(
+      'or: [{frozen: {greaterThan: "0"}}, {frozenSince: {isNull: false}}]'
+    );
+    expect(variables).not.toHaveProperty('frozenOnly');
+  });
+});
+
+describe('collectionNftsQuery', () => {
+  it('should leave out the redeemed NFTs', () => {
+    const text = print(collectionNftsQuery({ assetId: '0x01' }).query);
+
+    expect(text).toContain('burnedEventId: {isNull: true}');
+    expect(text).toContain('orderBy: [NFT_ID_ASC]');
+    expect(text).not.toContain('holding: {');
+  });
+
+  it('should filter by the holder and its Identity', () => {
+    const filters = { assetId: '0x01', identityId: 'did', accountId: 'address' };
+    const { query, variables } = collectionNftsQuery(filters);
+
+    expect(print(query)).toContain(
+      'holding: {identityId: {equalTo: $identityId}, accountId: {equalTo: $accountId}}'
+    );
+    expect(variables).toEqual(expect.objectContaining(filters));
+    expect(print(collectionNftsQuery({ assetId: '0x01', portfolioId: 'did/1' }).query)).toContain(
+      'holding: {portfolioId: {equalTo: $portfolioId}}'
+    );
+  });
+});
+
+describe('assetTransactionQuery by direction and event', () => {
+  const read = (filters: Parameters<typeof assetTransactionQuery>[0]): string =>
+    print(assetTransactionQuery(filters).query);
+
+  it('should keep an issuance, which has no sender, in what an Identity received', () => {
+    expect(read({ identityId: 'did', direction: HolderTransactionDirection.In })).toContain(
+      '{toIdentityId: {equalTo: $identityId}, fromIdentityId: {distinctFrom: $identityId}}'
+    );
+  });
+
+  it('should filter by the side of a portfolio or an Account', () => {
+    expect(
+      read({ holder: { portfolioId: 'did/1' }, direction: HolderTransactionDirection.Out })
+    ).toContain('{fromPortfolioId: {equalTo: $holder}, toPortfolioId: {distinctFrom: $holder}}');
+    expect(
+      read({ holder: { accountId: 'address' }, direction: HolderTransactionDirection.In })
+    ).toContain('{toAccountId: {equalTo: $holder}, fromAccountId: {distinctFrom: $holder}}');
+  });
+
+  it('should filter by a set of events, and by none when the list is empty', () => {
+    const eventIds = [EventIdEnum.Issued, EventIdEnum.Redeemed];
+
+    expect(read({ eventIds })).toContain('eventId: {in: $eventIds}');
+    expect(assetTransactionQuery({ eventIds }).variables).toEqual(
+      expect.objectContaining({ eventIds })
+    );
+    expect(read({ eventIds: [] })).not.toContain('$eventIds');
   });
 });

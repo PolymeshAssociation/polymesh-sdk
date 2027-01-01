@@ -1,7 +1,3 @@
-import {
-  PolymeshPrimitivesAssetAssetId,
-  PolymeshPrimitivesIdentityId,
-} from '@polkadot/types/lookup';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
 
@@ -18,6 +14,7 @@ import { assetAgentActionsQuery, assetAgentQuery } from '~/middleware/queries/ex
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
 import {
+  AssetSummary,
   ErrorCode,
   EventIdEnum,
   FungibleAsset,
@@ -409,82 +406,41 @@ describe('AssetPermissions class', () => {
   });
 
   describe('method: get', () => {
-    let rawDid: PolymeshPrimitivesIdentityId;
-    let rawAssetId: PolymeshPrimitivesAssetAssetId;
-    let stringToIdentityIdSpy: jest.SpyInstance;
-    let asAssetSpy: jest.SpyInstance;
-
-    beforeAll(() => {
-      stringToIdentityIdSpy = jest.spyOn(utilsConversionModule, 'stringToIdentityId');
-      asAssetSpy = jest.spyOn(utilsInternalModule, 'asAsset');
-      rawDid = dsMockUtils.createMockIdentityId(did);
-      rawAssetId = dsMockUtils.createMockAssetId(assetIdHex);
-    });
-
-    beforeEach(() => {
-      when(stringToIdentityIdSpy).calledWith(did, context).mockReturnValue(rawDid);
-      when(asAssetSpy).calledWith(assetId, context).mockResolvedValue(asset);
-    });
-
-    afterAll(() => {
-      jest.restoreAllMocks();
-    });
-
-    it('should return a list of AgentWithGroup', async () => {
-      when(asAssetSpy).calledWith(assetId, context).mockResolvedValue(nftCollection);
+    it('should return the summary and the group of each Asset, for both kinds of Asset', async () => {
+      const rawDid = dsMockUtils.createMockIdentityId(did);
+      const rawAssetId = dsMockUtils.createMockAssetId(assetIdHex);
       const group = entityMockUtils.getKnownPermissionGroupInstance({
         assetId,
         type: PermissionGroupType.Full,
-        getPermissions: {
-          transactions: null,
-          transactionGroups: [],
-        },
       });
+      const summaries = [
+        { asset, name: 'Fungible' },
+        // an Asset can be gone by the time it is read
+        null,
+        { asset: nftCollection, name: 'Collection' },
+      ] as unknown as (AssetSummary | null)[];
 
-      entityMockUtils.configureMocks({
-        fungibleAssetOptions: {
-          assetId,
-        },
-      });
-
-      jest.spyOn(assetPermissions, 'getGroup').mockResolvedValue(group);
-
+      const didSpy = jest.spyOn(utilsConversionModule, 'stringToIdentityId');
+      when(didSpy).calledWith(did, context).mockReturnValue(rawDid);
+      const summariesSpy = jest
+        .spyOn(utilsInternalModule, 'getAssetSummaries')
+        .mockResolvedValue(summaries);
+      const groupSpy = jest.spyOn(assetPermissions, 'getGroup').mockResolvedValue(group);
       dsMockUtils.createQueryMock('externalAgents', 'agentOf', {
         entries: [tuple([rawDid, rawAssetId], {})],
       });
 
       const result = await assetPermissions.get();
-      expect(result.length).toEqual(1);
-      expect(result[0]!.asset.id).toEqual(assetId);
-      expect(result[0]!.group instanceof KnownPermissionGroup).toEqual(true);
-    });
 
-    it('should return a list of AgentWithGroup for an NFT collection', async () => {
-      const group = entityMockUtils.getKnownPermissionGroupInstance({
-        assetId,
-        type: PermissionGroupType.Full,
-        getPermissions: {
-          transactions: null,
-          transactionGroups: [],
-        },
-      });
+      expect(result).toEqual([
+        { asset, name: 'Fungible', group },
+        { asset: nftCollection, name: 'Collection', group },
+      ]);
+      expect(summariesSpy).toHaveBeenCalledWith([assetId], context);
+      expect(groupSpy).toHaveBeenCalledWith({ asset: nftCollection });
 
-      entityMockUtils.configureMocks({
-        fungibleAssetOptions: {
-          assetId,
-        },
-      });
-
-      jest.spyOn(assetPermissions, 'getGroup').mockResolvedValue(group);
-
-      dsMockUtils.createQueryMock('externalAgents', 'agentOf', {
-        entries: [tuple([rawDid, rawAssetId], {})],
-      });
-
-      const result = await assetPermissions.get();
-      expect(result.length).toEqual(1);
-      expect(result[0]!.asset.id).toEqual(assetId);
-      expect(result[0]!.group instanceof KnownPermissionGroup).toEqual(true);
+      summariesSpy.mockRestore();
+      didSpy.mockRestore();
     });
   });
 

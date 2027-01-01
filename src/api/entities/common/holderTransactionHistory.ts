@@ -12,8 +12,8 @@ import { calculateNextKey, getAssetIdForMiddleware } from '~/utils/internal';
  * @hidden
  *
  * Read one page of the transactions of a holder, newest first unless the caller orders them
- *   otherwise, optionally of one Asset or kind of Asset, internal or not, and made by an
- *   instruction or not. `assetId` wins over `ticker` when it is not empty
+ *   otherwise, optionally of one Asset or kind of Asset, internal or not, made by an instruction or
+ *   not, one way only, and of some kinds of event. `assetId` wins over `ticker` when it is not empty
  */
 export async function getHolderTransactionHistory(
   context: Context,
@@ -28,6 +28,8 @@ export async function getHolderTransactionHistory(
     nonFungible,
     isInternalTransfer,
     hasInstruction,
+    direction,
+    eventIds,
     orderBy = AssetTransactionsOrderBy.IdDesc,
   } = opts;
 
@@ -48,6 +50,8 @@ export async function getHolderTransactionHistory(
         nonFungible,
         isInternalTransfer,
         hasInstruction,
+        direction,
+        eventIds,
       },
       size,
       start,

@@ -44,7 +44,7 @@ export function eventsByArgs(
   });
 
   // `id` is `<block>/<event index>`, zero padded: block order, and unique
-  const ordering = orderByClause(orderBy, [EventsOrderBy.IdAsc]);
+  const ordering = orderByClause(orderBy, [EventsOrderBy.IdAsc], undefined, 'ID');
 
   const query = gql`
     query EventsQuery

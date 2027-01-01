@@ -4,6 +4,11 @@ import { ITuple } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
 
 import {
+  eraRangeFilters,
+  getSlashes,
+  getValidatorEras,
+} from '~/api/entities/common/stakingRewards';
+import {
   Account,
   bondPolyx,
   chillStaking,
@@ -15,6 +20,8 @@ import {
   updateBondedPolyx,
   withdrawUnbondedPolyx,
 } from '~/internal';
+import { erasQuery } from '~/middleware/queries/staking';
+import { ErasOrderBy, Query } from '~/middleware/types';
 import {
   ActiveEraInfo,
   BondPolyxParams,
@@ -23,8 +30,10 @@ import {
   EraExposure,
   EraNominators,
   EraProgress,
+  EraRange,
   EraRewardPoints,
   ErrorCode,
+  MiddlewarePaginationOptions,
   NoArgsProcedureMethod,
   NominateValidatorsParams,
   PaginationOptions,
@@ -35,16 +44,23 @@ import {
   StakingCommission,
   StakingConstants,
   StakingEraInfo,
+  StakingEraSummary,
+  StakingSlash,
+  StakingSlashesOptions,
   SubCallback,
   UnsubCallback,
   UpdatePolyxBondParams,
+  ValidatorErasOptions,
+  ValidatorEraSummary,
 } from '~/types';
+import { Ensured } from '~/types/utils';
 import { MILLISECONDS_PER_YEAR, UNSIGNED_ELECTION_PHASE_EPOCH_FRACTION } from '~/utils/constants';
 import {
   accountIdToString,
   activeEraStakingToActiveEraInfo,
   balanceToBigNumber,
   bigNumberToU32,
+  middlewareEraToStakingEraSummary,
   rawValidatorPrefToCommission,
   stringToAccountId,
   u32ToBigNumber,
@@ -53,6 +69,7 @@ import {
 import {
   asAccount,
   asRawEra,
+  calculateNextKey,
   createProcedureMethod,
   getSlotAtBlock,
   QueryMultiParam,
@@ -889,6 +906,67 @@ export class Staking {
     const rawReward = await query.staking.erasValidatorReward(rawEra);
 
     return rawReward.isNone ? null : balanceToBigNumber(rawReward.unwrap());
+  }
+
+  /**
+   * Retrieve the eras of the network a page at a time, the latest first by default, with what each
+   *   paid and had at stake. {@link getEraValidatorReward} reads one era from the chain, which only
+   *   keeps the recent ones
+   *
+   * @param opts.eras - only the eras in this range
+   *
+   * @note uses the middleware V2
+   * @note supports pagination
+   */
+  public async getEras(
+    opts: MiddlewarePaginationOptions & {
+      eras?: EraRange;
+      orderBy?: ErasOrderBy | ErasOrderBy[];
+    } = {}
+  ): Promise<ResultSet<StakingEraSummary>> {
+    const { eras, size, start, orderBy } = opts;
+
+    const {
+      data: {
+        eras: { nodes, totalCount },
+      },
+    } = await this.context.queryMiddleware<Ensured<Query, 'eras'>>(
+      erasQuery(eraRangeFilters(eras), size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(middlewareEraToStakingEraSummary),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
+  }
+
+  /**
+   * Retrieve the validators of a range of eras a page at a time, the latest era first by default,
+   *   with the stake, commission and points of each
+   *
+   * @note uses the middleware V2
+   * @note supports pagination
+   * @note `account.staking.getValidatorEras` lists the eras of one validator
+   */
+  public getValidatorEras(
+    opts: ValidatorErasOptions = {}
+  ): Promise<ResultSet<ValidatorEraSummary>> {
+    return getValidatorEras(this.context, undefined, opts);
+  }
+
+  /**
+   * Retrieve the slashes the chain has applied, to validators and to their nominators, a page at a
+   *   time, newest first by default
+   *
+   * @note uses the middleware V2
+   * @note supports pagination
+   * @note a slash is here once it is applied. A deferred one can still be cancelled until then
+   */
+  public getSlashes(opts: StakingSlashesOptions = {}): Promise<ResultSet<StakingSlash>> {
+    return getSlashes(this.context, undefined, opts);
   }
 
   /**

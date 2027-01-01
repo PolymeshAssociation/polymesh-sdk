@@ -282,6 +282,7 @@ export class MultiSig extends Account {
    * Return every {@link MultiSigProposal} this MultiSig Account has made, open or closed, newest
    *   first unless `orderBy` says otherwise
    *
+   * @param opts.id - only the proposal with this ID, with its call and votes. No rows if there is none
    * @param opts.status - only the proposals in this status, or in any of these. The filter runs in
    *   the middleware, so `size`, `start` and `count` count only the proposals it keeps. An open
    *   proposal is `Active` until its expiry passes and `Expired` after, compared with this
@@ -297,12 +298,13 @@ export class MultiSig extends Account {
    */
   public async getHistoricalProposals(
     opts?: MiddlewarePaginationOptions & {
+      id?: BigNumber;
       status?: ProposalStatus | ProposalStatus[];
       orderBy?: MultiSigProposalsOrderBy | MultiSigProposalsOrderBy[];
     }
   ): Promise<ResultSet<HistoricalMultiSigProposal>> {
     const { context, address } = this;
-    const { size, start, orderBy, status: statusFilter } = opts ?? {};
+    const { size, start, orderBy, id, status: statusFilter } = opts ?? {};
 
     // one moment for the filter and every row, so that a proposal can't be read as open by one and
     // expired by the other
@@ -316,6 +318,7 @@ export class MultiSig extends Account {
       multiSigProposalsQuery(
         {
           multisigId: address,
+          proposalId: id?.toNumber(),
           status: statusFilter === undefined ? undefined : [statusFilter].flat(),
           now,
         },

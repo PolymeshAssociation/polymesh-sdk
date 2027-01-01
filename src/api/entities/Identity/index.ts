@@ -7,7 +7,7 @@ import {
 import BigNumber from 'bignumber.js';
 import { chunk, differenceWith, intersectionWith, uniqBy } from 'lodash';
 
-import { getStakingRewards } from '~/api/entities/common/stakingRewards';
+import { getStakingRewards, getStakingRewardTotals } from '~/api/entities/common/stakingRewards';
 import { AssetPermissions } from '~/api/entities/Identity/AssetPermissions';
 import { IdentityAuthorizations } from '~/api/entities/Identity/IdentityAuthorizations';
 import { Portfolios } from '~/api/entities/Identity/Portfolios';
@@ -15,7 +15,9 @@ import { assertAssetHolderExists } from '~/api/procedures/utils';
 import {
   Account,
   BaseAsset,
+  Checkpoint,
   Context,
+  CorporateBallot,
   Entity,
   FungibleAsset,
   Instruction,
@@ -27,14 +29,32 @@ import {
   TickerReservation,
   Venue,
 } from '~/internal';
-import { assetHoldersQuery, heldNftsQuery, nftHoldersQuery } from '~/middleware/queries/assets';
+import {
+  assetHoldersQuery,
+  heldNftsQuery,
+  holdingsQuery,
+  identityHoldingsQuery,
+  nftHoldersQuery,
+} from '~/middleware/queries/assets';
 import { trustingAssetsQuery } from '~/middleware/queries/claims';
+import { openBallotsQuery } from '~/middleware/queries/corporateActions';
 import { distributionPaymentsQuery } from '~/middleware/queries/distributions';
+import { multiSigsQuery } from '~/middleware/queries/multisigs';
 import {
   historicalInstructionsQuery,
   withAllLegsAndAffirmations,
 } from '~/middleware/queries/settlements';
-import { AssetHoldersOrderBy, DistributionPaymentsOrderBy, Query } from '~/middleware/types';
+import { venuesQuery } from '~/middleware/queries/venues';
+import {
+  AssetHoldersOrderBy,
+  AssetsOrderBy,
+  CorporateBallot as MiddlewareCorporateBallot,
+  DistributionPaymentsOrderBy,
+  HoldingsOrderBy,
+  MultiSigsOrderBy,
+  Query,
+  VenuesOrderBy,
+} from '~/middleware/types';
 import {
   Asset,
   CheckRolesResult,
@@ -47,10 +67,14 @@ import {
   HeldNfts,
   HistoricalInstructionFilters,
   HistoricInstruction,
+  IdentityHolding,
+  IdentityHoldingPart,
   InstructionsByStatus,
   MiddlewarePaginationOptions,
   MultiSigSigners,
+  MultiSigSummary,
   NumberedPortfolio,
+  OpenBallot,
   PaginationOptions,
   PermissionedAccount,
   ProcedureMethod,
@@ -61,8 +85,11 @@ import {
   Role,
   StakingReward,
   StakingRewardsOptions,
+  StakingRewardTotals,
   SubCallback,
+  TargetTreatment,
   UnsubCallback,
+  VenueSummary,
 } from '~/types';
 import { Ensured } from '~/types/utils';
 import {
@@ -82,8 +109,14 @@ import {
   balanceToBigNumber,
   boolToBoolean,
   identityIdToString,
+  middlewareAssetToAssetSummary,
+  middlewareBallotToCorporateBallotDetails,
+  middlewareCorporateActionToCorporateActionParams,
   middlewareDistributionPaymentToReceivedDistributionPayment,
+  middlewareHoldingToAssetHolding,
   middlewareInstructionToHistoricInstruction,
+  middlewareMultiSigToMultiSigSummary,
+  middlewareVenueToVenueSummary,
   portfolioIdToPortfolio,
   stringToAccountId,
   stringToIdentityId,
@@ -101,6 +134,7 @@ import {
   getSecondaryAccountPermissions,
   queryAllMiddlewarePages,
   requestPaginated,
+  xor,
 } from '~/utils/internal';
 
 /**
@@ -477,6 +511,102 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
   }
 
   /**
+   * Retrieve everything this Identity holds or has held in one list, fungible Assets and NFT
+   *   collections alike, with what a list needs to show about each. Pass `heldNow` for only what it
+   *   holds now
+   *
+   * @param opts.search - only the Assets with this text in their name or ticker, in any case
+   * @param opts.heldNow - exclude what the Identity no longer holds any of. The indexer keeps a
+   *   holding once it has existed, so by default an Asset held at any point is returned, with an
+   *   `amount` and an `nftCount` of 0
+   * @param opts.orderBy - how to order the results. Defaults to the Asset's name. The read's own
+   *   unique key is appended to whatever is passed, so that paging cannot repeat or skip a row
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   * @note `getHoldingBreakdown` divides one of them by portfolio and Account
+   */
+  public async getHoldingSummaries(
+    opts: MiddlewarePaginationOptions & {
+      search?: string;
+      heldNow?: boolean;
+      orderBy?: AssetsOrderBy | AssetsOrderBy[];
+    } = {}
+  ): Promise<ResultSet<IdentityHolding>> {
+    const { context, did } = this;
+    const { search, heldNow, size, start, orderBy } = opts;
+
+    const {
+      data: {
+        assets: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'assets'>>(
+      identityHoldingsQuery({ identityId: did, heldNow, search }, size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(node => {
+        // the query only matches Assets the Identity has a holding of
+        const { amount, nftCount } = node.holders.nodes[0]!;
+
+        return {
+          ...middlewareAssetToAssetSummary(node, context),
+          amount: new BigNumber(amount).shiftedBy(-6),
+          nftCount: new BigNumber(nftCount),
+        };
+      }),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
+  }
+
+  /**
+   * Retrieve how this Identity's holding of an Asset is divided between its portfolios and Accounts,
+   *   with the part of each that is frozen
+   *
+   * @param opts.asset - the Asset, or its Asset ID or ticker
+   * @param opts.orderBy - how to order the results. Defaults to the largest balance first. The
+   *   read's own unique key is appended to whatever is passed, so that paging cannot repeat or skip
+   *   a row
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   * @note a holder that holds nothing, has nothing frozen and is not frozen outright is left out
+   */
+  public async getHoldingBreakdown(
+    opts: MiddlewarePaginationOptions & {
+      asset: string | Asset;
+      orderBy?: HoldingsOrderBy | HoldingsOrderBy[];
+    }
+  ): Promise<ResultSet<IdentityHoldingPart>> {
+    const { context, did } = this;
+    const { asset, size, start, orderBy } = opts;
+
+    const assetId = await getAssetIdForMiddleware(asset, context);
+
+    const {
+      data: {
+        holdings: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'holdings'>>(
+      holdingsQuery({ assetId, identityId: did }, size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(node => ({
+        ...middlewareHoldingToAssetHolding(node, context),
+        nftCount: new BigNumber(node.nftCount),
+      })),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
+  }
+
+  /**
    * Retrieve the fungible Assets held by this Identity, with the amount held of each
    *
    * @param opts.heldNow - exclude Assets the Identity has transferred away in full. The indexer
@@ -712,6 +842,40 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
     });
 
     return assembleResult(venueIds);
+  }
+
+  /**
+   * Retrieve a page of the Venues this Identity owns, with what a list needs to show about each,
+   *   newest first by default
+   *
+   * @param opts.orderBy - order of the results
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   */
+  public async getVenueSummaries(
+    opts: MiddlewarePaginationOptions & { orderBy?: VenuesOrderBy | VenuesOrderBy[] } = {}
+  ): Promise<ResultSet<VenueSummary>> {
+    const { did, context } = this;
+    const { size, start, orderBy } = opts;
+
+    const {
+      data: {
+        venues: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'venues'>>(
+      venuesQuery({ ownerId: did }, size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(node => middlewareVenueToVenueSummary(node, context)),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
   }
 
   /**
@@ -1006,10 +1170,95 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
   }
 
   /**
+   * Retrieve every Ballot that is open and that this Identity can vote in but has not, the first to
+   *   close first. Those it is not targeted by, or has no voting power in, are left out
+   *
+   * @param opts.includeVoted - also the ones it has voted in, since a vote can be changed for as long
+   *   as the Ballot is open. Defaults to false
+   *
+   * @note uses the middleware V2, and reads the voting power from the chain
+   */
+  public async getPendingBallots(opts: { includeVoted?: boolean } = {}): Promise<OpenBallot[]> {
+    const { context, did } = this;
+    const { includeVoted } = opts;
+    const now = new Date().toISOString();
+
+    const nodes = await queryAllMiddlewarePages(
+      context,
+      (size, start) => openBallotsQuery({ identityId: did, now, includeVoted }, size, start),
+      'corporateBallots'
+    );
+
+    const ballots = nodes
+      // the middleware has no Corporate Action for a Ballot when it did not index its creation
+      .filter(({ corporateAction }) => corporateAction)
+      .map(node => {
+        const { asset, corporateAction } = node as Ensured<
+          MiddlewareCorporateBallot,
+          'asset' | 'corporateAction'
+        >;
+        const { localId } = corporateAction;
+        const assetSummary = middlewareAssetToAssetSummary(asset, context);
+
+        return {
+          ballot: new CorporateBallot(
+            {
+              id: new BigNumber(localId),
+              assetId: assetSummary.asset.id,
+              ...middlewareCorporateActionToCorporateActionParams(corporateAction, context),
+            },
+            context
+          ),
+          details: middlewareBallotToCorporateBallotDetails(node),
+          assetSummary,
+          hasVoted: node.votes.totalCount > 0,
+        };
+      })
+      .filter(({ ballot: { targets } }) =>
+        xor(
+          targets.identities.some(identity => identity.isEqual(this)),
+          targets.treatment === TargetTreatment.Exclude
+        )
+      );
+
+    const powers = await Promise.all(ballots.map(({ ballot }) => this.getVotingPower(ballot)));
+
+    return ballots
+      .map((row, index) => ({ ...row, votingPower: powers[index]! }))
+      .filter(({ votingPower }) => votingPower.gt(0));
+  }
+
+  /**
+   * @hidden
+   *
+   * What this Identity can vote with in a Ballot. The chain uses the balance at the record date, or
+   *   the current one for as long as its Checkpoint does not exist
+   *
+   * @note zero if the Corporate Action was removed and the middleware has not processed that yet
+   */
+  private async getVotingPower(ballot: CorporateBallot): Promise<BigNumber> {
+    let checkpoint;
+
+    try {
+      checkpoint = await ballot.checkpoint();
+    } catch (err) {
+      if (err instanceof PolymeshError && err.code === ErrorCode.DataUnavailable) {
+        return new BigNumber(0);
+      }
+
+      throw err;
+    }
+
+    return checkpoint instanceof Checkpoint
+      ? checkpoint.balance({ identity: this })
+      : this.getAssetBalance({ assetId: ballot.asset.id });
+  }
+
+  /**
    * Retrieve the staking rewards the chain has paid to the stash Accounts of this Identity, a page
    *   at a time. A reward counts for the Identity the stash had when it was paid
    *
-   * @param opts - the era and the validator to keep the rewards of, the page and the order, newest
+   * @param opts - the eras and the validator to keep the rewards of, the page and the order, newest
    *   first by default: see `StakingRewardsOptions`
    *
    * @note uses the middleware V2
@@ -1017,6 +1266,21 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
    */
   public getStakingRewards(opts: StakingRewardsOptions = {}): Promise<ResultSet<StakingReward>> {
     return getStakingRewards(this.context, { identityId: this.did }, opts);
+  }
+
+  /**
+   * Add up the staking rewards the chain has paid to the stash Accounts of this Identity, in all and
+   *   by era and validator. A reward counts for the Identity the stash had when it was paid
+   *
+   * @param opts.eras - only the rewards for the eras in this range
+   * @param opts.validator - only the rewards of this validator's payouts
+   *
+   * @note uses the middleware V2
+   */
+  public getStakingRewardTotals(
+    opts: Pick<StakingRewardsOptions, 'eras' | 'validator'> = {}
+  ): Promise<StakingRewardTotals> {
+    return getStakingRewardTotals(this.context, { identityId: this.did }, opts);
   }
 
   /**
@@ -1356,6 +1620,66 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
     { requirement: ReceiverAffirmationRequirement },
     void
   >;
+
+  /**
+   * Retrieve a page of the MultiSigs this Identity created or is the admin of, with what a list
+   *   needs to show about each, newest first by default
+   *
+   * @param opts.orderBy - order of the results
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   *
+   * @note uses the middlewareV2, except for the admin and the payer, which are read from the chain
+   * @note supports pagination
+   * @note only the Identity that created a MultiSig can be its payer, so this covers every MultiSig
+   *   that {@link getMultiSigSigners} finds, and also those this Identity created and no longer
+   *   pays for
+   */
+  public async getMultiSigs(
+    opts: MiddlewarePaginationOptions & { orderBy?: MultiSigsOrderBy | MultiSigsOrderBy[] } = {}
+  ): Promise<ResultSet<MultiSigSummary>> {
+    const {
+      did,
+      context,
+      context: {
+        polymeshApi: {
+          query: { multiSig },
+        },
+      },
+    } = this;
+    const { size, start, orderBy } = opts;
+
+    const {
+      data: {
+        multiSigs: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'multiSigs'>>(
+      multiSigsQuery({ identityId: did }, size, start, orderBy)
+    );
+
+    const rawAddresses = nodes.map(({ accountId }) => stringToAccountId(accountId, context));
+    const [rawAdmins, rawPayers] = nodes.length
+      ? await Promise.all([
+          multiSig.adminDid.multi(rawAddresses),
+          multiSig.payingDid.multi(rawAddresses),
+        ])
+      : [[], []];
+
+    const toIdentity = (rawDid: Option<PolymeshPrimitivesIdentityId>): Identity | null =>
+      rawDid.isSome ? new Identity({ did: identityIdToString(rawDid.unwrap()) }, context) : null;
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map((node, index) => ({
+        ...middlewareMultiSigToMultiSigSummary(node, context),
+        admin: toIdentity(rawAdmins[index]!),
+        payer: toIdentity(rawPayers[index]!),
+      })),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
+  }
 
   /**
    * Returns the list of MultiSig accounts along with their signatories this identity has responsibility for.

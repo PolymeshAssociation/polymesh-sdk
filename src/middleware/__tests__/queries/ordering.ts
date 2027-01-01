@@ -1,7 +1,12 @@
 import BigNumber from 'bignumber.js';
 import { print } from 'graphql';
 
-import { assetTransactionQuery, holdingsQuery } from '~/middleware/queries/assets';
+import {
+  assetTransactionQuery,
+  fungibleHoldersQuery,
+  holdingsQuery,
+  nftCollectionHolders,
+} from '~/middleware/queries/assets';
 import { authorizationsQuery } from '~/middleware/queries/authorizations';
 import { customClaimTypeQuery } from '~/middleware/queries/claims';
 import { distributionPaymentsQuery } from '~/middleware/queries/distributions';
@@ -14,15 +19,19 @@ import { extrinsicsByArgs } from '~/middleware/queries/extrinsics';
 import { multiSigProposalsQuery } from '~/middleware/queries/multisigs';
 import { polyxTransactionsQuery } from '~/middleware/queries/polyxTransactions';
 import { instructionAffirmationsQuery } from '~/middleware/queries/settlements';
+import { erasQuery } from '~/middleware/queries/staking';
 import { investmentsQuery } from '~/middleware/queries/stos';
 import {
   AssetAgentActionsOrderBy,
   AssetAgentHistoriesOrderBy,
+  AssetHoldersOrderBy,
   AssetTransactionsOrderBy,
   AuthorizationsOrderBy,
   DistributionPaymentsOrderBy,
+  ErasOrderBy,
   EventIdEnum,
   EventsOrderBy,
+  ExtrinsicsOrderBy,
   HoldingsOrderBy,
   InstructionAffirmationsOrderBy,
   InvestmentsOrderBy,
@@ -311,4 +320,46 @@ describe('queries that read newest first', () => {
       expect(build(`${column}_DESC`)).toContain(`orderBy: [${column}_DESC, ${unique}_DESC]`);
     }
   );
+});
+
+/**
+ * The SDK adds `CREATED_AT_*` to every ordering enum, and the indexer rejects it
+ */
+describe('ordering by creation', () => {
+  const newest = 'CREATED_AT_DESC';
+
+  it.each<[string, string, string]>([
+    [
+      'fungibleHoldersQuery',
+      print(
+        fungibleHoldersQuery(assetId, undefined, undefined, newest as AssetHoldersOrderBy).query
+      ),
+      'CREATED_EVENT_ID_DESC, IDENTITY_ID_DESC',
+    ],
+    [
+      'nftCollectionHolders',
+      print(
+        nftCollectionHolders(assetId, undefined, undefined, newest as AssetHoldersOrderBy).query
+      ),
+      'CREATED_EVENT_ID_DESC',
+    ],
+    [
+      'erasQuery',
+      print(erasQuery({}, undefined, undefined, newest as ErasOrderBy).query),
+      'ERA_INDEX_DESC',
+    ],
+    [
+      'eventsByArgs',
+      print(eventsByArgs(eventType, undefined, undefined, newest as EventsOrderBy).query),
+      'ID_DESC',
+    ],
+    [
+      'extrinsicsByArgs',
+      print(extrinsicsByArgs({}, undefined, undefined, newest as ExtrinsicsOrderBy).query),
+      'ID_DESC',
+    ],
+  ])('%s should order by what the indexer has', (_name, query, order) => {
+    expect(query).toContain(`orderBy: [${order}`);
+    expect(query).not.toContain('CREATED_AT');
+  });
 });

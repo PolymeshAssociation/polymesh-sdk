@@ -52,7 +52,9 @@ import {
   assembleHolderBalance,
   balanceEntriesByAssetId,
   createProcedureMethod,
+  getHolderBalances,
   getIdentity,
+  groupHeldNfts,
   requestPaginated,
   toHumanReadable,
 } from '~/utils/internal';
@@ -252,11 +254,13 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
     // absent before Polymesh 8.1.1, where nothing can be frozen
     const frozenAssets = asOptionalApi(portfolio.portfolioFrozenAssets);
 
-    const [exists, rawTotals, rawLocked, rawFrozen] = await Promise.all([
+    const [exists, balances] = await Promise.all([
       this.exists(),
-      portfolio.portfolioAssetBalances.multi(keys),
-      portfolio.portfolioLockedAssets.multi(keys),
-      frozenAssets?.multi(keys) ?? [],
+      getHolderBalances(requestedAssets, keys, {
+        totals: portfolio.portfolioAssetBalances,
+        locked: portfolio.portfolioLockedAssets,
+        frozen: frozenAssets,
+      }),
     ]);
 
     if (!exists) {
@@ -266,16 +270,7 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
       });
     }
 
-    return requestedAssets.map((asset, index) => {
-      const frozen = rawFrozen[index];
-
-      return assembleHolderBalance(
-        asset,
-        balanceToBigNumber(rawTotals[index]!),
-        balanceToBigNumber(rawLocked[index]!),
-        frozen ? balanceToBigNumber(frozen) : new BigNumber(0)
-      );
-    });
+    return balances;
   }
 
   /**
@@ -339,6 +334,108 @@ export abstract class Portfolio extends Entity<UniqueIdentifiers, HumanReadable>
         frozenByAsset[assetId] ?? new BigNumber(0)
       );
     });
+  }
+
+  /**
+   * Retrieve a page of the balances of the fungible Assets in this Portfolio
+   *
+   * @param paginationOpts.size - page size
+   * @param paginationOpts.start - key to start the page from
+   *
+   * @note supports pagination
+   * @note the order is the chain's own, and has no meaning. For a list ordered by name, use
+   *   the holdings the middleware keeps
+   */
+  public async getAssetBalancesPage(
+    paginationOpts: PaginationOptions
+  ): Promise<ResultSet<PortfolioBalance>> {
+    const {
+      owner: { did },
+      _id: portfolioId,
+      context: {
+        polymeshApi: {
+          query: { portfolio },
+        },
+      },
+      context,
+    } = this;
+
+    const rawPortfolioId = portfolioIdToMeshPortfolioId({ did, number: portfolioId }, context);
+    // absent before Polymesh 8.1.1, where nothing can be frozen
+    const frozenAssets = asOptionalApi(portfolio.portfolioFrozenAssets);
+
+    const [exists, { entries, lastKey: next }] = await Promise.all([
+      this.exists(),
+      requestPaginated(portfolio.portfolioAssetBalances, { arg: rawPortfolioId, paginationOpts }),
+    ]);
+
+    if (!exists) {
+      throw new PolymeshError({ code: ErrorCode.DataUnavailable, message: notExistsMessage });
+    }
+
+    return {
+      data: await getHolderBalances(
+        entries.map(
+          ([{ args }]) => new FungibleAsset({ assetId: assetIdToString(args[1]) }, context)
+        ),
+        entries.map(([{ args }]) => tuple(rawPortfolioId, args[1])),
+        {
+          totals: entries.map(([, balance]) => balance),
+          locked: portfolio.portfolioLockedAssets,
+          frozen: frozenAssets,
+        }
+      ),
+      next,
+    };
+  }
+
+  /**
+   * Retrieve a page of the NFTs held in this Portfolio, grouped by collection
+   *
+   * @param paginationOpts.size - how many NFTs to read
+   * @param paginationOpts.start - key to start the page from
+   *
+   * @note supports pagination
+   * @note the page is made of NFTs, not of collections. The last collection of a page can continue on
+   *   the next one, and its `total` is how many of its NFTs are on this page
+   */
+  public async getCollectionsPage(
+    paginationOpts: PaginationOptions
+  ): Promise<ResultSet<PortfolioCollection>> {
+    const {
+      owner: { did },
+      _id: portfolioId,
+      context: {
+        polymeshApi: {
+          query: { portfolio },
+        },
+      },
+      context,
+    } = this;
+
+    const rawPortfolioId = portfolioIdToMeshPortfolioId({ did, number: portfolioId }, context);
+
+    const [exists, { entries, lastKey: next }] = await Promise.all([
+      this.exists(),
+      requestPaginated(portfolio.portfolioNFT, { arg: rawPortfolioId, paginationOpts }),
+    ]);
+
+    if (!exists) {
+      throw new PolymeshError({ code: ErrorCode.DataUnavailable, message: notExistsMessage });
+    }
+
+    const lockStatuses = entries.length
+      ? await portfolio.portfolioLockedNFT.multi(
+          entries.map(([{ args }]) => tuple(rawPortfolioId, tuple(args[1], args[2])))
+        )
+      : [];
+
+    const held = entries.map(([{ args }], index) => ({
+      nft: new Nft({ id: u64ToBigNumber(args[2]), assetId: assetIdToString(args[1]) }, context),
+      isLocked: boolToBoolean(lockStatuses[index]!),
+    }));
+
+    return { data: groupHeldNfts(held, context), next };
   }
 
   /**

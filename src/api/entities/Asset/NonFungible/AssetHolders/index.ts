@@ -1,10 +1,11 @@
 import BigNumber from 'bignumber.js';
 
 import { Identity, Namespace } from '~/internal';
-import { nftCollectionHolders } from '~/middleware/queries/assets';
-import { Query } from '~/middleware/types';
+import { holdingsQuery, nftCollectionHolders } from '~/middleware/queries/assets';
+import { AssetHoldersOrderBy, HoldingsOrderBy, Query } from '~/middleware/types';
 import {
   AssetHolderLike,
+  CollectionHolding,
   IdentityHeldNfts,
   MiddlewarePaginationOptions,
   NftCollection,
@@ -12,6 +13,7 @@ import {
   ResultSet,
 } from '~/types';
 import { Ensured } from '~/types/utils';
+import { middlewareHoldingToAssetHolding } from '~/utils/conversion';
 import { calculateNextKey, getAssetIdForMiddleware, getHolderFreezeStatus } from '~/utils/internal';
 
 /**
@@ -21,17 +23,24 @@ export class AssetHolders extends Namespace<NftCollection> {
   /**
    * Retrieve the Identities holding NFTs of this collection, with how many each holds
    *
+   * @param opts.orderBy - how to order the results. `AssetHoldersOrderBy.NftCountDesc` puts the
+   *   largest holder first. Defaults to the order of the Identities' DIDs, descending
+   *
    * @note uses the middlewareV2
    * @note supports pagination
    * @note `identity.getHeldNftsOfCollection` lists the NFTs a holder holds
    */
-  public async get(opts: MiddlewarePaginationOptions): Promise<ResultSet<IdentityHeldNfts>> {
+  public async get(
+    opts: MiddlewarePaginationOptions & {
+      orderBy?: AssetHoldersOrderBy | AssetHoldersOrderBy[];
+    }
+  ): Promise<ResultSet<IdentityHeldNfts>> {
     const {
       context,
       parent: { id: assetId },
     } = this;
 
-    const { size, start } = opts;
+    const { size, start, orderBy } = opts;
 
     const middlewareAssetId = await getAssetIdForMiddleware(assetId, context);
 
@@ -40,7 +49,7 @@ export class AssetHolders extends Namespace<NftCollection> {
         assetHolders: { totalCount, nodes },
       },
     } = await context.queryMiddleware<Ensured<Query, 'assetHolders'>>(
-      nftCollectionHolders(middlewareAssetId, size, start)
+      nftCollectionHolders(middlewareAssetId, size, start, orderBy)
     );
 
     const data = nodes.map(({ identityId, nftCount }) => ({
@@ -55,6 +64,48 @@ export class AssetHolders extends Namespace<NftCollection> {
       count: new BigNumber(totalCount),
       next,
     };
+  }
+
+  /**
+   * Retrieve, a page at a time, each portfolio and Account that holds NFTs of this collection, with
+   *   how many it holds. `get` gives each Identity's total instead
+   *
+   * @param opts.orderBy - how to order the results. Defaults to the largest holder first. The
+   *   read's own unique key is appended to whatever is passed, so paging cannot repeat or skip a row
+   * @param opts.frozenOnly - only the holders that are frozen
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   * @note a holder that holds nothing is left out, unless it is frozen
+   */
+  public async getHoldings(
+    opts: MiddlewarePaginationOptions & {
+      orderBy?: HoldingsOrderBy | HoldingsOrderBy[];
+      frozenOnly?: boolean;
+    } = {}
+  ): Promise<ResultSet<CollectionHolding>> {
+    const { context, parent } = this;
+    const { size, start, orderBy = HoldingsOrderBy.NftCountDesc, frozenOnly } = opts;
+
+    const assetId = await getAssetIdForMiddleware(parent, context);
+
+    const {
+      data: {
+        holdings: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'holdings'>>(
+      holdingsQuery({ assetId, frozenOnly }, size, start, orderBy)
+    );
+
+    const data = nodes.map(node => {
+      const { holder, identity, frozenSince } = middlewareHoldingToAssetHolding(node, context);
+
+      return { holder, identity, frozenSince, nftCount: new BigNumber(node.nftCount) };
+    });
+
+    const count = new BigNumber(totalCount);
+
+    return { data, next: calculateNextKey(count, data.length, start), count };
   }
 
   /**

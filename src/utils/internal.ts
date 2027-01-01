@@ -27,7 +27,7 @@ import { stringUpperFirst, u8aToString } from '@polkadot/util';
 import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import BigNumber from 'bignumber.js';
 import stringify from 'json-stable-stringify';
-import { differenceWith, flatMap, isEqual, mapValues, noop, padEnd, uniq } from 'lodash';
+import { chunk, differenceWith, flatMap, isEqual, mapValues, noop, padEnd, uniq, uniqBy } from 'lodash';
 import { coerce, lt, major, satisfies } from 'semver';
 
 import { CorporateBallotDetails } from '~/api/entities/CorporateBallot/types';
@@ -51,6 +51,7 @@ import {
   Asset,
   AssetHolderLike,
   AssetStat,
+  AssetSummary,
   AttestPrimaryKeyRotationAuthorizationData,
   Authorization,
   AuthorizationRequest,
@@ -76,6 +77,7 @@ import {
   PaginationOptions,
   PermissionedAccount,
   PortfolioBalance,
+  PortfolioCollection,
   ProcedureAuthorizationStatus,
   ProcedureMethod,
   ProcedureOpts,
@@ -110,6 +112,7 @@ import {
   CONFIDENTIAL_ASSETS_SUPPORTED_CALL,
   MAX_META_LENGTH,
   MAX_MIDDLEWARE_PAGE_SIZE,
+  MAX_PAGE_SIZE,
   MAX_TICKER_LENGTH,
   MINIMUM_SQ_VERSION,
   PRIVATE_SUPPORTED_SPEC_SEMVER,
@@ -122,9 +125,11 @@ import {
   assetHolderLikeToAssetHolderId,
   assetIdToString,
   assetToMeshAssetId,
+  assetTypeToKnownOrId,
   balanceToBigNumber,
   bigNumberToU32,
   boolToBoolean,
+  bytesToString,
   claimIssuerToMeshClaimIssuer,
   corporateActionIdentifierToCaId,
   identityIdToString,
@@ -1343,6 +1348,64 @@ export function assembleHolderBalance(
 /**
  * @hidden
  *
+ * Read a storage map at any number of keys. A `.multi` read takes at most `MAX_PAGE_SIZE` of them, so
+ *   more are split over several
+ *
+ * @param readKeys - reads the values of the keys it is given with `.multi`
+ *
+ * @returns the values in the order of the keys. Nothing is requested if there are none
+ */
+export async function readMulti<Key, Value>(
+  readKeys: (keys: Key[]) => Promise<Value[]>,
+  keys: Key[]
+): Promise<Value[]> {
+  const values = await Promise.all(
+    chunk(keys, MAX_PAGE_SIZE.toNumber()).map(keyChunk => readKeys(keyChunk))
+  );
+
+  return values.flat();
+}
+
+/**
+ * @hidden
+ *
+ * Read the balances of a holder at a known set of storage keys, one for each Asset
+ *
+ * @param storage.totals - what the holder has of each Asset, or where to read it
+ * @param storage.frozen - absent before Polymesh 8.1.1, where nothing can be frozen
+ */
+export async function getHolderBalances<Key>(
+  assets: FungibleAsset[],
+  keys: Key[],
+  storage: {
+    totals: u128[] | { multi: (keys: Key[]) => Promise<u128[]> };
+    locked: { multi: (keys: Key[]) => Promise<u128[]> };
+    frozen: { multi: (keys: Key[]) => Promise<u128[]> } | undefined;
+  }
+): Promise<PortfolioBalance[]> {
+  const { totals, locked, frozen } = storage;
+
+  const [rawTotals, rawLocked, rawFrozen] = await Promise.all([
+    Array.isArray(totals) ? totals : readMulti(rawKeys => totals.multi(rawKeys), keys),
+    readMulti(rawKeys => locked.multi(rawKeys), keys),
+    frozen ? readMulti(rawKeys => frozen.multi(rawKeys), keys) : [],
+  ]);
+
+  return assets.map((asset, index) => {
+    const frozenAmount = rawFrozen[index];
+
+    return assembleHolderBalance(
+      asset,
+      balanceToBigNumber(rawTotals[index]!),
+      balanceToBigNumber(rawLocked[index]!),
+      frozenAmount ? balanceToBigNumber(frozenAmount) : new BigNumber(0)
+    );
+  });
+}
+
+/**
+ * @hidden
+ *
  * Type a chain API member as possibly absent
  *
  * The augmented types describe the newest runtime the SDK supports, so a storage entry or extrinsic
@@ -1400,6 +1463,33 @@ export async function getHolderFreezeStatus(
     isFrozen: rawIsFrozen ? boolToBoolean(rawIsFrozen) : false,
     frozen: rawFrozen ? balanceToBigNumber(rawFrozen) : new BigNumber(0),
   };
+}
+
+/**
+ * @hidden
+ *
+ * Group NFTs by the collection they belong to, in the order the collections come up
+ */
+export function groupHeldNfts(
+  held: { nft: Nft; isLocked: boolean }[],
+  context: Context
+): PortfolioCollection[] {
+  const grouped = new Map<string, PortfolioCollection>();
+
+  held.forEach(({ nft, isLocked }) => {
+    const assetId = nft.collection.id;
+    const group = grouped.get(assetId) ?? {
+      collection: new NftCollection({ assetId }, context),
+      free: [],
+      locked: [],
+      total: new BigNumber(0),
+    };
+
+    (isLocked ? group.locked : group.free).push(nft);
+    grouped.set(assetId, { ...group, total: group.total.plus(1) });
+  });
+
+  return [...grouped.values()];
 }
 
 /**
@@ -2300,6 +2390,109 @@ export function assembleAssetQuery(
       return new FungibleAsset({ assetId }, context);
     }
   });
+}
+
+/**
+ * @hidden
+ *
+ * Read the summaries of many Assets from the chain, with one request for each kind of data rather
+ *   than for each Asset
+ *
+ * @returns the summaries in the order of the Assets, with `null` for one that does not exist
+ */
+export async function getAssetSummaries(
+  assets: (string | BaseAsset)[],
+  context: Context
+): Promise<(AssetSummary | null)[]> {
+  const {
+    polymeshApi: {
+      query: { asset: assetQuery, nft },
+    },
+  } = context;
+
+  const isTicker = (asset: string | BaseAsset): asset is string =>
+    typeof asset === 'string' && !isUuid(asset) && !isHexUuid(asset);
+
+  const tickers = [...new Set(assets.filter(isTicker))];
+  tickers.forEach(ticker => assertTickerValid(ticker));
+  const tickerIds = await readMulti(
+    keys => assetQuery.tickerAssetId.multi(keys),
+    tickers.map(ticker => stringToTicker(ticker, context))
+  );
+  const idByTicker = new Map(
+    tickerIds.map((id, index) => [tickers[index], id.isSome ? assetIdToString(id.unwrap()) : null])
+  );
+
+  const requested = assets.map(asset => {
+    if (typeof asset !== 'string') {
+      return asset.id;
+    }
+
+    return isTicker(asset) ? idByTicker.get(asset) ?? null : asUuid(asset);
+  });
+  const assetIds = [...new Set(requested.filter((id): id is string => id !== null))];
+
+  if (!assetIds.length) {
+    return requested.map(() => null);
+  }
+
+  const rawIds = assetIds.map(id => stringToAssetId(id, context));
+  const [details, names, rawTickers, frozen, nftCounts] = await Promise.all([
+    readMulti(keys => assetQuery.assets.multi(keys), rawIds),
+    readMulti(keys => assetQuery.assetNames.multi(keys), rawIds),
+    readMulti(keys => assetQuery.assetIdTicker.multi(keys), rawIds),
+    readMulti(keys => assetQuery.frozen.multi(keys), rawIds),
+    readMulti(keys => nft.nfTsInCollection.multi(keys), rawIds),
+  ]);
+
+  const types = details.map(detail =>
+    detail.isSome ? assetTypeToKnownOrId(detail.unwrap().assetType).value : null
+  );
+  const customIds = uniqBy(
+    types.filter((type): type is BigNumber => BigNumber.isBigNumber(type)),
+    id => id.toString()
+  );
+  const customNames = await readMulti(
+    keys => assetQuery.customTypes.multi(keys),
+    customIds.map(id => bigNumberToU32(id, context))
+  );
+  const customNameById = new Map(
+    customNames.map((name, index) => [customIds[index]!.toString(), bytesToString(name)])
+  );
+
+  const summaries = new Map<string, AssetSummary>();
+  details.forEach((detail, index) => {
+    const type = types[index];
+
+    if (detail.isNone || !type) {
+      return;
+    }
+
+    const assetId = assetIds[index]!;
+    const { totalSupply, divisible, ownerDid, assetType } = detail.unwrap();
+    const nonFungible = assetType.isNonFungible;
+    const name = names[index]!;
+    const rawTicker = rawTickers[index]!;
+
+    summaries.set(assetId, {
+      asset: nonFungible
+        ? new NftCollection({ assetId }, context)
+        : new FungibleAsset({ assetId }, context),
+      name: name.isSome ? bytesToString(name.unwrap()) : '',
+      ticker: rawTicker.isSome ? tickerToString(rawTicker.unwrap()) : null,
+      assetType: BigNumber.isBigNumber(type) ? customNameById.get(type.toString())! : type,
+      nonFungible,
+      isDivisible: boolToBoolean(divisible),
+      isFrozen: boolToBoolean(frozen[index]!),
+      owner: new Identity({ did: identityIdToString(ownerDid) }, context),
+      // the chain keeps no supply for a collection
+      totalSupply: nonFungible
+        ? u64ToBigNumber(nftCounts[index]!)
+        : balanceToBigNumber(totalSupply),
+    });
+  });
+
+  return requested.map(id => (id && summaries.get(id)) || null);
 }
 
 /**

@@ -14,8 +14,12 @@ import {
   PolymeshError,
   toggleNftOperator,
 } from '~/internal';
-import { assetQuery, assetTransactionQuery } from '~/middleware/queries/assets';
-import { AssetTransactionsOrderBy, Query } from '~/middleware/types';
+import {
+  assetQuery,
+  assetTransactionQuery,
+  collectionNftsQuery,
+} from '~/middleware/queries/assets';
+import { AssetTransactionsOrderBy, NftsOrderBy, Query } from '~/middleware/types';
 import {
   AccountLike,
   AssetDetails,
@@ -30,6 +34,7 @@ import {
   MiddlewarePaginationOptions,
   NftControllerTransferParams,
   NftOperatorParams,
+  NftWithHolder,
   ProcedureMethod,
   ResultSet,
   SubCallback,
@@ -46,6 +51,7 @@ import {
   middlewareAssetTransactionToHistoricTransaction,
   middlewareAssetTransactionToNfts,
   middlewareEventToEventIdentifier,
+  middlewareHoldingToAssetHolding,
   stringToAccountId,
   u64ToBigNumber,
 } from '~/utils/conversion';
@@ -358,6 +364,67 @@ export class NftCollection extends BaseAsset {
     }
 
     return nft;
+  }
+
+  /**
+   * Retrieve the NFTs of this collection a page at a time, with the portfolio or Account that holds
+   *   each
+   *
+   * @param opts.holder - only the NFTs in this Account or portfolio. A DID or an Identity stands for
+   *   its default portfolio, as everywhere a holder is passed
+   * @param opts.identity - only the NFTs of this Identity, in any of its portfolios and Accounts
+   * @param opts.orderBy - how to order the results. Defaults to the ID of the NFT. The read's own
+   *   unique key is appended to whatever is passed, so paging cannot repeat or skip a row
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   * @note redeemed NFTs are left out
+   */
+  public async getNfts(
+    opts: MiddlewarePaginationOptions & {
+      holder?: AssetHolderLike;
+      identity?: string | Identity;
+      orderBy?: NftsOrderBy | NftsOrderBy[];
+    } = {}
+  ): Promise<ResultSet<NftWithHolder>> {
+    const { id, context } = this;
+    const { size, start, orderBy, holder: heldBy, identity: ownedBy } = opts;
+
+    const assetId = await getAssetIdForMiddleware(id, context);
+
+    const {
+      data: {
+        nfts: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'nfts'>>(
+      collectionNftsQuery(
+        {
+          assetId,
+          ...(ownedBy && { identityId: asDid(ownedBy) }),
+          ...(heldBy && assetHolderLikeToMiddlewareHolder(heldBy, context)),
+        },
+        size,
+        start,
+        orderBy
+      )
+    );
+
+    const data = nodes.map(({ nftId, holding }) => {
+      // only a redeemed NFT has no holding, and those are filtered out
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+      const { holder, identity, frozenSince } = middlewareHoldingToAssetHolding(holding!, context);
+
+      return {
+        nft: new Nft({ id: new BigNumber(nftId), assetId: id }, context),
+        holder,
+        identity,
+        frozenSince,
+      };
+    });
+
+    const count = new BigNumber(totalCount);
+
+    return { data, next: calculateNextKey(count, data.length, start), count };
   }
 
   /**

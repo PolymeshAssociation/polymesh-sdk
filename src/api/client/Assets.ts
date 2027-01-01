@@ -16,12 +16,16 @@ import {
   TickerReservation,
   transferFunds,
 } from '~/internal';
+import { assetsQuery } from '~/middleware/queries/assets';
+import { AssetsOrderBy, Query } from '~/middleware/types';
 import {
   Asset,
+  AssetSummary,
   CreateAssetWithTickerParams,
   CreateNftCollectionParams,
   ErrorCode,
   GlobalMetadataKey,
+  MiddlewarePaginationOptions,
   PaginationOptions,
   ProcedureMethod,
   RegisterCustomAssetTypeParams,
@@ -33,10 +37,12 @@ import {
   TransferFundsParams,
   UnsubCallback,
 } from '~/types';
+import { Ensured } from '~/types/utils';
 import {
   assetIdToString,
   bytesToString,
   meshMetadataSpecToMetadataSpec,
+  middlewareAssetToAssetSummary,
   stringToIdentityId,
   tickerToString,
   u8ToBigNumber,
@@ -48,8 +54,10 @@ import {
   asAsset,
   assembleAssetQuery,
   asUuid,
+  calculateNextKey,
   createProcedureMethod,
   getAssetIdForTicker,
+  getAssetSummaries,
   getDid,
   isPrintableAscii,
   requestPaginated,
@@ -445,8 +453,57 @@ export class Assets {
   }
 
   /**
+   * Search the Assets, or list them all, with what a list needs to show about each
+   *
+   * @param opts.search - only the Assets with this text in their name or ticker, in any case
+   * @param opts.orderBy - how to order the results. Defaults to the Asset's name. The read's own
+   *   unique key is appended to whatever is passed, so that paging cannot repeat or skip a row
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   */
+  public async search(
+    opts: MiddlewarePaginationOptions & {
+      search?: string;
+      orderBy?: AssetsOrderBy | AssetsOrderBy[];
+    } = {}
+  ): Promise<ResultSet<AssetSummary>> {
+    const { context } = this;
+    const { search, size, start, orderBy } = opts;
+
+    const {
+      data: {
+        assets: { nodes, totalCount },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'assets'>>(
+      assetsQuery({ search }, size, start, orderBy)
+    );
+
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: nodes.map(node => middlewareAssetToAssetSummary(node, context)),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
+  }
+
+  /**
+   * Retrieve the summaries of many Assets at once, from the chain
+   *
+   * @param args.assets - the Assets, or their Asset IDs or tickers
+   *
+   * @returns the summaries in the order the Assets were passed, with `null` for an Asset ID or a
+   *   ticker that no Asset has
+   */
+  public getSummaries(args: { assets: (string | Asset)[] }): Promise<(AssetSummary | null)[]> {
+    return getAssetSummaries(args.assets, this.context);
+  }
+
+  /**
    * Retrieve all the Assets on chain
    *
+   * @note `search` also gives a count, an order and what a list needs to show
    * @note supports pagination
    */
   public async get(paginationOpts?: PaginationOptions): Promise<ResultSet<Asset>> {

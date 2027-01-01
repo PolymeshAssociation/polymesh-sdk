@@ -4,6 +4,7 @@ import { when } from 'jest-when';
 
 import { Subsidies } from '~/api/entities/Subsidies';
 import { Context } from '~/internal';
+import { subsidiesQuery } from '~/middleware/queries/subsidies';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { Mocked } from '~/testUtils/types';
 import { Account, SubsidyWithAllowance, UnsubCallback } from '~/types';
@@ -157,6 +158,38 @@ describe('Subsidies Class', () => {
       expect(result).toEqual(fakeResult);
       // without the address, the Context falls back to the signing Account
       expect(context.getPendingSubsidies).toHaveBeenCalledWith(address);
+    });
+  });
+
+  describe('method: getBeneficiarySummaries', () => {
+    it('should list the Subsidies the Account pays for or has offered', async () => {
+      const createdEvent = {
+        eventIdx: 1,
+        block: { blockId: 5, hash: '0x05', datetime: '2026-01-01T00:00:00' },
+      };
+      const node = { payingAccountId: address, beneficiaryAccountId: 'someone', createdEvent };
+
+      dsMockUtils.createApolloQueryMock(subsidiesQuery({ payingAccountId: address }), {
+        subsidies: {
+          totalCount: 2,
+          nodes: [
+            { ...node, allowance: '5000000', totalDebited: '1000000', isAccepted: true },
+            { ...node, allowance: '7000000', totalDebited: null, isAccepted: false },
+          ],
+        },
+      });
+
+      const { data, next, count } = await subsidies.getBeneficiarySummaries();
+
+      expect(
+        data.map(({ allowance, totalPaid, isAccepted }) => [allowance, totalPaid, isAccepted])
+      ).toEqual([
+        [new BigNumber(5), new BigNumber(1), true],
+        [new BigNumber(7), null, false],
+      ]);
+      expect(data[0]!.subsidy.beneficiary.address).toBe('someone');
+      expect(next).toBeNull();
+      expect(count).toEqual(new BigNumber(2));
     });
   });
 });

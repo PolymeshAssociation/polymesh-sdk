@@ -12,6 +12,7 @@ import {
   MultiSigProposalsOrderBy,
   MultiSigProposalVote,
   MultiSigProposalVotesOrderBy,
+  MultiSigsOrderBy,
 } from '~/middleware/types';
 import { MultiSigProposalStatusEnum } from '~/middleware/typesV1';
 import { ProposalStatus } from '~/types';
@@ -108,6 +109,10 @@ export function multiSigProposalVotesQuery(
 export interface MultiSigProposalsFilters {
   multisigId: string;
   /**
+   * only the proposal with this number
+   */
+  proposalId?: number | undefined;
+  /**
    * only the proposals in one of these statuses. None, or an empty list, reads every proposal
    */
   status?: ProposalStatus[] | undefined;
@@ -142,14 +147,14 @@ const closedProposalStatuses: Partial<Record<ProposalStatus, MultiSigProposalSta
 function createMultiSigProposalsFilter(filters: MultiSigProposalsFilters): {
   args: string;
   filter: string;
-  variables: { statuses?: string[]; now?: string };
+  variables: { proposalId?: number; statuses?: string[]; now?: string };
 } {
-  const { status = [], now = new Date() } = filters;
+  const { proposalId, status = [], now = new Date() } = filters;
   const asked = new Set(status);
 
   const args = ['$multisigId: String!', '$start: Int', '$size: Int'];
   const branches: string[] = [];
-  const variables: { statuses?: string[]; now?: string } = {};
+  const variables: { proposalId?: number; statuses?: string[]; now?: string } = {};
 
   const isOpenAsked = asked.has(ProposalStatus.Active);
   const isExpiredAsked = asked.has(ProposalStatus.Expired);
@@ -179,10 +184,17 @@ function createMultiSigProposalsFilter(filters: MultiSigProposalsFilters): {
   }
 
   const statusFilter = branches.length ? `, or: [ ${branches.join(', ')} ]` : '';
+  let idFilter = '';
+
+  if (proposalId !== undefined) {
+    args.push('$proposalId: Int!');
+    idFilter = ', proposalId: { equalTo: $proposalId }';
+    variables.proposalId = proposalId;
+  }
 
   return {
     args: `(${args.join()})`,
-    filter: `filter: { multisigId: { equalTo: $multisigId }${statusFilter} }`,
+    filter: `filter: { multisigId: { equalTo: $multisigId }${idFilter}${statusFilter} }`,
     variables,
   };
 }
@@ -197,7 +209,14 @@ export function multiSigProposalsQuery(
   size?: BigNumber,
   start?: BigNumber,
   orderBy?: MultiSigProposalsOrderBy | MultiSigProposalsOrderBy[]
-): QueryOptions<PaginatedQueryArgs<{ multisigId: string; statuses?: string[]; now?: string }>> {
+): QueryOptions<
+  PaginatedQueryArgs<{
+    multisigId: string;
+    proposalId?: number;
+    statuses?: string[];
+    now?: string;
+  }>
+> {
   const { multisigId } = filters;
   const { args, filter, variables } = createMultiSigProposalsFilter(filters);
 
@@ -259,4 +278,57 @@ export function multiSigProposalsQuery(
     query,
     variables: { multisigId, ...variables, ...getSizeAndOffset(size, start) },
   };
+}
+
+/**
+ * @hidden
+ *
+ * Get the MultiSigs an Identity created or is the admin of, newest first by default
+ */
+export function multiSigsQuery(
+  filters: { identityId: string },
+  size?: BigNumber,
+  start?: BigNumber,
+  orderBy?: MultiSigsOrderBy | MultiSigsOrderBy[]
+): QueryOptions<PaginatedQueryArgs<{ identityId: string }>> {
+  const ordering = orderByClause(
+    orderBy,
+    [MultiSigsOrderBy.IdAsc],
+    [MultiSigsOrderBy.CreatedEventIdDesc, MultiSigsOrderBy.IdDesc]
+  );
+
+  const query = gql`
+    query MultiSigsQuery($identityId: String!, $size: Int, $start: Int) {
+      multiSigs(
+        filter: {
+          or: [
+            { creatorId: { equalTo: $identityId } }
+            { admins: { some: { adminId: { equalTo: $identityId }, status: { equalTo: Authorized } } } }
+          ]
+        }
+        first: $size
+        offset: $start
+        orderBy: [${ordering}]
+      ) {
+        totalCount
+        nodes {
+          accountId
+          creatorId
+          signaturesRequired
+          signers(filter: { status: { notEqualTo: Removed } }, orderBy: [CREATED_EVENT_ID_ASC, ID_ASC]) {
+            nodes {
+              signerType
+              signerValue
+              status
+            }
+          }
+          createdEvent {
+            ${eventIdentifierFields}
+          }
+        }
+      }
+    }
+  `;
+
+  return { query, variables: { ...filters, ...getSizeAndOffset(size, start) } };
 }

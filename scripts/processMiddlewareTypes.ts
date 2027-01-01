@@ -77,7 +77,27 @@ function isOneToManyConnectionFilter(typeName: string): boolean {
   return regex.test(typeName);
 }
 
+/**
+ * Columns of the tables themselves whose names end like an aggregate, such as `holderCount` of an
+ *   Asset. The aggregate over a relation has a plural name: `holdersCount`
+ */
+const countColumns = [
+  'Nft',
+  'Validator',
+  'Nominator',
+  'Holder',
+  'Leg',
+  'Movement',
+  'Approval',
+  'Rejection',
+  'Skipped',
+];
+
 function isUnwantedOrderByEnum(name: string): boolean {
+  if (new RegExp(`^(${countColumns.join('|')})Count(Asc|Desc)$`).test(name)) {
+    return false;
+  }
+
   const regexString = `[A-z][a-zA-Z]*(${excludedOrderByEnumValues.join('|')})(.*)?(Asc|Desc)$`;
 
   const regex = new RegExp(regexString);

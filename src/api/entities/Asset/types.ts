@@ -122,6 +122,44 @@ export interface AssetDetails {
 }
 
 /**
+ * What a list needs to show about an Asset. `asset.details()` also gives its agents
+ */
+export interface AssetSummary {
+  asset: Asset;
+  name: string;
+  ticker: string | null;
+  /**
+   * a known type, or the name of a custom one
+   */
+  assetType: string;
+  nonFungible: boolean;
+  isDivisible: boolean;
+  /**
+   * whether transfers of the Asset are frozen
+   */
+  isFrozen: boolean;
+  owner: Identity;
+  /**
+   * for an NFT collection, how many NFTs exist
+   */
+  totalSupply: BigNumber;
+}
+
+/**
+ * An Asset held by an Identity, with how much of it is held
+ */
+export interface IdentityHolding extends AssetSummary {
+  /**
+   * the balance across the Identity's portfolios and Accounts. Always `0` for an NFT collection
+   */
+  amount: BigNumber;
+  /**
+   * how many of the collection's NFTs the Identity holds. Always `0` for a fungible Asset
+   */
+  nftCount: BigNumber;
+}
+
+/**
  * Represents the balance of an Asset Holder
  */
 export interface IdentityBalance {
@@ -170,6 +208,32 @@ export interface AssetHolding {
    *   is not frozen
    */
   frozenSince: Date | null;
+}
+
+/**
+ * The part of an Identity's holding that one of its portfolios or Accounts has
+ */
+export interface IdentityHoldingPart extends AssetHolding {
+  /**
+   * how many NFTs of the collection the holder has. Always `0` for a fungible Asset, as `amount`
+   *   and `frozen` are for a collection
+   */
+  nftCount: BigNumber;
+}
+
+/**
+ * A portfolio or an Account holding NFTs of a collection
+ */
+export interface CollectionHolding
+  extends Pick<AssetHolding, 'holder' | 'identity' | 'frozenSince'> {
+  nftCount: BigNumber;
+}
+
+/**
+ * An NFT of a collection, with what holds it
+ */
+export interface NftWithHolder extends Pick<AssetHolding, 'holder' | 'identity' | 'frozenSince'> {
+  nft: Nft;
 }
 
 /**
@@ -340,6 +404,20 @@ export interface HistoricNftTransaction extends BaseHistoricAssetTransaction {
 export type HistoricHolderTransaction = HistoricAssetTransaction | HistoricNftTransaction;
 
 /**
+ * Which way a transaction moved an Asset, as seen by its holder
+ */
+export enum HolderTransactionDirection {
+  /**
+   * into the holder, issuances included
+   */
+  In = 'In',
+  /**
+   * out of the holder, redemptions included
+   */
+  Out = 'Out',
+}
+
+/**
  * The options the history of the transactions of a holder is read with
  */
 export type HolderTransactionHistoryOptions = MiddlewarePaginationOptions & {
@@ -367,6 +445,16 @@ export type HolderTransactionHistoryOptions = MiddlewarePaginationOptions & {
    *   such as issuances, redemptions, portfolio movements and direct transfers, when false
    */
   hasInstruction?: boolean;
+  /**
+   * (optional) only what the holder received, or only what it sent. A transfer between two sides of
+   *   the holder itself, such as a portfolio movement in the history of an Identity, is neither
+   */
+  direction?: HolderTransactionDirection;
+  /**
+   * (optional) only the transactions of these kinds, by the event each was made with, such as
+   *   `EventIdEnum.Issued`. An empty list filters nothing out
+   */
+  eventIds?: EventIdEnum[];
   /**
    * (optional) how to order the rows. `id` is the block and the index of the event in it, so it is
    *   chain order. Newest first (`AssetTransactionsOrderBy.IdDesc`) by default
@@ -504,8 +592,7 @@ export enum TransferError {
   BalanceOverflow = 'BalanceOverflow',
 }
 
-export interface AssetWithGroup {
-  asset: Asset;
+export interface AssetWithGroup extends AssetSummary {
   group: KnownPermissionGroup | CustomPermissionGroup;
 }
 
@@ -611,6 +698,71 @@ export interface NftOperatorApproval {
    */
   operator: Account;
 }
+
+/**
+ * An NFT an Account has approved another to transfer
+ */
+export interface NftApproval {
+  nft: Nft;
+  /**
+   * the Account that may transfer the NFT
+   */
+  spender: Account;
+  /**
+   * when `spender` was approved
+   */
+  approvedAt: EventIdentifier;
+}
+
+export enum ReceivedApprovalType {
+  /**
+   * an amount of a fungible Asset
+   */
+  Allowance = 'Allowance',
+  /**
+   * a single NFT
+   */
+  Token = 'Token',
+  /**
+   * any NFT its owner holds in a collection
+   */
+  Operator = 'Operator',
+}
+
+/**
+ * What an Account has been approved to transfer on behalf of another, by `type`
+ */
+export type ReceivedApproval = {
+  /**
+   * the Account whose Assets may be transferred
+   */
+  owner: Account;
+  /**
+   * when the approval was given. For an `Allowance`, when `owner` first gave this Account one for
+   *   the Asset
+   */
+  approvedAt: EventIdentifier;
+} & (
+  | {
+      type: ReceivedApprovalType.Allowance;
+      asset: FungibleAsset;
+      /**
+       * the most that may still be transferred
+       *
+       * @note where `unlimited` is true this is the chain's maximum balance, which is not a useful
+       *   figure to display. Check `unlimited` first
+       */
+      amount: BigNumber;
+      unlimited: boolean;
+      /**
+       * everything this Account has transferred from `owner` under an allowance for the Asset,
+       *   those before this one included
+       */
+      totalSpent: BigNumber;
+    }
+  | { type: ReceivedApprovalType.Token; nft: Nft }
+  | { type: ReceivedApprovalType.Operator; collection: NftCollection }
+);
 
 /**
  * For all claim types except Jurisdiction - tracks holders with and without the claim

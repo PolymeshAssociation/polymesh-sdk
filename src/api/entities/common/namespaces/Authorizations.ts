@@ -1,9 +1,14 @@
 import { Vec } from '@polkadot/types/codec';
 import { PolymeshPrimitivesAuthorization } from '@polkadot/types/lookup';
+import { isHex } from '@polkadot/util';
 import BigNumber from 'bignumber.js';
 
 import { Account, AuthorizationRequest, Identity, Namespace, PolymeshError } from '~/internal';
-import { AuthorizationArgs, authorizationsQuery } from '~/middleware/queries/authorizations';
+import {
+  AuthorizationArgs,
+  authorizationsQuery,
+  receivedAuthorizationsQuery,
+} from '~/middleware/queries/authorizations';
 import {
   Authorization as MiddlewareAuthorization,
   AuthorizationsOrderBy,
@@ -35,7 +40,12 @@ import {
   signerValueToSigner,
   u64ToBigNumber,
 } from '~/utils/conversion';
-import { calculateNextKey, isAuthorizationOutdated } from '~/utils/internal';
+import {
+  asAccount,
+  asIdentity,
+  calculateNextKey,
+  isAuthorizationOutdated,
+} from '~/utils/internal';
 
 /**
  * Handles all Authorization related functionality
@@ -207,6 +217,92 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
   }
 
   /**
+   * Fetch a page of the Authorization Requests this Signer can still act on, newest first by default
+   *
+   * @param opts.alsoFor - other Identities and Accounts whose requests to list together with this
+   *   Signer's, such as an Identity's keys. The `target` of each request says who it is for. An
+   *   address has to be in the chain's SS58 format
+   * @param opts.type - fetch only authorizations of this type. Fetches all types if not passed
+   * @param opts.includeExpired - whether to include expired authorizations. Defaults to false
+   * @param opts.includeOutdated - whether to include the authorizations that the chain has voided because the
+   *   Account they were sent to has been removed from an Identity or a MultiSig since. Defaults to false
+   * @param opts.orderBy - order of the results
+   * @param opts.size - page size
+   * @param opts.start - page offset
+   *
+   * @note uses the middlewareV2
+   * @note supports pagination
+   * @note outdated requests are left out after a page is read, so a page can hold fewer requests than `size`, or
+   *   none, when more remain. Only a null `next` means that there are no more, and `count` includes the outdated ones
+   * @note expiry is checked against this machine's clock, as `accept()` checks it
+   * @note use {@link getReceived} to read them from the chain, all at once
+   */
+  public async getReceivedPage(
+    opts: MiddlewarePaginationOptions & {
+      alsoFor?: (string | Identity | Account)[];
+      type?: AuthTypeEnum;
+      includeExpired?: boolean;
+      includeOutdated?: boolean;
+      orderBy?: AuthorizationsOrderBy | AuthorizationsOrderBy[];
+    } = {}
+  ): Promise<ResultSet<AuthorizationRequest>> {
+    const { context, parent } = this;
+    const {
+      alsoFor = [],
+      type,
+      includeExpired = false,
+      includeOutdated = false,
+      orderBy,
+      size,
+      start,
+    } = opts;
+
+    // an Account refuses an address the middleware could not match, such as one in another format
+    const toSigner = (target: string | Identity | Account): Identity | Account => {
+      if (typeof target !== 'string') {
+        return target;
+      }
+
+      return isHex(target) ? asIdentity(target, context) : asAccount(target, context);
+    };
+
+    const targets = [
+      signerToSignerValue(parent),
+      ...alsoFor.map(target => signerToSignerValue(toSigner(target))),
+    ];
+    const valuesOf = (kind: SignerType): string[] => [
+      ...new Set(targets.filter(target => target.type === kind).map(({ value }) => value)),
+    ];
+
+    const {
+      data: {
+        authorizations: { totalCount, nodes },
+      },
+    } = await context.queryMiddleware<Ensured<Query, 'authorizations'>>(
+      receivedAuthorizationsQuery(
+        {
+          dids: valuesOf(SignerType.Identity),
+          addresses: valuesOf(SignerType.Account),
+          type,
+          now: includeExpired ? undefined : new Date().toISOString(),
+        },
+        size,
+        start,
+        orderBy
+      )
+    );
+
+    const requests = nodes.map(node => this.middlewareToAuthorizationRequest(node));
+    const count = new BigNumber(totalCount);
+
+    return {
+      data: includeOutdated ? requests : await this.excludeOutdated(requests),
+      next: calculateNextKey(count, nodes.length, start),
+      count,
+    };
+  }
+
+  /**
    * Fetch all historical Authorization Requests for which this Signer is the target, newest first
    *   unless `opts.orderBy` says otherwise
    *
@@ -253,30 +349,9 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
       authorizationsQuery(filters, size, start, orderBy)
     );
 
-    const data = authorizationResult.map(middlewareAuthorization => {
-      const {
-        id,
-        type: authType,
-        data: authData,
-        fromId,
-        toAccountId,
-        expiry,
-      } = middlewareAuthorization;
-
-      return new AuthorizationRequest(
-        {
-          authId: new BigNumber(id),
-          expiry: expiry ? middlewareDateToDate(expiry) : null,
-          data: middlewareAuthorizationDataToAuthorization(context, authType, authData),
-          target: toAccountId
-            ? new Account({ address: toAccountId }, context)
-            : // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-              new Identity({ did: middlewareAuthorization.toId! }, context),
-          issuer: new Identity({ did: fromId }, context),
-        },
-        context
-      );
-    });
+    const data = authorizationResult.map(authorization =>
+      this.middlewareToAuthorizationRequest(authorization)
+    );
 
     const count = new BigNumber(totalCount);
 
@@ -287,5 +362,37 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
       next,
       count,
     };
+  }
+
+  /**
+   * @hidden
+   */
+  private middlewareToAuthorizationRequest(
+    middlewareAuthorization: MiddlewareAuthorization
+  ): AuthorizationRequest {
+    const { context } = this;
+
+    const {
+      id,
+      type: authType,
+      data: authData,
+      fromId,
+      toAccountId,
+      expiry,
+    } = middlewareAuthorization;
+
+    return new AuthorizationRequest(
+      {
+        authId: new BigNumber(id),
+        expiry: expiry ? middlewareDateToDate(expiry) : null,
+        data: middlewareAuthorizationDataToAuthorization(context, authType, authData),
+        target: toAccountId
+          ? new Account({ address: toAccountId }, context)
+          : // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+            new Identity({ did: middlewareAuthorization.toId! }, context),
+        issuer: new Identity({ did: fromId }, context),
+      },
+      context
+    );
   }
 }

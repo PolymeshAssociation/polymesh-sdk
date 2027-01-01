@@ -150,6 +150,16 @@ describe('createArgsAndFilters', () => {
     expect(filter).toBe('filter: { stoId: { equalTo: $stoId } }');
   });
 
+  it('should put the comparisons of one column together', () => {
+    const { args, filter } = createArgsAndFilters(
+      { eraIndex: 1, eraFrom: 0 },
+      { eraIndex: 'Int', eraFrom: { type: 'Int', operator: 'greaterThan', column: 'eraIndex' } }
+    );
+
+    expect(args).toContain('$eraIndex: Int!,$eraFrom: Int!');
+    expect(filter).toBe('filter: { eraIndex: { equalTo: $eraIndex,greaterThan: $eraFrom } }');
+  });
+
   it('should accept a comparison other than equalTo', () => {
     const { args, filter } = createArgsAndFilters(
       { amount: '0' },
@@ -174,6 +184,22 @@ describe('createArgsAndFilters', () => {
   it('should emit no filter block when nothing is supplied', () => {
     expect(createArgsAndFilters({}, {}).filter).toBe('');
   });
+
+  it('should add the conditions that always apply', () => {
+    const clauses = ['deletedAt: { isNull: true }'];
+
+    expect(createArgsAndFilters({}, {}, { clauses }).filter).toBe(
+      'filter: { deletedAt: { isNull: true } }'
+    );
+    expect(createArgsAndFilters({ name: 'a' }, {}, { clauses }).filter).toBe(
+      'filter: { deletedAt: { isNull: true },name: { equalTo: $name } }'
+    );
+  });
+
+  it('should leave out the paging arguments of a query that takes none', () => {
+    expect(createArgsAndFilters({ name: 'a' }, {}, { paged: false }).args).toBe('($name: String!)');
+    expect(createArgsAndFilters({}, {}, { paged: false }).args).toBe('');
+  });
 });
 
 describe('orderByClause', () => {
@@ -190,6 +216,18 @@ describe('orderByClause', () => {
   it('should keep the unique key behind what a caller asks for, so paging stays stable', () => {
     // `AMOUNT_ASC` decides no row on its own: paging over it can repeat and skip rows
     expect(orderByClause(AMOUNT_ASC, [ID_ASC])).toBe(`${AMOUNT_ASC}, ${ID_ASC}`);
+  });
+
+  it('should read an order by creation as one by the created event, which the indexer has', () => {
+    expect(orderByClause('CREATED_AT_ASC', [ID_ASC])).toBe(`CREATED_EVENT_ID_ASC, ${ID_ASC}`);
+    // the column is then already ordered by, so it is not added again
+    expect(orderByClause(['CREATED_AT_DESC', AMOUNT_ASC], ['CREATED_EVENT_ID_ASC'])).toBe(
+      `CREATED_EVENT_ID_DESC, ${AMOUNT_ASC}`
+    );
+  });
+
+  it('should order by creation with the column it is given', () => {
+    expect(orderByClause('CREATED_AT_DESC', [ID_ASC], undefined, 'ID')).toBe(ID_DESC);
   });
 
   it('should keep several supplied keys in the order they were given', () => {

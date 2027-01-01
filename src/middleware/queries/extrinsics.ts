@@ -7,7 +7,6 @@ import {
   getSizeAndOffset,
   orderByClause,
   removeUndefinedValues,
-  toOrderByList,
 } from '~/middleware/queries/common';
 import { EventIdEnum, Extrinsic, ExtrinsicsOrderBy, MovementKind } from '~/middleware/types';
 import { PaginatedQueryArgs, QueryArgs } from '~/types/utils';
@@ -136,20 +135,8 @@ export function extrinsicsByArgs(
     success: 'Int',
   });
 
-  // the indexer exposes no `createdAt` ordering; both map onto block order
-  const supplied = toOrderByList(orderBy).map(key => {
-    if (key === ExtrinsicsOrderBy.CreatedAtAsc) {
-      return ExtrinsicsOrderBy.IdAsc;
-    }
-    if (key === ExtrinsicsOrderBy.CreatedAtDesc) {
-      return ExtrinsicsOrderBy.IdDesc;
-    }
-
-    return key;
-  });
-
   // `id` is `<block>/<extrinsic index>`, zero padded: block order, and unique
-  const ordering = orderByClause(supplied, [ExtrinsicsOrderBy.IdAsc]);
+  const ordering = orderByClause(orderBy, [ExtrinsicsOrderBy.IdAsc], undefined, 'ID');
 
   const query = gql`
     query TransactionsQuery

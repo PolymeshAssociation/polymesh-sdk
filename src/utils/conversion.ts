@@ -149,18 +149,26 @@ import {
   NumberedPortfolio,
   PolymeshError,
   Portfolio,
+  Subsidy,
   Venue,
 } from '~/internal';
 import {
   AffirmStatusEnum,
+  Asset as MiddlewareAsset,
+  AssetAllowance as MiddlewareAssetAllowance,
   AssetTransaction as MiddlewareAssetTransaction,
   AuthTypeEnum,
   CallIdEnum,
   Claim as MiddlewareClaim,
   ClaimTypeEnum,
+  CorporateAction as MiddlewareCorporateAction,
+  CorporateBallot as MiddlewareCorporateBallot,
   CustomClaimType as MiddlewareCustomClaimType,
   DistributionPayment as MiddlewareDistributionPayment,
+  Era as MiddlewareEra,
   Event as MiddlewareEvent,
+  HolderKind,
+  Holding,
   Instruction as MiddlewareInstruction,
   InstructionAffirmation as MiddlewareInstructionAffirmation,
   InstructionEvent as MiddlewareInstructionEvent,
@@ -169,9 +177,16 @@ import {
   Leg as MiddlewareLeg,
   LegTypeEnum,
   ModuleIdEnum,
+  MultiSig as MiddlewareMultiSig,
   MultiSigProposalVote as MiddlewareMultiSigProposalVote,
+  MultiSigSignerStatusEnum,
   Portfolio as MiddlewarePortfolio,
+  SignerTypeEnum,
+  Slash as MiddlewareSlash,
   StakingEvent as MiddlewareStakingEvent,
+  Subsidy as MiddlewareSubsidy,
+  ValidatorEra as MiddlewareValidatorEra,
+  Venue as MiddlewareVenue,
 } from '~/middleware/types';
 import {
   ClaimScopeTypeEnum,
@@ -194,7 +209,9 @@ import {
   AssetHolder,
   AssetHolderId,
   AssetHolderLike,
+  AssetHolding,
   AssetStat,
+  AssetSummary,
   Authorization,
   AuthorizationType,
   BaseHistoricAssetTransaction,
@@ -255,6 +272,7 @@ import {
   ModuleName,
   MultiClaimCondition,
   MultiSigProposalVote,
+  MultiSigSummary,
   NftMetadataInput,
   NftOwnerStatus,
   NonFungiblePortfolioMovement,
@@ -272,7 +290,10 @@ import {
   PermissionType,
   PortfolioId,
   PortfolioLike,
+  PortfolioSummary,
   ProposalStatus,
+  ReceivedApproval,
+  ReceivedApprovalType,
   ReceivedDistributionPayment,
   ReceiverAffirmationRequirement,
   Requirement,
@@ -288,14 +309,17 @@ import {
   SignerValue,
   SingleClaimCondition,
   StakingCommission,
+  StakingEraSummary,
   StakingLedger,
   StakingNomination,
   StakingPayee,
   StakingReward,
+  StakingSlash,
   StakingUnlockingEntry,
   StatClaimIssuer,
   StatClaimType,
   StatType,
+  SubsidySummary,
   TargetTreatment,
   Tier,
   TransactionPermissions,
@@ -311,6 +335,8 @@ import {
   TxGroup,
   TxTag,
   TxTags,
+  ValidatorEraSummary,
+  VenueSummary,
   VenueType,
 } from '~/types';
 import {
@@ -342,6 +368,7 @@ import {
   MAX_TICKER_LENGTH,
   MODULE_NAMES,
   TX_TAG_VALUES,
+  UNLIMITED_ALLOWANCE,
 } from '~/utils/constants';
 import {
   allInOrder,
@@ -3862,6 +3889,98 @@ export function middlewarePortfolioToPortfolio(
 /**
  * @hidden
  */
+export function middlewarePortfolioToPortfolioSummary(
+  middlewarePortfolio: MiddlewarePortfolio,
+  context: Context
+): PortfolioSummary {
+  const { name, custodianId, identityId, createdEvent } = middlewarePortfolio;
+
+  return {
+    portfolio: middlewarePortfolioToPortfolio(middlewarePortfolio, context),
+    name: name ?? null,
+    owner: new Identity({ did: identityId }, context),
+    custodian: new Identity({ did: custodianId ?? identityId }, context),
+    createdAt: middlewareEventToEventIdentifier(createdEvent!),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareVenueToVenueSummary(
+  middlewareVenue: MiddlewareVenue,
+  context: Context
+): VenueSummary {
+  const { id, ownerId, type, details, signers, instructions, createdEvent } = middlewareVenue;
+
+  return {
+    venue: new Venue({ id: new BigNumber(id) }, context),
+    type: type as VenueType,
+    owner: new Identity({ did: ownerId }, context),
+    description: details ?? '',
+    allowedSigners: (signers as string[]).map(address => new Account({ address }, context)),
+    instructionCount: new BigNumber(instructions.totalCount),
+    createdAt: middlewareEventToEventIdentifier(createdEvent!),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareSubsidyToSubsidySummary(
+  middlewareSubsidy: MiddlewareSubsidy,
+  context: Context
+): SubsidySummary {
+  const {
+    beneficiaryAccountId: beneficiary,
+    payingAccountId: subsidizer,
+    allowance,
+    totalDebited,
+    isAccepted,
+    createdEvent,
+  } = middlewareSubsidy;
+
+  return {
+    subsidy: new Subsidy({ beneficiary, subsidizer }, context),
+    allowance: new BigNumber(allowance).shiftedBy(-6),
+    isAccepted,
+    totalPaid: totalDebited ? new BigNumber(totalDebited).shiftedBy(-6) : null,
+    createdAt: middlewareEventToEventIdentifier(createdEvent!),
+  };
+}
+
+/**
+ * @hidden
+ *
+ * @note the middleware doesn't keep who pays for a MultiSig
+ */
+export function middlewareMultiSigToMultiSigSummary(
+  middlewareMultiSig: MiddlewareMultiSig,
+  context: Context
+): Omit<MultiSigSummary, 'admin' | 'payer'> {
+  const { accountId, creatorId, signaturesRequired, signers, createdEvent } = middlewareMultiSig;
+
+  // before 7.0 an Identity could be a signer, and an entry for one can still be there
+  const accountsWith = (wanted: MultiSigSignerStatusEnum): Account[] =>
+    signers.nodes
+      .filter(
+        ({ signerType, status }) => signerType === SignerTypeEnum.Account && status === wanted
+      )
+      .map(({ signerValue: address }) => new Account({ address }, context));
+
+  return {
+    multiSig: new MultiSig({ address: accountId }, context),
+    signers: accountsWith(MultiSigSignerStatusEnum.Approved),
+    pendingSigners: accountsWith(MultiSigSignerStatusEnum.Authorized),
+    requiredSignatures: new BigNumber(signaturesRequired),
+    creator: creatorId ? new Identity({ did: creatorId }, context) : null,
+    createdAt: middlewareEventToEventIdentifier(createdEvent!),
+  };
+}
+
+/**
+ * @hidden
+ */
 export function middlewareAssetHolderToAssetHolder(
   middlewareAssetHolder: {
     identityId?: string | undefined;
@@ -3978,6 +4097,60 @@ export function fundraiserToOfferingDetails(
     minInvestment,
     totalAmount,
     totalRemaining,
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareCorporateActionToCorporateActionParams(
+  {
+    kind,
+    declarationDate,
+    details,
+    targetIdentities,
+    targetTreatment,
+    defaultWithholdingTax,
+    didWithholdingTax,
+  }: MiddlewareCorporateAction,
+  context: Context
+): CorporateActionParams {
+  // the chain counts taxes in parts per million
+  const toPercentage = (tax: string | number): BigNumber => new BigNumber(tax).shiftedBy(-4);
+
+  return {
+    kind: CorporateActionKind[kind],
+    declarationDate: middlewareDateToDate(declarationDate),
+    description: details ?? '',
+    targets: {
+      identities: ((targetIdentities ?? []) as string[]).map(did => new Identity({ did }, context)),
+      // the default of the chain: every holder but the ones listed
+      treatment: targetTreatment ? TargetTreatment[targetTreatment] : TargetTreatment.Exclude,
+    },
+    defaultTaxWithholding: toPercentage(defaultWithholdingTax ?? 0),
+    taxWithholdings: ((didWithholdingTax ?? []) as { did: string; tax: string }[]).map(
+      ({ did, tax }) => ({
+        identity: new Identity({ did }, context),
+        percentage: toPercentage(tax),
+      })
+    ),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareBallotToCorporateBallotDetails({
+  startDate,
+  endDate,
+  meta,
+  rcv,
+}: MiddlewareCorporateBallot): CorporateBallotDetails {
+  return {
+    startDate: middlewareDateToDate(startDate),
+    endDate: middlewareDateToDate(endDate),
+    meta: meta ? (JSON.parse(meta) as BallotMeta) : { title: '', motions: [] },
+    rcv,
   };
 }
 
@@ -5232,6 +5405,118 @@ export function expiryToMoment(expiry: Date | undefined, context: Context): Mome
   }
 
   return optionize(dateToMoment)(expiry, context);
+}
+
+/**
+ * @hidden
+ *
+ * The middleware keeps the chain's name of a known type, which is not the SDK's for a REIT
+ */
+function middlewareAssetTypeToAssetType(type: string | null | undefined): string {
+  return type === 'REIT' ? KnownAssetType.Reit : type ?? '';
+}
+
+/**
+ * @hidden
+ */
+export function middlewareAssetToAssetSummary(
+  {
+    id,
+    name,
+    ticker,
+    type,
+    isNftCollection,
+    isDivisible,
+    isFrozen,
+    ownerId,
+    totalSupply,
+  }: MiddlewareAsset,
+  context: Context
+): AssetSummary {
+  const assetId = getAssetIdFromMiddleware(id);
+  const rawSupply = new BigNumber(totalSupply);
+
+  return {
+    asset: isNftCollection
+      ? new NftCollection({ assetId }, context)
+      : new FungibleAsset({ assetId }, context),
+    name: name ?? '',
+    ticker: ticker ?? null,
+    assetType: middlewareAssetTypeToAssetType(type),
+    nonFungible: isNftCollection,
+    isDivisible,
+    isFrozen,
+    owner: new Identity({ did: ownerId }, context),
+    // the middleware counts whole NFTs for a collection, and micro units for a fungible Asset
+    totalSupply: isNftCollection ? rawSupply : rawSupply.shiftedBy(-6),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareHoldingToAssetHolding(
+  { holderKind, portfolioId, accountId, identityId, amount, frozen, frozenSince }: Holding,
+  context: Context
+): AssetHolding {
+  const isAccount = holderKind === HolderKind.Account;
+  const holderId = isAccount ? accountId : portfolioId;
+
+  if (!holderId) {
+    throw new PolymeshError({
+      code: ErrorCode.DataUnavailable,
+      message: `The middleware returned a holding with no ${
+        isAccount ? 'Account' : 'portfolio'
+      } for its holder kind`,
+      data: { holderKind, portfolioId, accountId, identityId },
+    });
+  }
+
+  return {
+    holder: isAccount
+      ? new Account({ address: holderId }, context)
+      : middlewarePortfolioToPortfolio(portfolioIdStringToPortfolio(holderId), context),
+    identity: identityId ? new Identity({ did: identityId }, context) : undefined,
+    amount: new BigNumber(amount).shiftedBy(-6),
+    frozen: new BigNumber(frozen).shiftedBy(-6),
+    frozenSince: frozenSince ? middlewareDateToDate(frozenSince) : null,
+  };
+}
+
+/**
+ * @hidden
+ *
+ * The NFT an approval row is for: its id is `<asset id>/<nft id>`, the NFT's padded with zeros
+ */
+export function middlewareApprovalToNft(id: string, assetId: string, context: Context): Nft {
+  return new Nft(
+    {
+      id: new BigNumber(id.slice(id.indexOf('/') + 1)),
+      assetId: getAssetIdFromMiddleware(assetId),
+    },
+    context
+  );
+}
+
+/**
+ * @hidden
+ */
+export function middlewareAllowanceToReceivedApproval(
+  { assetId, ownerId, amount, totalSpent, createdEvent }: MiddlewareAssetAllowance,
+  context: Context
+): ReceivedApproval {
+  const rawAmount = new BigNumber(amount);
+
+  return {
+    type: ReceivedApprovalType.Allowance,
+    asset: new FungibleAsset({ assetId: getAssetIdFromMiddleware(assetId) }, context),
+    owner: new Account({ address: ownerId }, context),
+    amount: rawAmount.shiftedBy(-6),
+    unlimited: rawAmount.eq(UNLIMITED_ALLOWANCE),
+    totalSpent: new BigNumber(totalSpent).shiftedBy(-6),
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    approvedAt: middlewareEventToEventIdentifier(createdEvent!),
+  };
 }
 
 /**
@@ -6828,6 +7113,90 @@ export function middlewareDistributionPaymentToReceivedDistributionPayment(
     paymentDate: new Date(Number(paymentAt)),
     expiryDate:
       expiresAt && expiresAt !== MIDDLEWARE_END_OF_TIME ? new Date(Number(expiresAt)) : null,
+  };
+}
+
+/**
+ * @hidden
+ */
+const optionalPolyx = optionize((amount: string) => new BigNumber(amount).shiftedBy(-6));
+
+/**
+ * @hidden
+ */
+function optionalNumber(value: number | null | undefined): BigNumber | null {
+  // not `optionize`, which passes a zero through as it is
+  return typeof value === 'number' ? new BigNumber(value) : null;
+}
+
+/**
+ * @hidden
+ */
+export function middlewareSlashToStakingSlash(
+  { accountId, validatorId, amount, eraIndex, offenceEraIndex, createdEvent }: MiddlewareSlash,
+  context: Context
+): StakingSlash {
+  return {
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    ...middlewareEventToEventIdentifier(createdEvent!),
+    stash: new Account({ address: accountId }, context),
+    validator: validatorId ? new Account({ address: validatorId }, context) : null,
+    amount: new BigNumber(amount).shiftedBy(-6),
+    era: optionalNumber(eraIndex),
+    offenceEra: optionalNumber(offenceEraIndex),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareEraToStakingEraSummary({
+  eraIndex,
+  validatorPayout,
+  totalStaked,
+  validatorCount,
+  totalPoints,
+  startEvent,
+  endEvent,
+}: MiddlewareEra): StakingEraSummary {
+  return {
+    era: new BigNumber(eraIndex),
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    startedAt: middlewareEventToEventIdentifier(startEvent!),
+    endedAt: optionize(middlewareEventToEventIdentifier)(endEvent),
+    validatorReward: optionalPolyx(validatorPayout),
+    totalStaked: optionalPolyx(totalStaked),
+    validatorCount: optionalNumber(validatorCount),
+    totalPoints: optionalNumber(totalPoints),
+  };
+}
+
+/**
+ * @hidden
+ */
+export function middlewareValidatorEraToValidatorEraSummary(
+  {
+    eraIndex,
+    validatorId,
+    ownStake,
+    totalStake,
+    nominatorCount,
+    commission,
+    blocked,
+    points,
+  }: MiddlewareValidatorEra,
+  context: Context
+): ValidatorEraSummary {
+  return {
+    era: new BigNumber(eraIndex),
+    validator: new Account({ address: validatorId }, context),
+    ownStake: new BigNumber(ownStake).shiftedBy(-6),
+    totalStake: new BigNumber(totalStake).shiftedBy(-6),
+    nominatorCount: new BigNumber(nominatorCount),
+    // the chain counts it in parts per billion
+    commission: optionize((value: string) => new BigNumber(value).shiftedBy(-7))(commission),
+    blocked: blocked ?? null,
+    points: optionalNumber(points),
   };
 }
 

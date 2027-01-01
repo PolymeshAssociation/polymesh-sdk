@@ -16,6 +16,7 @@ import { AssetAgentActionsOrderBy, EventIdEnum, ModuleIdEnum, Query } from '~/mi
 import {
   AgentOperation,
   Asset,
+  AssetSummary,
   AssetWithGroup,
   CheckPermissionsResult,
   ErrorCode,
@@ -41,11 +42,11 @@ import {
   stringToIdentityId,
 } from '~/utils/conversion';
 import {
-  asAsset,
   asBaseAsset,
   calculateNextKey,
   createProcedureMethod,
   getAssetIdForMiddleware,
+  getAssetSummaries,
   isModuleOrTagMatch,
   optionize,
 } from '~/utils/internal';
@@ -97,6 +98,7 @@ export class AssetPermissions extends Namespace<Identity> {
 
   /**
    * Retrieve all the Assets over which this Identity has permissions, with the corresponding Permission Group
+   *   and what a list needs to show about each
    */
   public async get(): Promise<AssetWithGroup[]> {
     const {
@@ -112,18 +114,18 @@ export class AssetPermissions extends Namespace<Identity> {
     const rawDid = stringToIdentityId(did, context);
     const assetEntries = await externalAgents.agentOf.entries(rawDid);
 
+    const summaries = await getAssetSummaries(
+      assetEntries.map(([key]) => assetIdToString(key.args[1])),
+      context
+    );
+
     return Promise.all(
-      assetEntries.map(async ([key]) => {
-        const assetId = assetIdToString(key.args[1]);
-        const asset = await asAsset(assetId, context);
-
-        const group = await this.getGroup({ asset });
-
-        return {
-          asset,
-          group,
-        };
-      })
+      summaries
+        .filter((summary): summary is AssetSummary => summary !== null)
+        .map(async summary => ({
+          ...summary,
+          group: await this.getGroup({ asset: summary.asset }),
+        }))
     );
   }
 

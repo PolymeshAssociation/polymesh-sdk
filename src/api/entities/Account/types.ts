@@ -9,7 +9,9 @@ import {
   ModuleIdEnum,
   MovementKind,
   PolyxPool,
+  SlashesOrderBy,
   StakingEventsOrderBy,
+  ValidatorErasOrderBy,
 } from '~/middleware/types';
 import { EventIdentifier, MiddlewarePaginationOptions } from '~/types';
 
@@ -305,13 +307,23 @@ export interface StakingPayee {
 }
 
 /**
+ * A range of eras, both ends included. Without `from` it starts at the first era, and without `to`
+ *   it has no end
+ */
+export interface EraRange {
+  from?: BigNumber;
+  to?: BigNumber;
+}
+
+/**
  * The options the staking rewards of a stash or of an Identity are read with
  */
 export type StakingRewardsOptions = MiddlewarePaginationOptions & {
   /**
-   * (optional) only the rewards for this era: a non-negative integer
+   * (optional) only the rewards for the eras in this range, which is one era if `from` and `to` are
+   *   the same. A reward the middleware knows no era of never matches
    */
-  era?: BigNumber;
+  eras?: EraRange;
   /**
    * (optional) only the rewards of this validator's payouts, by its stash address in the chain's
    *   SS58 format, or its Account. The middleware names the validator of a reward from 7.0, so an
@@ -357,6 +369,144 @@ export interface StakingReward extends EventIdentifier {
    *   payee the middleware could not read, or that was paid to no Account
    */
   payee: Account | null;
+}
+
+/**
+ * What the chain paid for one era through one validator
+ */
+export interface StakingRewardTotal {
+  /**
+   * null for the rewards the middleware knows no era or no validator of
+   */
+  era: BigNumber | null;
+  /**
+   * null for the rewards the middleware knows no era or no validator of, such as those before 7.0
+   */
+  validator: Account | null;
+  /**
+   * the amount of POLYX paid
+   */
+  amount: BigNumber;
+}
+
+export interface StakingRewardTotals {
+  /**
+   * the amount of POLYX paid in all
+   */
+  total: BigNumber;
+  /**
+   * how many rewards `total` is the sum of
+   */
+  count: BigNumber;
+  /**
+   * `total` split by era and validator, the earliest era first. The rewards the middleware knows no era
+   *   or no validator of are added up in one row, before the others, with both null
+   */
+  breakdown: StakingRewardTotal[];
+}
+
+export type StakingSlashesOptions = MiddlewarePaginationOptions & {
+  /**
+   * (optional) only the slashes applied in the eras of this range
+   */
+  eras?: EraRange;
+  /**
+   * (optional) only the slashes for the offences of this validator, by its stash address in the
+   *   chain's SS58 format, or its Account
+   */
+  validator?: string | Account;
+  /**
+   * (optional) how to order the rows. Newest first (`SlashesOrderBy.IdDesc`) by default
+   */
+  orderBy?: SlashesOrderBy | SlashesOrderBy[];
+};
+
+/**
+ * POLYX the chain took from a stash because a validator it backed, or was, misbehaved
+ */
+export interface StakingSlash extends EventIdentifier {
+  /**
+   * the stash that lost the POLYX: the validator itself, or one of its nominators
+   */
+  stash: Account;
+  /**
+   * the validator that misbehaved. Null when the middleware could not tell
+   */
+  validator: Account | null;
+  amount: BigNumber;
+  /**
+   * the era the slash was applied in. Null when the middleware could not tell
+   */
+  era: BigNumber | null;
+  /**
+   * the era of the offence. Null before 7.0, where the chain keeps only the era it was reported in
+   */
+  offenceEra: BigNumber | null;
+}
+
+/**
+ * An era of the network
+ */
+export interface StakingEraSummary {
+  era: BigNumber;
+  startedAt: EventIdentifier;
+  /**
+   * null while the era is still active
+   */
+  endedAt: EventIdentifier | null;
+  /**
+   * the POLYX due to the era's validators and nominators. Null until the era ends
+   */
+  validatorReward: BigNumber | null;
+  /**
+   * the POLYX staked in the era. Null when the middleware does not know it yet
+   */
+  totalStaked: BigNumber | null;
+  validatorCount: BigNumber | null;
+  /**
+   * the reward points of all its validators. Null until the era is paid
+   */
+  totalPoints: BigNumber | null;
+}
+
+export type ValidatorErasOptions = MiddlewarePaginationOptions & {
+  /**
+   * (optional) only the eras in this range
+   */
+  eras?: EraRange;
+  /**
+   * (optional) how to order the rows. The latest era first by default
+   */
+  orderBy?: ValidatorErasOrderBy | ValidatorErasOrderBy[];
+};
+
+/**
+ * A validator in one era
+ */
+export interface ValidatorEraSummary {
+  era: BigNumber;
+  validator: Account;
+  /**
+   * the POLYX the validator had at stake itself
+   */
+  ownStake: BigNumber;
+  /**
+   * the POLYX at stake behind the validator, its own included
+   */
+  totalStake: BigNumber;
+  nominatorCount: BigNumber;
+  /**
+   * the commission as a percentage (0-100). Null when the middleware could not tell
+   */
+  commission: BigNumber | null;
+  /**
+   * whether the validator refused new nominators. Null when the middleware could not tell
+   */
+  blocked: boolean | null;
+  /**
+   * the reward points the validator earned. Null until the era is paid
+   */
+  points: BigNumber | null;
 }
 
 export interface StakingCommission {

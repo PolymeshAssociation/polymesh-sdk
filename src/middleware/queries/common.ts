@@ -113,14 +113,6 @@ export function latestSqVersionQuery(): QueryOptions {
 }
 
 /**
- * Create args and filters to be supplied to GQL query
- *
- * @param filters - filters to be applied
- * @param typeMap - Map defining the types corresponding to each attribute. All missing attributes whose types are not defined are considered to be `String`
- *
- * @hidden
- */
-/**
  * @hidden
  *
  * How a filter attribute is turned into a GQL variable and comparison
@@ -134,22 +126,34 @@ export interface FilterSpec {
    * GQL comparison to apply. Defaults to `equalTo`
    */
   operator?: string;
+  /**
+   * the column to compare, when the filter is not named after it. Several filters can share one
+   */
+  column?: string;
 }
 
 /**
  * @hidden
  *
  * Build the GQL argument list and `filter:` block for the attributes actually supplied
+ *
+ * @param filters - filters to be applied
+ * @param typeMap - the type of each attribute, or how it is compared. One that is missing is a `String`
+ *   compared with `equalTo`
+ * @param opts.clauses - conditions that always apply, as GQL. They must not name a column that is also
+ *   filtered on
+ * @param opts.paged - whether the query takes `$start` and `$size`. Defaults to true
  */
 export function createArgsAndFilters(
   filters: Record<string, unknown>,
-  typeMap: Record<string, string | FilterSpec>
+  typeMap: Record<string, string | FilterSpec>,
+  { clauses = [], paged = true }: { clauses?: string[]; paged?: boolean } = {}
 ): {
   args: string;
   filter: string;
 } {
-  const args: string[] = ['$start: Int', '$size: Int'];
-  const gqlFilters: string[] = [];
+  const args: string[] = paged ? ['$start: Int', '$size: Int'] : [];
+  const conditions = new Map<string, string[]>();
 
   Object.keys(filters).forEach(attribute => {
     /*
@@ -161,15 +165,23 @@ export function createArgsAndFilters(
     }
 
     const spec = typeMap[attribute] ?? {};
-    const { type = 'String', operator = 'equalTo' } =
-      typeof spec === 'string' ? { type: spec } : spec;
+    const {
+      type = 'String',
+      operator = 'equalTo',
+      column = attribute,
+    }: FilterSpec = typeof spec === 'string' ? { type: spec } : spec;
 
     args.push(`$${attribute}: ${type}!`);
-    gqlFilters.push(`${attribute}: { ${operator}: $${attribute} }`);
+    conditions.set(column, [...(conditions.get(column) ?? []), `${operator}: $${attribute}`]);
   });
 
+  const gqlFilters = [
+    ...clauses,
+    ...[...conditions].map(([column, checks]) => `${column}: { ${checks.join()} }`),
+  ];
+
   return {
-    args: `(${args.join()})`,
+    args: args.length ? `(${args.join()})` : '',
     filter: gqlFilters.length ? `filter: { ${gqlFilters.join()} }` : '',
   };
 }
@@ -209,16 +221,23 @@ export function toOrderByList<Key>(orderBy?: Key | Key[]): Key[] {
  *
  * When the caller supplies no ordering at all, `defaultOrder` is used as is
  *
+ * The indexer exposes no `CREATED_AT` ordering, which the SDK adds to every enum. It is read as the
+ * column that holds when a row was created, before anything else looks at the ordering
+ *
  * @param orderBy - ordering the caller supplied, if any
  * @param unique - the keys that make this query's order unique, in the direction it reads by default
  * @param defaultOrder - the ordering when the caller supplies none, which is `unique` unless passed
+ * @param createdColumn - the column that orders the rows by creation, if they have no created event
  */
 export function orderByClause<Key extends string>(
   orderBy: Key | Key[] | undefined,
   unique: Key[],
-  defaultOrder: Key[] = unique
+  defaultOrder: Key[] = unique,
+  createdColumn = 'CREATED_EVENT_ID'
 ): string {
-  const supplied = toOrderByList(orderBy);
+  const supplied = toOrderByList(orderBy).map(
+    key => key.replace(/^CREATED_AT_/, `${createdColumn}_`) as Key
+  );
 
   if (!supplied.length) {
     return defaultOrder.join(', ');
