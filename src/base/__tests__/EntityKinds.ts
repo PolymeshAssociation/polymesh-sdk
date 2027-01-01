@@ -18,8 +18,8 @@ describe('EntityKinds', () => {
   it('should remember a MultiSig for good, and any other address for a block', () => {
     expect(kinds.isMultiSig('multi')).toBeUndefined();
 
-    kinds.setIsMultiSig('multi', true);
-    kinds.setIsMultiSig('plain', false);
+    kinds.addMultiSig('multi');
+    kinds.addPlainAccount('plain');
 
     expect(kinds.isMultiSig('multi')).toBe(true);
     expect(kinds.isMultiSig('plain')).toBe(false);
@@ -31,8 +31,8 @@ describe('EntityKinds', () => {
   });
 
   it('should follow an address that becomes a MultiSig', () => {
-    kinds.setIsMultiSig('address', false);
-    kinds.setIsMultiSig('address', true);
+    kinds.addPlainAccount('address');
+    kinds.addMultiSig('address');
 
     expect(kinds.isMultiSig('address')).toBe(true);
   });
@@ -54,7 +54,7 @@ describe('EntityKinds', () => {
   });
 
   it('should read only the addresses it does not know, once each', async () => {
-    kinds.setIsMultiSig('known', true);
+    kinds.addMultiSig('known');
     const read = jest.fn().mockResolvedValue([false, true]);
 
     const [first, second] = await Promise.all([

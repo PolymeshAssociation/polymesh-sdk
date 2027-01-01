@@ -36,14 +36,17 @@ export class EntityKinds {
   }
 
   /**
-   * Remember whether an address is that of a MultiSig
+   * Remember that an address is that of a MultiSig, for as long as the connection lasts
    */
-  public setIsMultiSig(address: string, isMultiSig: boolean): void {
-    if (isMultiSig) {
-      this.multiSigs.add(address);
-    } else {
-      this.plainAccounts.set(address, Date.now() + PLAIN_ACCOUNT_LIFETIME);
-    }
+  public addMultiSig(address: string): void {
+    this.multiSigs.add(address);
+  }
+
+  /**
+   * Remember that an address isn't that of a MultiSig, for a block
+   */
+  public addPlainAccount(address: string): void {
+    this.plainAccounts.set(address, Date.now() + PLAIN_ACCOUNT_LIFETIME);
   }
 
   /**
@@ -85,7 +88,12 @@ export class EntityKinds {
         const answer = reading
           .then(results => {
             const isMultiSig = !!results[index];
-            this.setIsMultiSig(address, isMultiSig);
+
+            if (isMultiSig) {
+              this.addMultiSig(address);
+            } else {
+              this.addPlainAccount(address);
+            }
 
             return isMultiSig;
           })
