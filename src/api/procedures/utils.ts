@@ -53,6 +53,7 @@ import {
   boolToBoolean,
   signerToSignerValue,
   signerValueToSignatory,
+  stringToAccountId,
   u32ToBigNumber,
   u64ToBigNumber,
 } from '~/utils/conversion';
@@ -389,6 +390,29 @@ export function assertSecondaryAccounts(
 
 /**
  * @hidden
+ *
+ * Assert that the chain would let every Account leave its Identity. It keeps count of the Assets with a
+ *   balance and the NFTs each one holds, and of the validators it runs, and refuses while there are any
+ */
+export async function assertAccountsNotInUse(accounts: Account[], context: Context): Promise<void> {
+  const rawCounts = await context.polymeshApi.query.identity.accountKeyRefCount.multi(
+    accounts.map(({ address }) => stringToAccountId(address, context))
+  );
+
+  const inUse = accounts.filter((_, index) => !rawCounts[index]!.isZero());
+
+  if (inUse.length) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message:
+        "An Account can't be removed from its Identity while it holds Assets or NFTs, or runs a validator",
+      data: { accounts: inUse.map(({ address }) => address) },
+    });
+  }
+}
+
+/**
+ * @hidden
  */
 export function assertDistributionOpen(paymentDate: Date, expiryDate: Date | null): void {
   const now = new Date();
@@ -578,15 +602,21 @@ export function assertRequirementsNotTooComplex(
  *
  * Asserts valid primary key rotation authorization
  */
-export function assertPrimaryKeyRotationAuthorizationValid(
-  authRequest: AuthorizationRequest
-): void {
+export async function assertPrimaryKeyRotationAuthorizationValid(
+  authRequest: AuthorizationRequest,
+  context: Context
+): Promise<void> {
   if (authRequest.target instanceof Identity) {
     throw new PolymeshError({
       code: ErrorCode.ValidationError,
       message: 'An Identity can not become the primary Account of another Identity',
     });
   }
+
+  // the Account that is replaced leaves the Identity
+  const { account: oldPrimaryAccount } = await authRequest.issuer.getPrimaryAccount();
+
+  await assertAccountsNotInUse([oldPrimaryAccount], context);
 }
 
 /**
@@ -759,7 +789,7 @@ export async function assertAuthorizationRequestValid(
   const { data, target } = authRequest;
   switch (data.type) {
     case AuthorizationType.RotatePrimaryKey:
-      return assertPrimaryKeyRotationAuthorizationValid(authRequest);
+      return assertPrimaryKeyRotationAuthorizationValid(authRequest, context);
     case AuthorizationType.AttestPrimaryKeyRotation:
       return assertAttestPrimaryKeyAuthorizationValid(authRequest);
     case AuthorizationType.TransferTicker:

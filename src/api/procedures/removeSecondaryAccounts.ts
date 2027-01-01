@@ -1,6 +1,6 @@
 import BigNumber from 'bignumber.js';
 
-import { assertSecondaryAccounts } from '~/api/procedures/utils';
+import { assertAccountsNotInUse, assertSecondaryAccounts } from '~/api/procedures/utils';
 import { PolymeshError, Procedure } from '~/internal';
 import { ErrorCode, RemoveSecondaryAccountsParams } from '~/types';
 import { ExtrinsicParams, TransactionSpec } from '~/types/internal';
@@ -42,6 +42,7 @@ export async function prepareRemoveSecondaryAccounts(
   }
 
   assertSecondaryAccounts(accounts, secondaryAccounts);
+  await assertAccountsNotInUse(accounts, context);
 
   return {
     transaction: tx.identity.removeSecondaryKeys,

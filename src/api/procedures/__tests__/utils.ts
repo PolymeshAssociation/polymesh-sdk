@@ -1180,6 +1180,16 @@ describe('authorization request validations', () => {
 
   describe('assertPrimaryKeyRotationValid', () => {
     const data = { type: AuthorizationType.RotatePrimaryKey } as Authorization;
+
+    beforeEach(() => {
+      jest
+        .spyOn(utilsConversionModule, 'stringToAccountId')
+        .mockImplementation(address => dsMockUtils.createMockAccountId(address));
+      dsMockUtils.createQueryMock('identity', 'accountKeyRefCount', {
+        multi: [dsMockUtils.createMockU64(new BigNumber(0))],
+      });
+    });
+
     it('should not throw with a valid request', () => {
       const goodTarget = entityMockUtils.getAccountInstance({ getIdentity: null });
       const auth = new AuthorizationRequest(
@@ -1188,6 +1198,38 @@ describe('authorization request validations', () => {
       );
 
       return expect(assertAuthorizationRequestValid(auth, mockContext)).resolves.not.toThrow();
+    });
+
+    it('should throw if the primary Account being replaced is in use', async () => {
+      const auth = new AuthorizationRequest(
+        {
+          authId: new BigNumber(1),
+          target: entityMockUtils.getAccountInstance({ getIdentity: null }),
+          issuer: entityMockUtils.getIdentityInstance({
+            getPrimaryAccount: {
+              account: entityMockUtils.getAccountInstance({ address: 'oldPrimary' }),
+              permissions: {
+                assets: null,
+                transactions: null,
+                transactionGroups: [],
+                portfolios: null,
+              },
+            },
+          }),
+          expiry,
+          data,
+        },
+        mockContext
+      );
+      const refCountMock = dsMockUtils.createQueryMock('identity', 'accountKeyRefCount', {
+        multi: [dsMockUtils.createMockU64(new BigNumber(1))],
+      });
+
+      await expect(assertAuthorizationRequestValid(auth, mockContext)).rejects.toMatchObject({
+        code: ErrorCode.UnmetPrerequisite,
+        data: { accounts: ['oldPrimary'] },
+      });
+      expect(refCountMock.multi).toHaveBeenCalledTimes(1);
     });
 
     it('should throw with target that is an Identity', () => {
