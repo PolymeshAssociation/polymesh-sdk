@@ -59,7 +59,6 @@ import {
   createProcedureMethod,
   getDid,
   queryAllMiddlewarePages,
-  readMulti,
 } from '~/utils/internal';
 
 /**
@@ -623,7 +622,7 @@ export class Claims {
       })
     );
 
-    const rawClaims = await readMulti(rawKeys => identity.claims.multi(rawKeys), keys);
+    const rawClaims = await identity.claims.multi(keys);
 
     return rawClaims.map((rawClaim, index) =>
       rawClaim.isSome

@@ -28,17 +28,7 @@ import { stringUpperFirst, u8aToString } from '@polkadot/util';
 import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import BigNumber from 'bignumber.js';
 import stringify from 'json-stable-stringify';
-import {
-  chunk,
-  differenceWith,
-  flatMap,
-  isEqual,
-  mapValues,
-  noop,
-  padEnd,
-  uniq,
-  uniqBy,
-} from 'lodash';
+import { differenceWith, flatMap, isEqual, mapValues, noop, padEnd, uniq, uniqBy } from 'lodash';
 import { coerce, lt, major, satisfies } from 'semver';
 
 import { CorporateBallotDetails } from '~/api/entities/CorporateBallot/types';
@@ -125,7 +115,6 @@ import {
   CONFIDENTIAL_ASSETS_SUPPORTED_CALL,
   MAX_META_LENGTH,
   MAX_MIDDLEWARE_PAGE_SIZE,
-  MAX_PAGE_SIZE,
   MAX_TICKER_LENGTH,
   MINIMUM_SQ_VERSION,
   PRIVATE_SUPPORTED_SPEC_SEMVER,
@@ -1366,27 +1355,6 @@ export function assembleHolderBalance(
 /**
  * @hidden
  *
- * Read a storage map at any number of keys. A `.multi` read takes at most `MAX_PAGE_SIZE` of them, so
- *   more are split over several
- *
- * @param readKeys - reads the values of the keys it is given with `.multi`
- *
- * @returns the values in the order of the keys. Nothing is requested if there are none
- */
-export async function readMulti<Key, Value>(
-  readKeys: (keys: Key[]) => Promise<Value[]>,
-  keys: Key[]
-): Promise<Value[]> {
-  const values = await Promise.all(
-    chunk(keys, MAX_PAGE_SIZE.toNumber()).map(keyChunk => readKeys(keyChunk))
-  );
-
-  return values.flat();
-}
-
-/**
- * @hidden
- *
  * Read the balances of a holder at a known set of storage keys, one for each Asset
  *
  * @param storage.totals - what the holder has of each Asset, or where to read it
@@ -1404,9 +1372,9 @@ export async function getHolderBalances<Key>(
   const { totals, locked, frozen } = storage;
 
   const [rawTotals, rawLocked, rawFrozen] = await Promise.all([
-    Array.isArray(totals) ? totals : readMulti(rawKeys => totals.multi(rawKeys), keys),
-    readMulti(rawKeys => locked.multi(rawKeys), keys),
-    frozen ? readMulti(rawKeys => frozen.multi(rawKeys), keys) : [],
+    Array.isArray(totals) ? totals : totals.multi(keys),
+    locked.multi(keys),
+    frozen ? frozen.multi(keys) : [],
   ]);
 
   return assets.map((asset, index) => {
@@ -1545,7 +1513,7 @@ export async function areNftsFrozen(
     tuple(assetToMeshAssetId(collection, context), rawHolder, bigNumberToU64(id, context))
   );
 
-  const rawFrozen = await readMulti(rawKeys => frozenNft.multi(rawKeys), keys);
+  const rawFrozen = await frozenNft.multi(keys);
 
   return rawFrozen.map(boolToBoolean);
 }
@@ -2515,8 +2483,7 @@ export async function getAssetSummaries(
 
   const tickers = [...new Set(assets.filter(isTicker))];
   tickers.forEach(ticker => assertTickerValid(ticker));
-  const tickerIds = await readMulti(
-    keys => assetQuery.tickerAssetId.multi(keys),
+  const tickerIds = await assetQuery.tickerAssetId.multi(
     tickers.map(ticker => stringToTicker(ticker, context))
   );
   const idByTicker = new Map(
@@ -2538,11 +2505,11 @@ export async function getAssetSummaries(
 
   const rawIds = assetIds.map(id => stringToAssetId(id, context));
   const [details, names, rawTickers, frozen, nftCounts] = await Promise.all([
-    readMulti(keys => assetQuery.assets.multi(keys), rawIds),
-    readMulti(keys => assetQuery.assetNames.multi(keys), rawIds),
-    readMulti(keys => assetQuery.assetIdTicker.multi(keys), rawIds),
-    readMulti(keys => assetQuery.frozen.multi(keys), rawIds),
-    readMulti(keys => nft.nfTsInCollection.multi(keys), rawIds),
+    assetQuery.assets.multi(rawIds),
+    assetQuery.assetNames.multi(rawIds),
+    assetQuery.assetIdTicker.multi(rawIds),
+    assetQuery.frozen.multi(rawIds),
+    nft.nfTsInCollection.multi(rawIds),
   ]);
 
   const types = details.map(detail =>
@@ -2552,8 +2519,7 @@ export async function getAssetSummaries(
     types.filter((type): type is BigNumber => BigNumber.isBigNumber(type)),
     id => id.toString()
   );
-  const customNames = await readMulti(
-    keys => assetQuery.customTypes.multi(keys),
+  const customNames = await assetQuery.customTypes.multi(
     customIds.map(id => bigNumberToU32(id, context))
   );
   const customNameById = new Map(

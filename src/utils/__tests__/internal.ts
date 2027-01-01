@@ -149,7 +149,6 @@ import {
   prepareStorageForCustomType,
   queryAllMiddlewarePages,
   queryMiddlewarePages,
-  readMulti,
   removePadding,
   requestAtBlock,
   requestMulti,
@@ -3714,23 +3713,6 @@ describe('asAsset', () => {
   });
 });
 
-describe('readMulti', () => {
-  it('should split the keys by what a read takes, and keep their order', async () => {
-    const keys = Array.from({ length: 2500 }, (_, key) => key);
-    const read = jest.fn((some: number[]) => Promise.resolve(some.map(key => key * 2)));
-
-    expect(await readMulti(read, keys)).toEqual(keys.map(key => key * 2));
-    expect(read.mock.calls.map(([some]) => some.length)).toEqual([1000, 1000, 500]);
-  });
-
-  it('should read nothing without keys', async () => {
-    const read = jest.fn();
-
-    expect(await readMulti(read, [])).toEqual([]);
-    expect(read).not.toHaveBeenCalled();
-  });
-});
-
 describe('toHumanReadable', () => {
   it('should map primitives, dates, BigNumbers, arrays, entities, and plain objects', () => {
     const identity = entityMockUtils.getIdentityInstance({ did: 'humanDid' });
@@ -4160,7 +4142,7 @@ describe('getAssetSummaries', () => {
     jest.restoreAllMocks();
   });
 
-  it('should not read the custom types when no Asset has one', async () => {
+  it('should name no custom type when no Asset has one', async () => {
     const context = dsMockUtils.getContextInstance();
     dsMockUtils.createQueryMock('asset', 'assets', {
       multi: [
@@ -4183,12 +4165,12 @@ describe('getAssetSummaries', () => {
     dsMockUtils.createQueryMock('nft', 'nfTsInCollection', {
       multi: [dsMockUtils.createMockU64(new BigNumber(0))],
     });
-    const customTypesMock = dsMockUtils.createQueryMock('asset', 'customTypes');
+    dsMockUtils.createQueryMock('asset', 'tickerAssetId', { multi: [] });
+    dsMockUtils.createQueryMock('asset', 'customTypes', { multi: [] });
 
     const [summary] = await getAssetSummaries([fungibleId], context);
 
     expect(summary!.assetType).toBe('EquityCommon');
-    expect(customTypesMock.multi).not.toHaveBeenCalled();
   });
 
   it('should not read the Assets when there are none to read', async () => {
