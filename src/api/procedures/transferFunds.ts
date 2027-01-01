@@ -173,18 +173,14 @@ async function getNftFund(
 
   const assetId = await asAssetId(asset, context);
 
+  const nftIds = nfts.map(nft => asNftId(nft, assetId));
+
   if (isSpender) {
-    await assertSpenderApprovedForNfts(
-      context,
-      fromHolder,
-      signingAccount,
-      assetId,
-      nfts.map(nft => asNftId(nft))
-    );
+    await assertSpenderApprovedForNfts(context, fromHolder, signingAccount, assetId, nftIds);
   }
 
   const unavailableNfts: BigNumber[] = [];
-  const nftsToSend = nfts.map(nft => new Nft({ id: asNftId(nft), assetId }, context));
+  const nftsToSend = nftIds.map(id => new Nft({ id, assetId }, context));
   const areFrozen = await areNftsFrozen(fromHolder, nftsToSend, context);
 
   await Promise.all(

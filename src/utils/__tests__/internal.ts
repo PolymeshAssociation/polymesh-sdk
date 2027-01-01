@@ -2632,7 +2632,7 @@ describe('asNftId', () => {
     const assetId = '0x12341234123412341234123412341234';
     const nft = new Nft({ id, assetId }, context);
 
-    const result = asNftId(nft);
+    const result = asNftId(nft, assetId);
 
     expect(result).toEqual(id);
   });
@@ -2640,9 +2640,25 @@ describe('asNftId', () => {
   it('should return a BigNumber when given a BigNumber', () => {
     const id = new BigNumber(1);
 
-    const result = asNftId(id);
+    const result = asNftId(id, '0x12341234123412341234123412341234');
 
     expect(result).toEqual(id);
+  });
+
+  it('should throw an error if the NFT belongs to another collection', () => {
+    const context = dsMockUtils.getContextInstance();
+    const id = new BigNumber(1);
+    const nftCollectionId = '0x12341234123412341234123412341234';
+    const collectionId = '0x43214321432143214321432143214321';
+    const nft = new Nft({ id, assetId: nftCollectionId }, context);
+
+    const expectedError = new PolymeshError({
+      code: ErrorCode.ValidationError,
+      message: 'An NFT belongs to a different collection than the one given',
+      data: { nftId: id, nftCollectionId, collectionId },
+    });
+
+    expect(() => asNftId(nft, collectionId)).toThrow(expectedError);
   });
 });
 

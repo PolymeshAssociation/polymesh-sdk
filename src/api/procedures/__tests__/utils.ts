@@ -2377,7 +2377,7 @@ describe('assertHoldersNotFrozen', () => {
       {
         holder,
         asset: collection,
-        nfts: [entityMockUtils.getNftInstance({ id: frozenId }), otherId],
+        nfts: [entityMockUtils.getNftInstance({ id: frozenId, collection }), otherId],
       },
     ];
 

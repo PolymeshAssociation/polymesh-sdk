@@ -1231,7 +1231,7 @@ export async function assertHoldersNotFrozen(
     holdings.map(async ({ holder, asset, nfts = [] }) => {
       const baseAsset = await asBaseAsset(asset, context);
       const { id: assetId } = baseAsset;
-      const ids = nfts.map(nft => asNftId(nft));
+      const ids = nfts.map(nft => asNftId(nft, assetId));
 
       const [{ isFrozen }, areFrozen] = await Promise.all([
         getHolderFreezeStatus(holder, baseAsset, context),
