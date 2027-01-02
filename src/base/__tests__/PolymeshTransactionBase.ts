@@ -2624,7 +2624,7 @@ describe('Polymesh Transaction Base class', () => {
       );
     });
 
-    it('should set multiSig to null when asProposal is false even if MultiSig is set', async () => {
+    it('should set multiSig to null for a transaction that is not for a MultiSig, whatever asProposal is', async () => {
       const mockBlockNumber = dsMockUtils.createMockU32(new BigNumber(1));
 
       dsMockUtils.configureMocks({
@@ -2667,14 +2667,31 @@ describe('Polymesh Transaction Base class', () => {
           args,
           resolver: undefined,
           mortality: { immortal: true },
+        },
+        context
+      );
+
+      await expect(tx.toSignablePayload({}, false)).resolves.toMatchObject({ multiSig: null });
+      await expect(tx.toSignablePayload()).resolves.toMatchObject({ multiSig: null });
+    });
+
+    it('should refuse to sign a transaction prepared for a MultiSig as anything but a proposal', async () => {
+      const tx = new PolymeshTransaction(
+        {
+          ...txSpec,
+          transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+          args: tuple('FOO'),
+          resolver: undefined,
           multiSig: entityMockUtils.getMultiSigInstance({ address: DUMMY_ACCOUNT_ID }),
         },
         context
       );
 
-      const result = await tx.toSignablePayload({}, false);
-
-      expect(result.multiSig).toBeNull();
+      await expect(tx.toSignablePayload({}, false)).rejects.toMatchObject({
+        code: ErrorCode.ValidationError,
+        message: expect.stringContaining('`actAsSigningKey`'),
+        data: { signingAddress: txSpec.signingAddress, multiSigAddress: DUMMY_ACCOUNT_ID },
+      });
     });
 
     it('should set multiSig address when asProposal is true and MultiSig is set', async () => {

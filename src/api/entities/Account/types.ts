@@ -168,8 +168,9 @@ export interface EvmAddressDetails {
    *   `true`. Mapping does not move funds that arrived before it, so this remains the place to
    *   look for anything sent to `address` while it was still unmapped
    *
-   * @note the chain's `revive.dispatchAsFallbackAccount` can dispatch on this Account's behalf,
-   *   which is how funds sent to an unmapped address are recovered
+   * @note its POLYX is recovered with
+   *   {@link api/client/AccountManagement!AccountManagement.recoverEvmPolyx | recoverEvmPolyx}.
+   *   Anything else it holds needs a `revive.dispatchAsFallbackAccount` call
    */
   fallbackAccount: Account | null;
 }
