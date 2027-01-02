@@ -26,6 +26,7 @@ import {
   MultiSig,
   PayingAccountType,
   TransactionStatus,
+  TxTag,
   TxTags,
 } from '~/types';
 import { tuple } from '~/types/utils';
@@ -1990,22 +1991,13 @@ describe('Polymesh Transaction Base class', () => {
     });
 
     beforeEach(() => {
-      when(context.getProtocolFees)
-        .calledWith(expect.objectContaining({ tags: [TxTags.asset.RegisterUniqueTicker] }))
-        .mockResolvedValue([
-          {
-            tag: TxTags.asset.RegisterUniqueTicker,
-            fees: protocolFees[0]!,
-          },
-        ]);
-      when(context.getProtocolFees)
-        .calledWith(expect.objectContaining({ tags: [TxTags.asset.CreateAsset] }))
-        .mockResolvedValue([
-          {
-            tag: TxTags.asset.CreateAsset,
-            fees: protocolFees[1]!,
-          },
-        ]);
+      const feeOf: Partial<Record<TxTag, BigNumber>> = {
+        [TxTags.asset.RegisterUniqueTicker]: protocolFees[0]!,
+        [TxTags.asset.CreateAsset]: protocolFees[1]!,
+      };
+      context.getProtocolFees.mockImplementation(({ tags }) =>
+        Promise.resolve(tags.map(tag => ({ tag, fees: feeOf[tag] ?? new BigNumber(200) })))
+      );
       rawGasFees.forEach((rawGasFee, index) =>
         when(balanceToBigNumberSpy)
           .calledWith(rawGasFee)

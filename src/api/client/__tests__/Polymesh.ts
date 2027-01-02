@@ -4,7 +4,8 @@ import { SigningManager } from '@polymeshassociation/signing-manager-types';
 import { when } from 'jest-when';
 
 import { Polymesh } from '~/api/client/Polymesh';
-import { PolymeshError, PolymeshTransactionBatch } from '~/internal';
+import * as splitForBatchingModule from '~/api/procedures/splitForBatching';
+import { PolymeshError, PolymeshTransaction, PolymeshTransactionBatch } from '~/internal';
 import { dsMockUtils, entityMockUtils, procedureMockUtils } from '~/testUtils/mocks';
 import { ErrorCode, TransactionArray } from '~/types';
 import * as internalUtils from '~/utils/internal';
@@ -497,6 +498,72 @@ describe('Polymesh Class', () => {
       });
 
       expect(tx).toBe(expectedTransaction);
+    });
+
+    it('should have the type of a batch only if there are two or more transactions', async () => {
+      const polymesh = await Polymesh.connect({ nodeUrl: 'wss://some.url' });
+
+      const tx = 'foo' as unknown as PolymeshTransaction<void, number>;
+      const list: PolymeshTransaction<void, number>[] = [tx];
+
+      procedureMockUtils.getPrepareMock().mockResolvedValue({
+        transactions: [],
+        run: (): Promise<number[]> => Promise.resolve([]),
+      });
+
+      // these assignments are what is tested, and fail to compile if the types are wrong
+      const several: PolymeshTransactionBatch<[number, number], [number, number]> =
+        await polymesh.createTransactionBatch({ transactions: [tx, tx] });
+      const severalAsConst = await polymesh.createTransactionBatch({
+        transactions: [tx, tx] as const,
+      });
+      const single = await polymesh.createTransactionBatch({ transactions: [tx] });
+      const unknownLength = await polymesh.createTransactionBatch({ transactions: list });
+
+      expect(several.transactions).toEqual([]);
+      expect(severalAsConst.transactions).toEqual([]);
+      // @ts-expect-error - a single transaction is not batched
+      expect(single.transactions).toEqual([]);
+      // @ts-expect-error - the list can have a single transaction
+      expect(unknownLength.transactions).toEqual([]);
+
+      // code that is generic over the results keeps their type
+      const runAll = async <Results extends unknown[]>(
+        transactions: TransactionArray<Results>
+      ): Promise<Results> => (await polymesh.createTransactionBatch({ transactions })).run();
+
+      const singleResult: [number] = await single.run();
+      const results: number[] = await unknownLength.run();
+
+      expect([singleResult, results, await runAll<[number]>([tx])]).toEqual([[], [], []]);
+
+      // each group can be batched, with the type of its results
+      type Groups = Awaited<ReturnType<typeof polymesh.splitForBatching<[number, string]>>>;
+      const group = [] as Groups[number];
+      const batched = await polymesh.createTransactionBatch({ transactions: group });
+      const groupResults: (number | string)[] = await batched.run();
+
+      expect(groupResults).toEqual([]);
+    });
+  });
+
+  describe('method: splitForBatching', () => {
+    it('should return the groups the transactions are divided into', async () => {
+      const polymesh = await Polymesh.connect({ nodeUrl: 'wss://some.url' });
+      const context = dsMockUtils.getContextInstance();
+
+      const transactions = ['foo', 'bar'] as unknown as PolymeshTransaction<void>[];
+      const opts = { signingAccount: 'someAddress' };
+      const groups = [['foo'], ['bar']] as unknown as PolymeshTransaction<void>[][];
+
+      const splitSpy = jest
+        .spyOn(splitForBatchingModule, 'splitForBatching')
+        .mockResolvedValue(groups);
+
+      await expect(polymesh.splitForBatching({ transactions }, opts)).resolves.toBe(groups);
+      expect(splitSpy).toHaveBeenCalledWith({ transactions }, context, opts);
+
+      splitSpy.mockRestore();
     });
   });
 });

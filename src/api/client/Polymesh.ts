@@ -16,13 +16,23 @@ import { Identities } from '~/api/client/Identities';
 import { Network } from '~/api/client/Network';
 import { Settlements } from '~/api/client/Settlements';
 import { Staking } from '~/api/client/Staking';
-import { Account, Context, createTransactionBatch, Identity, PolymeshError } from '~/internal';
 import {
+  Account,
+  Context,
+  createTransactionBatch,
+  Identity,
+  PolymeshError,
+  splitForBatching,
+} from '~/internal';
+import {
+  CreateTransactionBatchParams,
   CreateTransactionBatchProcedureMethod,
   ErrorCode,
   MiddlewareConfig,
   MiddlewareMetadata,
   PolkadotConfig,
+  ProcedureOpts,
+  TransactionArray,
   UnsubCallback,
 } from '~/types';
 import { signerToString } from '~/utils/conversion';
@@ -328,7 +338,8 @@ export class Polymesh {
    *   for the results of running the batch
    * @note if a signing Account is not specified, the default one will be used (the one returned by `sdk.accountManagement.getSigningAccount()`)
    * @note all fees in the resulting batch must be paid by the calling Account, regardless of any exceptions that would normally be made for
-   *   the individual transactions (such as subsidies or accepting invitations to join an Identity)
+   *   the individual transactions (such as accepting invitations to join an Identity). A subsidizer only pays for a batch that
+   *   {@link base/PolymeshTransactionBatch!PolymeshTransactionBatch.supportsSubsidy | supports it}
    * @note if the batch is a MultiSig proposal and no expiry is given for it, it lapses on the earliest `multiSigOpts.expiry` the
    *   transactions in it were prepared with
    * @note transactions that create an Asset are all prepared with the ID of the next one, which only the first Asset in the batch gets. It throws if
@@ -336,9 +347,53 @@ export class Polymesh {
    *   the first Asset before the second creation. The results of the other creations are also the first Asset
    * @note prepare the creation of an Asset just before batching it. If the Account creates another Asset in between, that Asset has the ID, and
    *   the steps that use it can fail, or act on that Asset without an error
+   * @note if the list has a single {@link base/PolymeshTransaction!PolymeshTransaction}, the result is also one, not a batch. Its type is only known to be
+   *   a batch if the list is known to have two or more. Otherwise, use `isPolymeshTransactionBatch` before
+   *   reading what only a batch has, such as `transactions`
+   * @note a list that is too large for one transaction is never included in a block. Use {@link splitForBatching} to divide it
    * @note for a MultiSig signer to run a batch as its own Account, pass `actAsSigningKey: true` both here and when preparing each transaction
    */
   public createTransactionBatch: CreateTransactionBatchProcedureMethod;
+
+  /**
+   * Divide a list of transactions into groups that each fit in one batch, in the same order. To run them all, pass each group to
+   *   {@link createTransactionBatch}. A list that fits is returned as one group
+   *
+   * @param args.transactions - list of {@link base/PolymeshTransaction!PolymeshTransaction} or {@link base/PolymeshTransactionBatch!PolymeshTransactionBatch}
+   * @param opts - the options the batches will be created with. How much fits depends on who signs
+   *
+   * @throws if one of the transactions does not fit by itself
+   * @throws if a step after the second Asset creation in the list uses the ID that the new Assets were prepared with, as {@link createTransactionBatch}
+   *   does. Dividing the list doesn't change which Asset has that ID
+   * @throws if `actAsSigningKey` is not the same as each transaction was prepared with, or is used with a transaction that needs an Identity
+   *
+   * @example
+   *
+   * ```typescript
+   * const groups = await sdk.splitForBatching({ transactions });
+   *
+   * for (const group of groups) {
+   *   const batch = await sdk.createTransactionBatch({ transactions: group });
+   *
+   *   await batch.run();
+   * }
+   * ```
+   *
+   * @note a batch runs completely or not at all, but that holds for each group and not for the whole list. If one fails, those before it have
+   *   already been run. Steps that must stay together can be passed as a batch, which is never divided
+   * @note run the groups in order, each after the one before it has finished, if any transaction depends on an earlier one
+   * @note the result of every Asset creation after the first in the list is also the first Asset, even in another group, because each returns
+   *   the ID it was prepared with. Create the others separately if their results are needed
+   * @note the permissions of the signing Account are only checked when each batch is created
+   * @note batches run by a subsidized Account have a much lower limit, which this doesn't consider. See
+   *   {@link base/PolymeshTransactionBatch!PolymeshTransactionBatch.supportsSubsidy | supportsSubsidy}
+   */
+  public splitForBatching<ReturnValues extends readonly [...unknown[]]>(
+    args: CreateTransactionBatchParams<ReturnValues>,
+    opts?: Pick<ProcedureOpts, 'signingAccount' | 'actAsSigningKey'>
+  ): Promise<TransactionArray<ReturnValues[number][]>[]> {
+    return splitForBatching(args, this.context, opts);
+  }
 
   /* eslint-disable @typescript-eslint/naming-convention */
   /* istanbul ignore next: not part of the official public API */

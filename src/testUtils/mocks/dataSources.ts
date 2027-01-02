@@ -226,6 +226,7 @@ import {
   SignerType,
   StatType,
   SubsidyWithAllowance,
+  TxTag,
   TxTags,
   UnsubCallback,
 } from '~/types';
@@ -879,6 +880,24 @@ let signingManagerOptions = defaultSigningManagerOptions;
 
 /**
  * @hidden
+ *
+ * As the chain does, answers for each tag asked for. One with no fee set has the first
+ */
+function createProtocolFeesMock(
+  transactionFees: ContextOptions['transactionFees'] = []
+): jest.Mock {
+  return jest.fn(({ tags }: { tags: TxTag[] }) =>
+    Promise.resolve(
+      tags.map(tag => ({
+        tag,
+        fees: (transactionFees.find(fee => fee.tag === tag) ?? transactionFees[0])?.fees,
+      }))
+    )
+  );
+}
+
+/**
+ * @hidden
  */
 function configureContext(opts: ContextOptions): void {
   const getSigningIdentity = jest.fn();
@@ -980,7 +999,7 @@ function configureContext(opts: ContextOptions): void {
     queryMiddleware: jest.fn().mockImplementation(query => queryMock(query)),
     middlewareApi: mockInstanceContainer.apolloInstance,
     getInvalidDids: jest.fn().mockResolvedValue(opts.invalidDids),
-    getProtocolFees: jest.fn().mockResolvedValue(opts.transactionFees),
+    getProtocolFees: createProtocolFeesMock(opts.transactionFees),
     getTransactionArguments: jest.fn().mockReturnValue([]),
     getSecondaryAccounts: jest.fn().mockReturnValue({ data: opts.secondaryAccounts, next: null }),
     issuedClaims: jest.fn().mockResolvedValue(opts.issuedClaims),

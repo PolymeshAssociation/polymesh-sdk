@@ -98,8 +98,16 @@ export class PolymeshTransactionBatch<
     return this.wrapProposalIfNeeded(baseTx);
   }
 
-  // eslint-disable-next-line require-jsdoc
-  protected getBaseTransaction(): SubmittableExtrinsic<'promise', ISubmittableResult> {
+  /**
+   * @hidden
+   *
+   * @param start - index of the first transaction to batch. Defaults to the first of all
+   * @param end - index after the last transaction to batch. Defaults to the last of all
+   */
+  protected getBaseTransaction(
+    start?: number,
+    end?: number
+  ): SubmittableExtrinsic<'promise', ISubmittableResult> {
     const {
       context: {
         polymeshApi: {
@@ -109,7 +117,7 @@ export class PolymeshTransactionBatch<
     } = this;
 
     return utility.batchAll(
-      this.transactionData.map(({ transaction, args }) => transaction(...args))
+      this.transactionData.slice(start, end).map(({ transaction, args }) => transaction(...args))
     );
   }
 
@@ -117,21 +125,18 @@ export class PolymeshTransactionBatch<
    * @hidden
    */
   public async getProtocolFees(): Promise<BigNumber> {
-    let total = new BigNumber(0);
+    const { transactionData, context } = this;
 
-    for (const { tag, feeMultiplier = new BigNumber(1), fee } of this.transactionData) {
-      let fees = fee;
+    // read once for all the transactions, since a batch can have thousands with the same tag
+    const tags = [...new Set(transactionData.filter(({ fee }) => !fee).map(({ tag }) => tag))];
+    const protocolFees = tags.length ? await context.getProtocolFees({ tags }) : [];
+    const feeByTag = new Map(protocolFees.map(({ tag, fees }) => [tag, fees]));
 
-      if (!fees) {
-        const [protocolFees] = await this.context.getProtocolFees({ tags: [tag] });
-
-        fees = protocolFees!.fees;
-      }
-
-      total = total.plus(fees.multipliedBy(feeMultiplier));
-    }
-
-    return total;
+    return transactionData.reduce(
+      (total, { tag, feeMultiplier = new BigNumber(1), fee }) =>
+        total.plus((fee ?? feeByTag.get(tag)!).multipliedBy(feeMultiplier)),
+      new BigNumber(0)
+    );
   }
 
   /**
@@ -192,8 +197,8 @@ export class PolymeshTransactionBatch<
   }
 
   /**
-   * Splits this batch into its individual transactions to be run separately. This is useful if the caller is being subsidized,
-   *   since batches cannot be run by subsidized Accounts
+   * Splits this batch into its individual transactions to be run separately. This is useful if the caller is being subsidized
+   *   and the batch can't be. See {@link supportsSubsidy}
    *
    * @note the transactions returned by this method must be run in the same order they appear in the array to guarantee the same behavior. If run out of order,
    *   an error will be thrown. One that was broadcast counts as run once its `watch` has resolved. The result that would be obtained by running the batch is returned by running the last transaction in the array

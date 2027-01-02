@@ -4,7 +4,7 @@ import { EventEmitter } from 'events';
 import { SubmittableExtrinsic } from '@polkadot/api/types';
 import { ISubmittableResult, Signer as PolkadotSigner } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
-import { noop } from 'lodash';
+import { clamp, noop } from 'lodash';
 
 import {
   buildDetachedEthTransactionRequest,
@@ -64,7 +64,11 @@ import {
   TransactionConstructionData,
 } from '~/types/internal';
 import { Ensured } from '~/types/utils';
-import { DEFAULT_LIFETIME_PERIOD } from '~/utils/constants';
+import {
+  BATCH_CAPACITY_RATIO,
+  DEFAULT_LIFETIME_PERIOD,
+  MAX_TRANSACTION_SIZE,
+} from '~/utils/constants';
 import {
   balanceToBigNumber,
   dateToMoment,
@@ -73,6 +77,7 @@ import {
   transactionHexToTxTag,
   u32ToBigNumber,
   u64ToBigNumber,
+  u128ToBigNumber,
 } from '~/utils/conversion';
 import { isEthDerivedAddress } from '~/utils/eth';
 import { defusePromise, delay, filterEventRecords, optionize, withTimeout } from '~/utils/internal';
@@ -2276,6 +2281,116 @@ export abstract class PolymeshTransactionBase<
    * @hidden
    *
    * Get the base transaction without any proposal wrapping
+   *
+   * @param start - in a batch, index of the first of its transactions to include
+   * @param end - in a batch, index after the last of its transactions to include
    */
-  protected abstract getBaseTransaction(): SubmittableExtrinsic<'promise', ISubmittableResult>;
+  protected abstract getBaseTransaction(
+    start?: number,
+    end?: number
+  ): SubmittableExtrinsic<'promise', ISubmittableResult>;
+
+  /**
+   * @hidden
+   *
+   * Get how many parts of this transaction, counting from the first one given, fit in one transaction
+   *
+   * @param offsets - where each part starts among the transactions of a batch, and where the last one
+   *   ends. A part is counted whole or not at all
+   */
+  public async getFittingCount(offsets: number[]): Promise<number> {
+    let fitting = 0;
+    let ceiling = offsets.length - 1;
+    // most batches fit whole, so that is tried first
+    let size = ceiling;
+    let attempts = 0;
+
+    while (fitting < ceiling) {
+      // each size to try depends on what the last one uses
+      const usage = await this.getCapacityUsage(offsets[0]!, offsets[size]!); // NOSONAR
+      attempts += 1;
+
+      if (usage.lte(1)) {
+        fitting = size;
+      } else {
+        ceiling = size - 1;
+      }
+
+      /*
+       * if the parts are alike, each uses the same and a few estimates find the answer. If they are
+       *   not, halving what is left does
+       */
+      const next =
+        attempts <= 3
+          ? new BigNumber(size).dividedToIntegerBy(usage).toNumber()
+          : Math.ceil((fitting + ceiling) / 2);
+
+      size = clamp(next, fitting + 1, ceiling);
+    }
+
+    return fitting;
+  }
+
+  /**
+   * @hidden
+   *
+   * How much of what the chain has room for in one transaction is used, where more than 1 does not fit
+   */
+  private async getCapacityUsage(start: number, end: number): Promise<BigNumber> {
+    const {
+      signingAddress,
+      context: {
+        ss58Format,
+        polymeshApi: {
+          consts: { system, revive: reviveConsts, utility: utilityConsts },
+          tx: { revive, utility },
+        },
+      },
+    } = this;
+
+    const callsUsage = new BigNumber(end - start).div(
+      u32ToBigNumber(utilityConsts.batchedCallsLimit)
+    );
+
+    // there is no need to compose it, which takes long for a very large batch
+    if (callsUsage.gt(1)) {
+      return callsUsage;
+    }
+
+    const composedTx = this.wrapProposalIfNeeded(this.getBaseTransaction(start, end));
+
+    const lengthUsage = new BigNumber(composedTx.encodedLength).div(
+      MAX_TRANSACTION_SIZE * BATCH_CAPACITY_RATIO
+    );
+
+    // there is no need to have the node measure it
+    if (lengthUsage.gt(1)) {
+      return lengthUsage;
+    }
+
+    const parts = [composedTx];
+    let ratio = new BigNumber(BATCH_CAPACITY_RATIO);
+
+    if (isEthDerivedAddress(signingAddress, ss58Format)) {
+      /*
+       * the call that carries it on chain weighs more the longer it is. That is measured around an empty
+       *   batch, so that the transactions are not sent to the node twice in one request
+       */
+      parts.push(revive.ethSubstrateCall(utility.batchAll([]), composedTx.method.toHex()));
+      ratio = ratio.times(u128ToBigNumber(reviveConsts.maxEthExtrinsicWeight).shiftedBy(-18));
+    }
+
+    const measured = await Promise.all(parts.map(part => part.paymentInfo(signingAddress)));
+
+    // set for every class but `mandatory`, which only the block producer uses
+    const maxWeight = system.blockWeights.perClass.normal.maxExtrinsic.unwrap();
+
+    const weightUsages = (['refTime', 'proofSize'] as const).map(dimension =>
+      BigNumber.sum(
+        ...measured.map(({ weight }) => u64ToBigNumber(weight[dimension].unwrap()))
+      ).div(u64ToBigNumber(maxWeight[dimension].unwrap()).times(ratio))
+    );
+
+    return BigNumber.max(callsUsage, lengthUsage, ...weightUsages);
+  }
 }

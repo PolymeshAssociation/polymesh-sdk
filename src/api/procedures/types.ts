@@ -230,10 +230,15 @@ export interface MultiSigProcedureOpt {
 export type MortalityProcedureOpt = ImmortalProcedureOptValue | MortalProcedureOptValue;
 
 export interface CreateTransactionBatchProcedureMethod {
-  <ReturnValues extends readonly [...unknown[]]>(
+  <ReturnValues extends readonly [unknown, unknown, ...unknown[]]>(
     args: CreateTransactionBatchParams<ReturnValues>,
     opts?: ProcedureOpts
   ): Promise<PolymeshTransactionBatch<ReturnValues, ReturnValues>>;
+  // a list of one transaction is not batched, and one of unknown length can have just one
+  <ReturnValues extends readonly [...unknown[]]>(
+    args: CreateTransactionBatchParams<ReturnValues>,
+    opts?: ProcedureOpts
+  ): Promise<GenericPolymeshTransaction<ReturnValues, ReturnValues>>;
   checkAuthorization: <ReturnValues extends [...unknown[]]>(
     args: CreateTransactionBatchParams<ReturnValues>,
     opts?: ProcedureOpts

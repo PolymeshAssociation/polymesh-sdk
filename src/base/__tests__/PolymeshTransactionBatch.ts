@@ -1,17 +1,20 @@
+import { Weight } from '@polkadot/types/interfaces';
 import { ISubmittableResult, Signer as PolkadotSigner } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
 import { when } from 'jest-when';
-import { noop } from 'lodash';
+import { noop, range } from 'lodash';
 
 import { Context, MultiSig, PolymeshTransaction, PolymeshTransactionBatch } from '~/internal';
 import { fakePromise } from '~/testUtils';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
+import { MockCodec } from '~/testUtils/mocks/dataSources';
 import { Mocked } from '~/testUtils/types';
 import { SubmissionOpts, TransactionStatus, TxTags } from '~/types';
 import { PolymeshTx } from '~/types/internal';
 import { tuple } from '~/types/utils';
-import { DUMMY_ACCOUNT_ID } from '~/utils/constants';
+import { DUMMY_ACCOUNT_ID, MAX_TRANSACTION_SIZE } from '~/utils/constants';
 import * as utilsConversionModule from '~/utils/conversion';
+import { ss58FromEthAddress } from '~/utils/eth';
 import * as utilsInternalModule from '~/utils/internal';
 
 describe('Polymesh Transaction Batch class', () => {
@@ -200,6 +203,56 @@ describe('Polymesh Transaction Batch class', () => {
     });
   });
 
+  describe('method: getProtocolFees', () => {
+    it('should read the fee of each tag once, and add up those of every transaction', async () => {
+      const registerTicker = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
+      const createVenue = dsMockUtils.createTxMock('settlement', 'createVenue');
+      const args = tuple('A_TICKER');
+
+      context.getProtocolFees.mockResolvedValue([
+        { tag: TxTags.asset.RegisterUniqueTicker, fees: new BigNumber(5) },
+        { tag: TxTags.settlement.CreateVenue, fees: new BigNumber(20) },
+      ]);
+
+      const tx = new PolymeshTransactionBatch(
+        {
+          ...txSpec,
+          transactions: [
+            { transaction: registerTicker, args },
+            { transaction: createVenue, args },
+            { transaction: registerTicker, args, feeMultiplier: new BigNumber(3) },
+            // not read, since it is given
+            { transaction: registerTicker, args, fee: new BigNumber(100) },
+          ],
+          resolver: undefined,
+        },
+        context
+      );
+
+      await expect(tx.getProtocolFees()).resolves.toEqual(new BigNumber(140));
+      expect(context.getProtocolFees).toHaveBeenCalledTimes(1);
+      expect(context.getProtocolFees).toHaveBeenCalledWith({
+        tags: [TxTags.asset.RegisterUniqueTicker, TxTags.settlement.CreateVenue],
+      });
+    });
+
+    it('should read nothing if every fee is given', async () => {
+      const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
+
+      const tx = new PolymeshTransactionBatch(
+        {
+          ...txSpec,
+          transactions: [{ transaction, args: tuple('A_TICKER'), fee: new BigNumber(0) }],
+          resolver: undefined,
+        },
+        context
+      );
+
+      await expect(tx.getProtocolFees()).resolves.toEqual(new BigNumber(0));
+      expect(context.getProtocolFees).not.toHaveBeenCalled();
+    });
+  });
+
   describe('method: supportsSubsidy', () => {
     it('should return true if all batch transaction can be subsidized', () => {
       const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
@@ -377,6 +430,264 @@ describe('Polymesh Transaction Batch class', () => {
           "Insufficient subsidy allowance to pay this transaction's fees"
         );
       });
+    });
+  });
+
+  describe('method: getFittingCount', () => {
+    const maxWeight = new BigNumber(1000);
+
+    const createWeight = (refTime: BigNumber, proofSize: BigNumber): MockCodec<Weight> =>
+      dsMockUtils.createMockWeight({
+        refTime: dsMockUtils.createMockCompact(dsMockUtils.createMockU64(refTime)),
+        proofSize: dsMockUtils.createMockCompact(dsMockUtils.createMockU64(proofSize)),
+      });
+
+    let paymentInfo: jest.Mock;
+
+    /**
+     * have each transaction in a batch take up what is given, or the batch as a whole for `refTime`
+     */
+    const mockUsage = ({
+      refTime = 1,
+      proofSize = 0,
+      bytes = 1,
+    }: {
+      refTime?: number | ((size: number) => number);
+      proofSize?: number;
+      bytes?: number;
+    }): void => {
+      dsMockUtils
+        .createTxMock('utility', 'batchAll')
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .mockImplementation(({ length }: unknown[]): any => ({
+          encodedLength: length * bytes,
+          method: { toHex: (): string => `0x${'00'.repeat(length * bytes)}` },
+          paymentInfo: (address: string): Promise<unknown> => {
+            paymentInfo(address);
+
+            const total = typeof refTime === 'number' ? length * refTime : refTime(length);
+
+            return Promise.resolve({
+              weight: createWeight(new BigNumber(total), new BigNumber(length * proofSize)),
+            });
+          },
+        }));
+    };
+
+    const buildBatch = (
+      length: number,
+      spec: { signingAddress?: string; multiSig?: MultiSig } = {}
+    ): PolymeshTransactionBatch<void> =>
+      new PolymeshTransactionBatch<void>(
+        {
+          ...txSpec,
+          transactions: new Array(length).fill({
+            transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+            args: tuple('FOO'),
+          }),
+          resolver: undefined,
+          ...spec,
+        },
+        context
+      );
+
+    /**
+     * how many fit of a batch in which each transaction is a part of its own
+     */
+    const countFitting = (...args: Parameters<typeof buildBatch>): Promise<number> =>
+      buildBatch(...args).getFittingCount(range(args[0] + 1));
+
+    beforeEach(() => {
+      paymentInfo = jest.fn();
+      context.ss58Format = new BigNumber(42);
+
+      dsMockUtils.setConstMock('utility', 'batchedCallsLimit', {
+        returnValue: dsMockUtils.createMockU32(new BigNumber(10922)),
+      });
+      dsMockUtils.setConstMock('system', 'blockWeights', {
+        returnValue: {
+          perClass: {
+            normal: {
+              maxExtrinsic: dsMockUtils.createMockOption(createWeight(maxWeight, maxWeight)),
+            },
+          },
+        },
+      });
+      dsMockUtils.setConstMock('revive', 'maxEthExtrinsicWeight', {
+        returnValue: dsMockUtils.createMockU128(new BigNumber(0.9).shiftedBy(18)),
+      });
+    });
+
+    it('should return the size of a batch that fits, after measuring it once', async () => {
+      mockUsage({ refTime: 9 });
+
+      await expect(countFitting(110)).resolves.toBe(110);
+      expect(paymentInfo).toHaveBeenCalledTimes(1);
+      expect(paymentInfo).toHaveBeenCalledWith('signingAddress');
+    });
+
+    it.each([
+      ['refTime', { refTime: 8 }],
+      ['proofSize', { proofSize: 8 }],
+    ])('should return how many fit in the %s a transaction can use', async (_, usage) => {
+      mockUsage(usage);
+
+      // 99% of 1000, at 8 each
+      await expect(countFitting(500)).resolves.toBe(123);
+      // the whole batch, the size that should fit, and one more
+      expect(paymentInfo).toHaveBeenCalledTimes(3);
+    });
+
+    it.each([
+      [
+        'heaviest first',
+        (size: number): number => Math.min(size, 90) * 10 + Math.max(size - 90, 0),
+        180,
+      ],
+      ['heaviest last', (size: number): number => size + Math.max(size - 300, 0) * 100, 306],
+    ])('should find how many fit if they differ, %s', async (_, refTime, expected) => {
+      mockUsage({ refTime });
+
+      await expect(countFitting(5000)).resolves.toBe(expected);
+      // the whole batch, 3 estimates, and halving 5000
+      expect(paymentInfo.mock.calls.length).toBeLessThanOrEqual(17);
+    });
+
+    it('should return how many fit in the size of a block', async () => {
+      mockUsage({ bytes: MAX_TRANSACTION_SIZE / 10 });
+
+      await expect(countFitting(50)).resolves.toBe(9);
+    });
+
+    it('should return no more than the calls the chain takes in a batch', async () => {
+      mockUsage({});
+      dsMockUtils.setConstMock('utility', 'batchedCallsLimit', {
+        returnValue: dsMockUtils.createMockU32(new BigNumber(20)),
+      });
+
+      await expect(countFitting(21)).resolves.toBe(20);
+    });
+
+    it('should return zero if not even the first transaction fits', async () => {
+      mockUsage({ refTime: 991 });
+
+      await expect(countFitting(3)).resolves.toBe(0);
+    });
+
+    it('should count parts, and only from the first one given', async () => {
+      const transaction = dsMockUtils
+        .createTxMock('balances', 'transferWithMemo')
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .mockImplementation((weight: any) => weight) as unknown as PolymeshTx<[number]>;
+
+      dsMockUtils
+        .createTxMock('utility', 'batchAll')
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .mockImplementation((weights: any): any => ({
+          encodedLength: 1,
+          paymentInfo: (): Promise<unknown> =>
+            Promise.resolve({
+              weight: createWeight(BigNumber.sum(...weights), new BigNumber(0)),
+            }),
+        }));
+
+      // those before the first part are lighter, and more of them would fit
+      const batch = new PolymeshTransactionBatch<void, void, [number][]>(
+        {
+          ...txSpec,
+          transactions: [...new Array(8).fill(1), ...new Array(12).fill(100)].map(
+            (weight: number) => ({ transaction, args: tuple(weight) })
+          ),
+          resolver: undefined,
+        },
+        context
+      );
+
+      // 9 of the transactions fit, which is 2 parts of 4
+      await expect(batch.getFittingCount([8, 12, 16, 20])).resolves.toBe(2);
+    });
+
+    it('should not compose a batch of more calls than the chain takes', async () => {
+      mockUsage({});
+      dsMockUtils.setConstMock('utility', 'batchedCallsLimit', {
+        returnValue: dsMockUtils.createMockU32(new BigNumber(20)),
+      });
+
+      await countFitting(50);
+
+      const { batchAll } = dsMockUtils.getApiInstance().tx.utility;
+      const composedSizes = (batchAll as unknown as jest.Mock).mock.calls.map(
+        ([calls]) => calls.length
+      );
+
+      expect(composedSizes).toEqual([20]);
+    });
+
+    it.each([
+      ['fits', 990, 1],
+      ['does not fit', 991, 0],
+    ])('should measure a transaction that is not a batch and %s', async (_, refTime, expected) => {
+      const transaction = dsMockUtils
+        .createTxMock('asset', 'registerUniqueTicker')
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .mockImplementation((): any => ({
+          encodedLength: 1,
+          paymentInfo: (): Promise<unknown> =>
+            Promise.resolve({ weight: createWeight(new BigNumber(refTime), new BigNumber(0)) }),
+        })) as unknown as PolymeshTx;
+
+      const tx = new PolymeshTransaction<void, void>(
+        { ...txSpec, transaction, args: [], resolver: undefined },
+        context
+      );
+
+      await expect(tx.getFittingCount([0, 1])).resolves.toBe(expected);
+    });
+
+    it('should allow for the lower limit of an Ethereum key, and for the weight of what carries the batch', async () => {
+      mockUsage({ refTime: 9 });
+      dsMockUtils
+        .createTxMock('revive', 'ethSubstrateCall')
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .mockImplementation((_call, data: any): any => ({
+          paymentInfo: (): Promise<unknown> =>
+            Promise.resolve({
+              // 1 for each byte
+              weight: createWeight(new BigNumber((data.length - 2) / 2), new BigNumber(0)),
+            }),
+        }));
+
+      const signingAddress = ss58FromEthAddress(
+        '0xf24ff3a9cf04c71dbc94d0b566f7a27b94566cac',
+        context.ss58Format
+      );
+
+      // 99% of 900, at 9 each and 1 for the byte it takes
+      await expect(countFitting(500, { signingAddress })).resolves.toBe(89);
+    });
+
+    it('should measure the proposal if the batch is one', async () => {
+      mockUsage({ refTime: 9 });
+      dsMockUtils
+        .createTxMock('multiSig', 'createProposal')
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .mockImplementation((_multiSig, batch: any): any => ({
+          encodedLength: batch.encodedLength,
+          paymentInfo: async (): Promise<unknown> => {
+            const { weight } = await batch.paymentInfo();
+
+            return {
+              weight: createWeight(
+                new BigNumber(weight.refTime.unwrap().toString()).plus(90),
+                new BigNumber(0)
+              ),
+            };
+          },
+        }));
+
+      const multiSig = entityMockUtils.getMultiSigInstance({ address: DUMMY_ACCOUNT_ID });
+
+      await expect(countFitting(500, { multiSig })).resolves.toBe(100);
     });
   });
 

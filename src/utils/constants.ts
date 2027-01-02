@@ -12,6 +12,15 @@ export const MAX_MODULE_LENGTH = 32;
 export const MAX_MEMO_LENGTH = 32;
 export const MAX_OFF_CHAIN_METADATA_LENGTH = 32;
 export const MAX_BATCH_SIZE_SUPPORTING_SUBSIDY = 7;
+/**
+ * Bytes a transaction can have. This limit is not in the metadata
+ */
+export const MAX_TRANSACTION_SIZE = 4 * 1024 * 1024;
+/**
+ * Part of the limits on a transaction that a batch may use. The rest is for the approval of a MultiSig
+ *   proposal, which weighs more than making it
+ */
+export const BATCH_CAPACITY_RATIO = 0.99;
 export const MAX_META_LENGTH = 2048;
 /**
  * Maximum amount of required mediators. See MESH-2156 to see if this is queryable instead
