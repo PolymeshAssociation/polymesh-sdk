@@ -6,7 +6,7 @@ import { SpRuntimeDispatchError } from '@polkadot/types/lookup';
 import { ISubmittableResult, RegistryError, TypeDef, TypeDefInfo } from '@polkadot/types/types';
 import { polymesh } from '@polymeshassociation/polymesh-types/polkadot/definitions';
 import { BigNumber } from 'bignumber.js';
-import { noop } from 'lodash';
+import { noop, takeWhile } from 'lodash';
 
 import { Context, PolymeshError } from '~/internal';
 import { extrinsicByHash } from '~/middleware/queries/extrinsics';
@@ -15,6 +15,7 @@ import {
   ArrayTransactionArgument,
   ComplexTransactionArgument,
   ErrorCode,
+  ModuleName,
   MultiSigTx,
   PlainTransactionArgument,
   SimpleEnumTransactionArgument,
@@ -438,12 +439,17 @@ async function getLocationInfoForTx(
     );
 
     /*
-     * a hash can still come back empty if the block went away between the two calls. Skip those
-     *   rather than resolving them, and do not count them as checked, so the next pass sees them
+     * a hash can still come back empty if the block went away between the two calls, or the node that
+     *   answered is behind. Stop at the first one, whatever comes after it: only the highest block
+     *   checked is kept, so the next pass has to start from the one that is missing
      */
-    const candidates = blockHashesToCheck
-      .map((hash, index) => ({ hash, blockNumber: lastCheckedBlock.plus(index + 1) }))
-      .filter(({ hash }) => !hash.isEmpty);
+    const candidates = takeWhile(
+      blockHashesToCheck.map((hash, index) => ({
+        hash,
+        blockNumber: lastCheckedBlock.plus(index + 1),
+      })),
+      ({ hash }) => !hash.isEmpty
+    );
 
     const newBlocks = await Promise.all(
       candidates.map(({ hash }) => context.polymeshApi.rpc.chain.getBlock(hash))
@@ -1009,17 +1015,26 @@ interface SubscriptionScanOptions {
 /**
  * @hidden
  *
- * Make a subscription, trying again after a delay for as long as it fails and is still wanted
+ * Whether an error is the one a `Context` throws for any use of it once the client is disconnected
+ */
+export const isDisconnectedError = (err: unknown): boolean =>
+  err instanceof PolymeshError && err.code === ErrorCode.FatalError;
+
+/**
+ * @hidden
+ *
+ * Make a subscription, trying again after a delay for as long as it fails and is still wanted. The
+ *   client being disconnected ends it, as long as `subscribe` reads what it needs from the `Context`
  *
  * @returns a function to unsubscribe with, or `undefined` if it was stopped before it succeeded
  */
-const subscribeWithRetry = async (
+export const subscribeWithRetry = async (
   subscribe: () => Promise<UnsubCallback>,
   {
-    retryDelayMs,
+    retryDelayMs = DEFAULT_SUBSCRIPTION_OPTIONS.retryDelayMs,
     isStopped,
-    onFailure,
-  }: { retryDelayMs: number; isStopped: () => boolean; onFailure: (err: unknown) => void }
+    onFailure = noop,
+  }: { retryDelayMs?: number; isStopped: () => boolean; onFailure?: (err: unknown) => void }
 ): Promise<UnsubCallback | undefined> => {
   let unsub: UnsubCallback | undefined;
 
@@ -1029,6 +1044,11 @@ const subscribeWithRetry = async (
       unsub = await subscribe(); // NOSONAR
     } catch (err) {
       onFailure(err);
+
+      if (isDisconnectedError(err)) {
+        return undefined;
+      }
+
       await delay(retryDelayMs); // NOSONAR
     }
   }
@@ -1072,8 +1092,6 @@ export const subscribeForTransactionFinalization = (
     progress = {},
   }: SubscriptionScanOptions = {}
 ): Promise<SubmittableResult> => {
-  const { chain } = context.polymeshApi.rpc;
-
   return new Promise<SubmittableResult>((resolve, reject) => {
     let lastFinalizedBlock = startingBlock;
     let settled = false;
@@ -1187,7 +1205,7 @@ export const subscribeForTransactionFinalization = (
       progress.lastError = err;
       finalizedBlocksSeen += 1;
 
-      if (finalizedBlocksSeen >= maxFinalizedBlocks) {
+      if (finalizedBlocksSeen >= maxFinalizedBlocks || isDisconnectedError(err)) {
         giveUp();
       }
     };
@@ -1198,14 +1216,14 @@ export const subscribeForTransactionFinalization = (
 
     unsubscribers.push(
       // the scan of best heads is advisory, so it goes on without them in the meantime
-      subscribeWithRetry(() => chain.subscribeNewHeads(inTurn(scanBest)), {
-        ...retryOptions,
-        onFailure: noop,
-      }),
-      subscribeWithRetry(() => chain.subscribeFinalizedHeads(inTurn(scanFinalized)), {
-        ...retryOptions,
-        onFailure: onFinalizedFailure,
-      })
+      subscribeWithRetry(
+        () => context.polymeshApi.rpc.chain.subscribeNewHeads(inTurn(scanBest)),
+        retryOptions
+      ),
+      subscribeWithRetry(
+        () => context.polymeshApi.rpc.chain.subscribeFinalizedHeads(inTurn(scanFinalized)),
+        { ...retryOptions, onFailure: onFinalizedFailure }
+      )
     );
   });
 };
@@ -1227,6 +1245,14 @@ const multiSigNoWrapTxs: TxTag[] = [
 export const isMultiSigNoWrapTx = (tag: TxTag): boolean => {
   return multiSigNoWrapTxs.includes(tag);
 };
+
+/**
+ * @hidden
+ * @returns `true` if a transaction manages subsidies. The chain never charges one to a subsidy, and refuses one in a
+ *   batch that would be
+ */
+export const isSubsidyManagementTx = (tag: TxTag): boolean =>
+  (tag.split('.')[0] as ModuleName) === ModuleName.Relayer;
 
 /**
  * @hidden

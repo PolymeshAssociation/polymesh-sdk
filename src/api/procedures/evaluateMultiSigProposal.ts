@@ -113,7 +113,8 @@ export async function prepareMultiSigProposalEvaluation(
     });
   }
 
-  const paidForBy = payer ?? undefined;
+  // the chain charges the MultiSig if it has no payer
+  const paidForBy = payer ?? proposal.multiSig;
 
   if (action === MultiSigProposalAction.Approve) {
     const rawProposal = await proposals(rawMultiSigAddress, rawProposalId);

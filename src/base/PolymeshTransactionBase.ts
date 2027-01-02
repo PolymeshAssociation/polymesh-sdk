@@ -26,6 +26,7 @@ import {
   ExtrinsicMatcher,
   getExtrinsicFailure,
   handleTransactionSubmissionError,
+  isDisconnectedError,
   pollForTransactionFinalization,
   ScanProgress,
   sendWithStatusUpdates,
@@ -520,7 +521,8 @@ export abstract class PolymeshTransactionBase<
 
       const receipt = await this.internalRun();
 
-      return await this.resolveResult(receipt);
+      // it is final by now, so its own block is where to find it
+      return await this.followBroadcast(this.blockNumber, () => this.resolveResult(receipt));
     } catch (err) {
       this.handleRunError(err);
     } finally {
@@ -714,9 +716,9 @@ export abstract class PolymeshTransactionBase<
 
     const watching = (async (): Promise<Value> => {
       try {
-        const receipt = await this.watchForInclusion(matcher, startingBlock, timeout);
-
-        const value = await resolve(receipt);
+        const value = await this.followBroadcast(startingBlock, async () =>
+          resolve(await this.watchForInclusion(matcher, startingBlock, timeout))
+        );
 
         this.watched = { value };
         this.startMiddlewareSync();
@@ -1172,6 +1174,8 @@ export abstract class PolymeshTransactionBase<
    */
   private runViaSubscription(submission: SubscriptionSubmission): Promise<ISubmittableResult> {
     const { subscribe, getTxHash } = submission;
+    // read up front, as the Context throws while a disconnection waits for what is pending
+    const { polymeshApi } = this.context;
 
     return new Promise((resolve, reject) => {
       let settingBlockData = Promise.resolve();
@@ -1196,7 +1200,7 @@ export abstract class PolymeshTransactionBase<
              *   one resolves
              */
             settingBlockData = defusePromise(
-              this.context.polymeshApi.rpc.chain.getBlock(inBlockHash).then(({ block }) => {
+              polymeshApi.rpc.chain.getBlock(inBlockHash).then(({ block }) => {
                 this.blockHash = hashToString(inBlockHash);
                 this.blockNumber = u32ToBigNumber(block.header.number.unwrap());
 
@@ -1299,7 +1303,42 @@ export abstract class PolymeshTransactionBase<
 
     const { matcher } = await this.broadcastToChain(getSubmission);
 
-    return this.watchForInclusion(matcher, startingBlock);
+    return this.followBroadcast(startingBlock, () =>
+      this.watchForInclusion(matcher, startingBlock)
+    );
+  }
+
+  /**
+   * @hidden
+   *
+   * Do what is left once the transaction has been broadcast. The client being disconnected says nothing
+   *   about the transaction, which can still be included, so that is reported as running out of time is:
+   *   with what it takes to find the transaction, and without moving it to `Failed`
+   *
+   * @throws `TransactionTimeout` if the client is disconnected first
+   */
+  private async followBroadcast<Value>(
+    startingBlock: BigNumber | undefined,
+    follow: () => Promise<Value>
+  ): Promise<Value> {
+    try {
+      return await follow();
+    } catch (err) {
+      if (!isDisconnectedError(err)) {
+        throw err;
+      }
+
+      throw buildScanTimeoutError(
+        'The client was disconnected before the result of the transaction was known. It has not been cancelled and may still be included — it can be tracked by hash with `network.watchTransaction` from a new client',
+        { lastError: err },
+        {
+          txHash: this.txHash,
+          ethTxHash: this.ethTxHash,
+          // not known if the block of a final transaction could not be read
+          ...(startingBlock && { startingBlock }),
+        }
+      );
+    }
   }
 
   /**
@@ -1546,7 +1585,7 @@ export abstract class PolymeshTransactionBase<
 
     const isEthSigner = isEthDerivedAddress(signingAddress, context.ss58Format);
 
-    const gasPromise: Promise<BigNumber> = isEthSigner
+    const gettingGas: Promise<BigNumber> = isEthSigner
       ? dryRunEthTransaction(context, signingAddress, composedTx).then(({ rawEthGas, gasPrice }) =>
           calculateEthGasFee(rawEthGas, gasPrice, getNativeToEthRatio(context))
         )
@@ -1554,13 +1593,18 @@ export abstract class PolymeshTransactionBase<
           .paymentInfo(signingAddress)
           .then(({ partialFee }) => balanceToBigNumber(partialFee));
 
-    const protocol = await this.getProtocolFees();
+    const getPayingAccountData = async (): Promise<PayingAccountFees['payingAccountData']> => {
+      const payingAccount = await this.getPayingAccount(asProposal);
+      const { free: balance } = await payingAccount.account.getBalance();
 
-    const payingAccount = await this.getPayingAccount(asProposal);
+      return { ...payingAccount, balance };
+    };
 
-    const [gas, { free: balance }] = await Promise.all([
-      gasPromise,
-      payingAccount.account.getBalance(),
+    // awaited together, since a rejection that comes while another is awaited would be unhandled
+    const [gas, protocol, payingAccountData] = await Promise.all([
+      gettingGas,
+      this.getProtocolFees(),
+      getPayingAccountData(),
     ]);
 
     return {
@@ -1569,10 +1613,7 @@ export abstract class PolymeshTransactionBase<
         gas,
         total: protocol.plus(gas),
       },
-      payingAccountData: {
-        ...payingAccount,
-        balance,
-      },
+      payingAccountData,
     };
   }
 
@@ -1714,7 +1755,8 @@ export abstract class PolymeshTransactionBase<
    *   AND the caller is being subsidized by a third party, the transaction can't be executed and trying
    *   to do so will result in an error
    *
-   * @note this depends on the type of transaction itself (e.g. `staking.bond` can't be subsidized, but `asset.createAsset` can)
+   * @note this depends on the type of transaction itself (e.g. `staking.bond` can't be subsidized, but `asset.createAsset` can).
+   *   A MultiSig proposal always can, whatever it proposes
    */
   public abstract supportsSubsidy(): void;
 
@@ -1738,8 +1780,8 @@ export abstract class PolymeshTransactionBase<
   /**
    * @hidden
    *
-   * Return whether the transaction ignores any existing subsidizer relationships
-   *   and is always paid by the caller
+   * Return whether the transaction ignores any existing subsidizer relationships, so that the
+   *   Account that would pay without them always does
    */
   protected ignoresSubsidy(): boolean {
     /*
@@ -1799,6 +1841,7 @@ export abstract class PolymeshTransactionBase<
 
     if (type === PayingAccountType.Subsidy) {
       const { allowance } = payingAccountData;
+
       this.assertTransactionSupportsSubsidy();
 
       if (allowance.lt(total)) {
@@ -2076,7 +2119,7 @@ export abstract class PolymeshTransactionBase<
      *   the proposed transaction nor a subsidy of the signer has a part in it
      */
     if (multiSig && asProposal) {
-      return this.getMultiSigPayingAccount(multiSig);
+      return this.applySubsidy(await this.getMultiSigPayingAccount(multiSig));
     }
 
     /*
@@ -2089,36 +2132,47 @@ export abstract class PolymeshTransactionBase<
       isEthDerivedAddress(signingAddress, context.ss58Format) &&
       !context.supportsEthFeeDelegation();
 
-    if (paidForBy && !paysOwnFees) {
+    let payingAccount: PayingAccount = {
+      account: context.getSigningAccount(),
+      type: PayingAccountType.Caller,
+    };
+
+    if (paysOwnFees) {
+      return payingAccount;
+    }
+
+    if (paidForBy) {
       const account =
         paidForBy instanceof Account ? paidForBy : (await paidForBy.getPrimaryAccount()).account;
 
-      return {
-        type: PayingAccountType.Other,
-        account,
-      };
+      payingAccount = { type: PayingAccountType.Other, account };
     }
 
-    const subsidyWithAllowance = paysOwnFees ? null : await context.accountSubsidy();
+    return this.ignoresSubsidy() ? payingAccount : this.applySubsidy(payingAccount);
+  }
 
-    if (subsidyWithAllowance && !this.ignoresSubsidy()) {
-      const {
-        subsidy: { subsidizer: account },
-        allowance,
-      } = subsidyWithAllowance;
+  /**
+   * @hidden
+   *
+   * The chain looks for a subsidy of whichever Account a transaction is charged to, which isn't always
+   *   the caller. If there is one its subsidizer pays, even when the allowance left is too small
+   */
+  private async applySubsidy(payingAccount: PayingAccount): Promise<PayingAccount> {
+    const subsidyWithAllowance = await this.context.accountSubsidy(payingAccount.account);
 
-      return {
-        type: PayingAccountType.Subsidy,
-        account,
-        allowance,
-      };
+    if (!subsidyWithAllowance) {
+      return payingAccount;
     }
 
-    const caller = context.getSigningAccount();
+    const {
+      subsidy: { subsidizer: account },
+      allowance,
+    } = subsidyWithAllowance;
 
     return {
-      account: caller,
-      type: PayingAccountType.Caller,
+      type: PayingAccountType.Subsidy,
+      account,
+      allowance,
     };
   }
 

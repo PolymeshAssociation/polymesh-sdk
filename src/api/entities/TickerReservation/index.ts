@@ -6,6 +6,7 @@ import {
 } from '@polkadot/types/lookup';
 import { Option } from '@polkadot/types-codec';
 
+import { subscribeWithRetry } from '~/base/utils';
 import {
   AuthorizationRequest,
   Context,
@@ -32,12 +33,7 @@ import {
   momentToDate,
   stringToTicker,
 } from '~/utils/conversion';
-import {
-  assertTickerValid,
-  createProcedureMethod,
-  defusePromise,
-  requestMulti,
-} from '~/utils/internal';
+import { assertTickerValid, createProcedureMethod, requestMulti } from '~/utils/internal';
 
 /**
  * Properties that uniquely identify a TickerReservation
@@ -178,7 +174,8 @@ export class TickerReservation extends Entity<UniqueIdentifiers, string> {
       context.assertSupportsSubscription();
 
       let isStopped = false;
-      let subscription: Promise<UnsubCallback>;
+      let subscription: Promise<UnsubCallback | undefined>;
+      const unwatch = (): Promise<void> => subscription.then(unsubscribe => unsubscribe?.());
 
       // the Asset to watch is the one the ticker is linked to, so a change of link needs a new subscription
       const watch = (
@@ -203,12 +200,9 @@ export class TickerReservation extends Entity<UniqueIdentifiers, string> {
 
             if (toAssetId(rawCurrentId) !== watchedId) {
               isReplaced = true;
-              subscription = defusePromise(
-                subscription.then(unsubscribe => {
-                  unsubscribe();
-
-                  return watch(rawCurrentId);
-                })
+              // if the link changes again before this succeeds, the new subscription starts by saying so
+              subscription = unwatch().then(() =>
+                subscribeWithRetry(() => watch(rawCurrentId), { isStopped: () => isStopped })
               );
 
               return;
@@ -225,8 +219,8 @@ export class TickerReservation extends Entity<UniqueIdentifiers, string> {
 
       return () => {
         isStopped = true;
-        // eslint-disable-next-line @typescript-eslint/no-floating-promises -- if it failed, there is nothing to stop
-        defusePromise(subscription.then(unsubscribe => unsubscribe()));
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises -- only the first subscription can fail, and it has succeeded
+        unwatch();
       };
     }
 

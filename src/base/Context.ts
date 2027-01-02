@@ -125,7 +125,8 @@ interface ConstructorParams {
  * - Holds the Signing Manager (if any)
  */
 export class Context {
-  private isDisconnected = false;
+  // shared with every clone, which uses the same connection
+  private readonly connection = { isDisconnected: false };
 
   /**
    * @hidden
@@ -212,9 +213,18 @@ export class Context {
       await context.setSigningManager(signingManager);
     }
 
+    return Context.throwOnceDisconnected(context);
+  }
+
+  /**
+   * @hidden
+   *
+   * Wrap a Context so that any use of it throws once the client is disconnected
+   */
+  private static throwOnceDisconnected(context: Context): Context {
     return new Proxy(context, {
       get: (target, prop: keyof Context): Context[keyof Context] => {
-        if (target.isDisconnected) {
+        if (target.connection.isDisconnected) {
           throw new PolymeshError({
             code: ErrorCode.FatalError,
             message: 'Client disconnected. Please create a new instance via "Polymesh.connect()"',
@@ -900,10 +910,14 @@ export class Context {
     return [
       ModuleName.Asset,
       ModuleName.Balances,
+      ModuleName.CapitalDistribution,
+      ModuleName.Checkpoint,
       ModuleName.ComplianceManager,
       ModuleName.CorporateAction,
+      ModuleName.CorporateBallot,
       ModuleName.ExternalAgents,
       ModuleName.Identity,
+      ModuleName.MultiSig,
       ModuleName.Nft,
       ModuleName.Portfolio,
       ModuleName.Settlement,
@@ -1361,7 +1375,7 @@ export class Context {
   /**
    * @hidden
    *
-   * Disconnect the Polkadot API, middleware, and render this instance unusable
+   * Disconnect the Polkadot API, middleware, and render this instance and its clones unusable
    *
    * @note after disconnecting, trying to access any property in this object will result
    *   in an error
@@ -1374,7 +1388,7 @@ export class Context {
       ({ middlewareApi } = this);
     }
 
-    this.isDisconnected = true;
+    this.connection.isDisconnected = true;
 
     if (middlewareApi) {
       middlewareApi.stop();
@@ -1390,9 +1404,11 @@ export class Context {
    *
    * Returns a (shallow) clone of this instance. Useful for providing a separate
    *   Context to Procedures with different signing Accounts
+   *
+   * @note a clone shares the connection, so disconnecting either one disconnects both
    */
   public clone(): Context {
-    return clone(this);
+    return Context.throwOnceDisconnected(clone(this));
   }
 
   /* eslint-disable @typescript-eslint/no-explicit-any */

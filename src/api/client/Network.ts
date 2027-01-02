@@ -413,6 +413,9 @@ export class Network {
    *
    * @throws when run, if the free balance of the sending Account does not cover the amount, plus the fees if it pays them.
    *   The most an Account can send is its `free` balance less the fees given by `getTotalFees()`
+   *
+   * @note a MultiSig with no payer or subsidizer also pays for each approval its proposal still needs, before the transfer runs.
+   *   That isn't checked, and the transfer fails if what is left doesn't cover the amount
    */
   public transferPolyx: ProcedureMethod<TransferPolyxParams, void>;
 

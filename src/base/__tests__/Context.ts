@@ -2387,6 +2387,44 @@ describe('Context class', () => {
 
       expect(cloned).toEqual(context);
     });
+
+    it('should keep its own signing address and nonce', async () => {
+      const context = await Context.create({
+        polymeshApi,
+        middlewareApiV2: null,
+        signingManager: dsMockUtils.getSigningManagerInstance({ getAccounts: ['someAddress'] }),
+      });
+
+      const cloned = context.clone();
+      cloned.setSigningAddress('otherAddress');
+      cloned.setNonce(new BigNumber(5));
+
+      expect(cloned.getSigningAccount().address).toBe('otherAddress');
+      expect(cloned.getNonce()).toEqual(new BigNumber(5));
+      expect(context.getSigningAccount().address).toBe('someAddress');
+      expect(context.getNonce()).toEqual(new BigNumber(-1));
+    });
+
+    it.each([
+      ['the original', 0],
+      ['a clone', 1],
+      ['a clone of a clone', 2],
+    ])('should leave every copy unusable once %s is disconnected', async (_, index) => {
+      const context = await Context.create({ polymeshApi, middlewareApiV2: null });
+      const cloned = context.clone();
+      const copies = [context, cloned, cloned.clone()];
+
+      await copies[index]!.disconnect();
+
+      copies.forEach(copy => {
+        expect(() => copy.polymeshApi).toThrow(
+          expect.objectContaining({
+            code: ErrorCode.FatalError,
+            message: 'Client disconnected. Please create a new instance via "Polymesh.connect()"',
+          })
+        );
+      });
+    });
   });
 
   describe('method: supportsSubsidy', () => {
@@ -2406,6 +2444,10 @@ describe('Context class', () => {
 
       expect(context.supportsSubsidy({ tag: TxTags.system.FillBlock })).toBe(false);
       expect(context.supportsSubsidy({ tag: TxTags.asset.CreateAsset })).toBe(true);
+      expect(context.supportsSubsidy({ tag: TxTags.multiSig.Approve })).toBe(true);
+      expect(context.supportsSubsidy({ tag: TxTags.capitalDistribution.Distribute })).toBe(true);
+      expect(context.supportsSubsidy({ tag: TxTags.checkpoint.CreateCheckpoint })).toBe(true);
+      expect(context.supportsSubsidy({ tag: TxTags.corporateBallot.AttachBallot })).toBe(true);
     });
   });
 

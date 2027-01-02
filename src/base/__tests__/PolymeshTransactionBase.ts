@@ -19,7 +19,15 @@ import { fakePromise, fakePromises } from '~/testUtils';
 import { dsMockUtils, entityMockUtils } from '~/testUtils/mocks';
 import { createMockSigningPayload, MockTxStatus } from '~/testUtils/mocks/dataSources';
 import { Mocked } from '~/testUtils/types';
-import { ErrorCode, MultiSig, PayingAccountType, TransactionStatus, TxTags } from '~/types';
+import {
+  Account,
+  ErrorCode,
+  Identity,
+  MultiSig,
+  PayingAccountType,
+  TransactionStatus,
+  TxTags,
+} from '~/types';
 import { tuple } from '~/types/utils';
 import { DUMMY_ACCOUNT_ID, MAX_BATCH_SIZE_SUPPORTING_SUBSIDY } from '~/utils/constants';
 import * as utilsConversionModule from '~/utils/conversion';
@@ -344,6 +352,99 @@ describe('Polymesh Transaction Base class', () => {
         'The transaction was removed from the transaction pool. This might mean that it was malformed (nonce too large/nonce too small/duplicated or invalid transaction)'
       );
       expect(tx.status).toBe(TransactionStatus.Aborted);
+    });
+
+    /**
+     * A Context that throws on any use of it once `disconnect` is called, as that of a disconnected client does
+     */
+    const buildClosingContext = (): { closingContext: Context; disconnect: () => void } => {
+      let isDisconnected = false;
+
+      return {
+        closingContext: new Proxy(context, {
+          get: (target, prop: keyof Context): unknown => {
+            if (isDisconnected) {
+              throw new PolymeshError({ code: ErrorCode.FatalError, message: 'Disconnected' });
+            }
+
+            return target[prop];
+          },
+        }),
+        disconnect: (): void => {
+          isDisconnected = true;
+        },
+      };
+    };
+
+    it('should still report the block of a transaction that lands in one while the client disconnects', async () => {
+      const { closingContext, disconnect } = buildClosingContext();
+      const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker', {
+        autoResolve: false,
+      });
+      const tx = new PolymeshTransaction(
+        { ...txSpec, transaction, args: tuple('LANDS_LATE'), resolver: undefined },
+        closingContext
+      );
+
+      tx.run().catch(noop);
+      await fakePromise(3);
+
+      disconnect();
+      dsMockUtils.updateTxStatus(transaction, dsMockUtils.MockTxStatus.InBlock);
+      await fakePromise();
+
+      expect(tx.status).toBe(TransactionStatus.InBlock);
+      expect(tx.blockHash).toBeDefined();
+    });
+
+    describe('when the client is disconnected once the transaction was broadcast', () => {
+      const disconnected = {
+        code: ErrorCode.TransactionTimeout,
+        message: expect.stringContaining('The client was disconnected'),
+        data: expect.objectContaining({ txHash: expect.any(String) }),
+      };
+      const buildTx = (
+        closingContext: Context,
+        resolver: string | (() => Promise<string>)
+      ): PolymeshTransaction<string, string, [string]> =>
+        new PolymeshTransaction<string, string, [string]>(
+          {
+            ...txSpec,
+            transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+            args: tuple('CLOSES'),
+            resolver,
+          },
+          closingContext
+        );
+
+      it('should not call it failed when it is watched afterwards', async () => {
+        context.supportsSubscription.mockReturnValue(false);
+        const { closingContext, disconnect } = buildClosingContext();
+        const tx = buildTx(closingContext, 'value');
+
+        const { watch, txHash, startingBlock } = await tx.broadcast();
+        disconnect();
+
+        await expect(watch()).rejects.toMatchObject({
+          ...disconnected,
+          data: expect.objectContaining({ txHash, startingBlock }),
+        });
+        expect(tx.status).toBe(TransactionStatus.Running);
+        expect(tx.error).toBeUndefined();
+      });
+
+      it('should not call it failed while its result is read', async () => {
+        const { closingContext, disconnect } = buildClosingContext();
+        const tx = buildTx(closingContext, () => {
+          disconnect();
+
+          return Promise.resolve(closingContext.ss58Format.toString());
+        });
+
+        await expect(tx.run()).rejects.toMatchObject(disconnected);
+        expect(tx.status).not.toBe(TransactionStatus.Failed);
+        expect(tx.error).toBeUndefined();
+      });
     });
 
     it('should report the failure in the block before rejecting with it', async () => {
@@ -2107,6 +2208,113 @@ describe('Polymesh Transaction Base class', () => {
       expect(payingAccountDataDefault.account.address).toBe('payerAddress');
     });
 
+    const mockSubsidyOf = (beneficiary: string, subsidizer: string, allowance = 1000): void => {
+      (context.accountSubsidy as jest.Mock).mockImplementation(({ address }: Account) =>
+        Promise.resolve(
+          address === beneficiary
+            ? {
+                subsidy: entityMockUtils.getSubsidyInstance({ subsidizer }),
+                allowance: new BigNumber(allowance),
+              }
+            : null
+        )
+      );
+    };
+
+    describe('when the Account that is charged has a subsidy', () => {
+      const payer = (): Identity =>
+        entityMockUtils.getIdentityInstance({
+          did: 'payerDid',
+          getPrimaryAccount: {
+            account: entityMockUtils.getAccountInstance({ address: 'payerAddress' }),
+            permissions: null as never,
+          },
+        });
+
+      const buildTx = (
+        spec: { multiSig?: MultiSig; paidForBy?: Identity },
+        transaction: ReturnType<typeof dsMockUtils.createTxMock> = dsMockUtils.createTxMock(
+          'identity',
+          'joinIdentityAsKey',
+          { gas: rawGasFees[0]! }
+        )
+      ): PolymeshTransaction<void> => {
+        dsMockUtils.createTxMock('multiSig', 'createProposal');
+
+        return new PolymeshTransaction<void>(
+          { ...txSpec, transaction, args: [] as never, resolver: undefined, ...spec },
+          context
+        );
+      };
+
+      const multiSigPaidBy = (getPayer: Identity | null): MultiSig =>
+        entityMockUtils.getMultiSigInstance({ address: DUMMY_ACCOUNT_ID, getPayer });
+
+      it.each([
+        [
+          'a MultiSig with no payer',
+          DUMMY_ACCOUNT_ID,
+          (): object => ({ multiSig: multiSigPaidBy(null) }),
+        ],
+        [
+          "a MultiSig's payer",
+          'payerAddress',
+          (): object => ({ multiSig: multiSigPaidBy(payer()) }),
+        ],
+        ['a third party', 'payerAddress', (): object => ({ paidForBy: payer() })],
+      ])('should name the subsidizer of %s', async (_, beneficiary, getSpec) => {
+        mockSubsidyOf(beneficiary, 'subsidizer');
+
+        const { payingAccountData } = await buildTx(getSpec()).getTotalFees();
+
+        expect(payingAccountData).toMatchObject({
+          type: PayingAccountType.Subsidy,
+          account: { address: 'subsidizer' },
+          allowance: new BigNumber(1000),
+        });
+      });
+
+      it('should check the allowance for a proposal, but not whether what is proposed can be subsidized', async () => {
+        mockSubsidyOf(DUMMY_ACCOUNT_ID, 'subsidizer', 1);
+        context.supportsSubsidy.mockReturnValue(false);
+
+        const tx = buildTx({ multiSig: multiSigPaidBy(null) });
+
+        expect(tx.supportsSubsidy()).toBe(true);
+        await expect(tx.runAsProposal()).rejects.toThrow(
+          "Insufficient subsidy allowance to pay this transaction's fees"
+        );
+      });
+
+      it('should charge the caller for managing subsidies', async () => {
+        mockSubsidyOf('0xdummy', 'subsidizer');
+
+        const { payingAccountData } = await buildTx(
+          {},
+          dsMockUtils.createTxMock('relayer', 'approveSubsidy', { gas: rawGasFees[0]! })
+        ).getTotalFees();
+
+        expect(payingAccountData.type).toBe(PayingAccountType.Caller);
+        expect(payingAccountData.account.address).toBe('0xdummy');
+      });
+    });
+
+    it('should fail as soon as the gas can not be read, whatever else is being read', async () => {
+      const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
+      const refusal = new Error('refused');
+      transaction.mockReturnValue({ paymentInfo: jest.fn().mockRejectedValue(refusal) } as never);
+      context.getProtocolFees.mockReturnValue(new Promise(() => {}));
+
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { fee, ...rest } = txSpec;
+      const tx = new PolymeshTransaction<void>(
+        { ...rest, transaction, args: tuple('TEST'), resolver: undefined },
+        context
+      );
+
+      await expect(tx.getTotalFees()).rejects.toBe(refusal);
+    });
+
     it.each(['paidForBy', 'subsidy'])(
       "should use the MultiSig's payer for a proposal, and not the signer's %s",
       async other => {
@@ -2126,10 +2334,7 @@ describe('Polymesh Transaction Base class', () => {
         });
 
         if (other === 'subsidy') {
-          (context.accountSubsidy as jest.Mock).mockResolvedValue({
-            subsidy: entityMockUtils.getSubsidyInstance({ subsidizer: otherPayer.address }),
-            allowance: new BigNumber(1000),
-          });
+          mockSubsidyOf('0xdummy', otherPayer.address);
         }
 
         // eslint-disable-next-line @typescript-eslint/no-unused-vars

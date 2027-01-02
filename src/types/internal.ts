@@ -191,8 +191,8 @@ export type PreRunValidation = (args: {
 export interface BaseTransactionSpec<ReturnValue, TransformedReturnValue = ReturnValue> {
   /**
    * third party that will pay for the transaction (for example when joining an Identity/multisig as a secondary key).
-   *   This is separate from a subsidy, and takes precedence over it. If the signing Account is being subsidized and
-   *   they try to execute a transaction with `paidForBy` set, the fees will be paid for by the `paidForBy` party
+   *   This is separate from a subsidy of the signing Account, and takes precedence over it. If the `paidForBy` party is
+   *   itself being subsidized, its subsidizer pays
    *
    * @note an Identity pays through its primary key. Pass an Account where the chain charges the key
    *   the call names, rather than an Identity, as it does for the paying key of a subsidy being accepted

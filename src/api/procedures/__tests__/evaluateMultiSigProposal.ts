@@ -317,7 +317,7 @@ describe('evaluateMultiSigProposal', () => {
       });
     });
 
-    it('should return a reject transaction spec', async () => {
+    it('should return a reject transaction spec, paid for by a MultiSig with no payer', async () => {
       proposal = entityMockUtils.getMultiSigProposalInstance({
         id: proposalId,
         multiSig: entityMockUtils.getMultiSigInstance({
@@ -348,7 +348,7 @@ describe('evaluateMultiSigProposal', () => {
       expect(result).toEqual({
         transaction,
         args: [rawMultiSigAccount, rawProposalId],
-        paidForBy: undefined,
+        paidForBy: proposal.multiSig,
         resolver: undefined,
       });
     });
