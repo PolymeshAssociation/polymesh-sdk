@@ -255,6 +255,7 @@ import {
   InputTrustedClaimIssuer,
   InstructionAffirmation,
   InstructionEndCondition,
+  InstructionExecutionError,
   InstructionFailureReason,
   InstructionStatus,
   InstructionType,
@@ -3783,6 +3784,8 @@ export function nftDispatchErrorToTransferError(
     InvalidNFTTransferSamePortfolio: samePortfolioErr,
     InvalidNFTTransferSenderDidMatchesReceiverDid: sameIdentityErr,
     InvalidNFTTransferNFTIsLocked: nftLockedErr,
+    // absent before Polymesh 8.2, hence the optional chaining below
+    InvalidNFTTransferNFTIsFrozen: nftFrozenErr,
   } = context.polymeshApi.errors.nft;
 
   if (error.isModule) {
@@ -3805,6 +3808,8 @@ export function nftDispatchErrorToTransferError(
       return TransferError.BalanceOverflow;
     } else if (invalidReceiverErr.is(moduleErr)) {
       return TransferError.InvalidReceiverIdentity;
+    } else if (nftFrozenErr?.is(moduleErr)) {
+      return TransferError.NftFrozen;
     }
 
     // report the chain's own name for errors with no `TransferError` equivalent
@@ -6930,6 +6935,37 @@ export function transferReportToTransferBreakdown(
     restrictions,
     result: canTransfer,
   };
+}
+
+/**
+ * @hidden
+ *
+ * The report covers every leg at once, so the same error can be in it more than once
+ */
+export function executionReportToErrors(
+  report: Vec<DispatchError>,
+  context: Context
+): (TransferError | InstructionExecutionError | string)[] {
+  const { portfolio: portfolioErrors } = context.polymeshApi.errors;
+
+  const errors = report.map(error => {
+    if (error.isModule) {
+      const moduleErr = error.asModule;
+
+      // the chain gives this one for either side of a leg, unlike `TransferError.InvalidSenderPortfolio`
+      if (portfolioErrors.PortfolioDoesNotExist.is(moduleErr)) {
+        return InstructionExecutionError.PortfolioDoesNotExist;
+      }
+
+      if (moduleErr.registry.findMetaError(moduleErr).section === 'nft') {
+        return nftDispatchErrorToTransferError(error, context);
+      }
+    }
+
+    return assetDispatchErrorToTransferError(error, context);
+  });
+
+  return Array.from(new Set(errors));
 }
 
 /**

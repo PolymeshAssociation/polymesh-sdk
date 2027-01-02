@@ -15,10 +15,10 @@ import {
   assertAssetHolderExists,
   assertHoldersNotFrozen,
   assertVenueExists,
+  canAnswerForHolder,
   getAssetHolderDid,
 } from '~/api/procedures/utils';
 import {
-  Account,
   BaseAsset,
   Context,
   DefaultPortfolio,
@@ -77,6 +77,7 @@ import {
   assembleBatchTransactions,
   assertIdentityExists,
   filterEventRecords,
+  isReceiverAffirmationRequired,
   optionize,
   settleAll,
   unwrapSettled,
@@ -918,46 +919,13 @@ export async function prepareStorage(
 ): Promise<Storage> {
   const { context } = this;
 
-  const [identity, actingAccount] = await Promise.all([
+  const [{ did }, actingAccount] = await Promise.all([
     context.getSigningIdentity(),
     context.getActingAccount(),
   ]);
 
-  const checkIfAssetHolderCanBeAffirmed = async (
-    assetHolder: AssetHolder
-  ): Promise<AssetHolder | null> => {
-    if (assetHolder instanceof Account) {
-      // the chain lets an Account be affirmed for only by the one the call runs as, which is the
-      // MultiSig for one of its signers
-      return assetHolder.address === actingAccount.address ? assetHolder : null;
-    }
-
-    const isCustodied = await assetHolder.isCustodiedBy({ identity });
-    if (isCustodied) {
-      return assetHolder;
-    }
-
-    return null;
-  };
-
-  /**
-   * Returns true if the chain will auto-affirm this receiver (i.e. it should NOT be included
-   * in the holder set passed to `addAndAffirmWithMediators`).
-   * Uses the `settlementApi.getReceiverAffirmationRequirement` runtime API which encapsulates
-   * all chain-side auto-affirmation logic (mandatory affirmation flag, asset exemptions,
-   * pre-approved assets/portfolios).
-   */
-  const checkIfReceiverIsAutoAffirmed = async (
-    rawToHolder: PolymeshPrimitivesAssetAssetHolder,
-    rawAssetId: ReturnType<typeof stringToAssetId>
-  ): Promise<boolean> => {
-    const requirement =
-      await context.polymeshApi.call.settlementApi.getReceiverAffirmationRequirement(
-        rawToHolder,
-        rawAssetId
-      );
-    return requirement.isAutomatic;
-  };
+  const { portfolios: portfolioPermissions } = await actingAccount.getPermissions();
+  const actor = { did, address: actingAccount.address, portfolioPermissions };
 
   const assetHoldersToAffirm = await Promise.all(
     instructions.map(async ({ legs }) => {
@@ -969,24 +937,19 @@ export async function prepareStorage(
             const fromAssetHolder = assetHolderLikeToAssetHolder(from, context);
             const toAssetHolder = assetHolderLikeToAssetHolder(to, context);
             const legAssetId = await asAssetId(leg.asset, context);
-            const rawAssetId = stringToAssetId(legAssetId, context);
-            const toId = assetHolderLikeToAssetHolderId(to);
 
-            const [fromHolder, toCanAffirm] = await Promise.all([
-              checkIfAssetHolderCanBeAffirmed(fromAssetHolder),
-              checkIfAssetHolderCanBeAffirmed(toAssetHolder),
+            const [canAffirmFrom, canAffirmTo] = await Promise.all([
+              canAnswerForHolder(fromAssetHolder, actor),
+              canAnswerForHolder(toAssetHolder, actor),
             ]);
 
-            if (fromHolder) {
-              result.push(fromHolder);
+            if (canAffirmFrom) {
+              result.push(fromAssetHolder);
             }
 
-            if (toCanAffirm) {
-              const rawToHolder = assetHolderIdToMeshAssetHolder(toId, context);
-              const isAutoAffirmed = await checkIfReceiverIsAutoAffirmed(rawToHolder, rawAssetId);
-              if (!isAutoAffirmed) {
-                result.push(toCanAffirm);
-              }
+            // the chain affirms for a receiver that doesn't have to, and refuses a second affirmation
+            if (canAffirmTo && (await isReceiverAffirmationRequired(to, legAssetId, context))) {
+              result.push(toAssetHolder);
             }
           }
           return result;

@@ -43,12 +43,14 @@ import {
   AffirmationStatus,
   FungibleLeg,
   InstructionAffirmationOperation,
+  InstructionExecutionError,
   InstructionStatus,
   InstructionType,
   LegStatusType,
   NftLeg,
   OffChainLeg,
   SignerKeyRingType,
+  TransferError,
   UnsubCallback,
 } from '~/types';
 import { InstructionStatus as InternalInstructionStatus } from '~/types/internal';
@@ -2272,6 +2274,86 @@ describe('Instruction class', () => {
         expect(result[0]!.expiry).toBeUndefined();
         expect(result[0]!.identity.did).toEqual(mediatorDid1);
       });
+    });
+  });
+
+  describe('method: getHolderAffirmations', () => {
+    const did = 'someDid';
+    const portfolioId = new BigNumber(3);
+
+    it('should read the affirmation of each holder from the chain, even with a middleware', async () => {
+      dsMockUtils.configureMocks({ contextOptions: { middlewareAvailable: true } });
+      jest.spyOn(instruction, 'isExecuted').mockResolvedValue(false);
+      jest.spyOn(utilsConversionModule, 'bigNumberToU64').mockReturnValue(rawId);
+
+      const rawPortfolioHolder = dsMockUtils.createMockAssetHolder({
+        Portfolio: dsMockUtils.createMockPortfolioId({
+          did,
+          kind: { User: createMockU64(portfolioId) },
+        }),
+      });
+      const rawAccountHolder = dsMockUtils.createMockAssetHolder({
+        Account: dsMockUtils.createMockAccountId(DUMMY_ACCOUNT_ID),
+      });
+      const holderSpy = jest.spyOn(utilsConversionModule, 'assetHolderIdToMeshAssetHolder');
+      when(holderSpy)
+        .calledWith({ did, number: portfolioId }, context)
+        .mockReturnValue(rawPortfolioHolder);
+      when(holderSpy).calledWith(DUMMY_ACCOUNT_ID, context).mockReturnValue(rawAccountHolder);
+
+      const { multi } = dsMockUtils.createQueryMock('settlement', 'userAffirmations', {
+        multi: [
+          dsMockUtils.createMockAffirmationStatus(AffirmationStatus.Pending),
+          dsMockUtils.createMockAffirmationStatus(AffirmationStatus.Affirmed),
+        ],
+      });
+
+      const [byPortfolio, byAccount] = await instruction.getHolderAffirmations({
+        holders: [{ identity: did, id: portfolioId }, DUMMY_ACCOUNT_ID],
+      });
+
+      expect((byPortfolio!.party as Identity).did).toBe(did);
+      expect(byPortfolio!.portfolio).toEqual(expect.objectContaining({ id: portfolioId }));
+      expect(byPortfolio!.status).toBe(AffirmationStatus.Pending);
+      expect((byAccount!.party as Account).address).toBe(DUMMY_ACCOUNT_ID);
+      expect(byAccount!.portfolio).toBeUndefined();
+      expect(byAccount!.status).toBe(AffirmationStatus.Affirmed);
+
+      expect(multi).toHaveBeenCalledWith([
+        [rawPortfolioHolder, rawId],
+        [rawAccountHolder, rawId],
+      ]);
+    });
+
+    it('should throw if the Instruction was settled and pruned', async () => {
+      jest.spyOn(instruction, 'isExecuted').mockResolvedValue(true);
+      dsMockUtils.createQueryMock('settlement', 'userAffirmations', { multi: [] });
+
+      await expect(instruction.getHolderAffirmations({ holders: [] })).rejects.toThrow(
+        'Instruction has already been executed/rejected and it was purged from chain'
+      );
+    });
+  });
+
+  describe('method: getExecutionReport', () => {
+    it('should return the errors in the report of the chain', async () => {
+      const rawReport = dsMockUtils.createMockVec();
+      jest.spyOn(utilsConversionModule, 'bigNumberToU64').mockReturnValue(rawId);
+      const errors = [InstructionExecutionError.UnauthorizedVenue, TransferError.TransfersFrozen];
+
+      const reportMock = dsMockUtils.createCallMock(
+        'settlementApi',
+        'getExecuteInstructionReport',
+        { returnValue: rawReport }
+      );
+      const executionReportToErrorsSpy = jest
+        .spyOn(utilsConversionModule, 'executionReportToErrors')
+        .mockReturnValue(errors);
+
+      await expect(instruction.getExecutionReport()).resolves.toEqual(errors);
+
+      expect(reportMock).toHaveBeenCalledWith(rawId);
+      expect(executionReportToErrorsSpy).toHaveBeenCalledWith(rawReport, context);
     });
   });
 

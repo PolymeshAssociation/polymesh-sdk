@@ -14,6 +14,7 @@ import { BlockHash } from '@polkadot/types/interfaces/chain';
 import {
   PalletAssetAssetDetails,
   PalletCorporateActionsCorporateAction,
+  PolymeshPrimitivesAssetAssetHolder,
   PolymeshPrimitivesAssetAssetId,
   PolymeshPrimitivesIdentityId,
   PolymeshPrimitivesSecondaryKeyKeyRecord,
@@ -58,6 +59,7 @@ import { latestSqVersionQuery } from '~/middleware/queries/common';
 import { Claim as MiddlewareClaim, ClaimTypeEnum, Connection, Query } from '~/middleware/types';
 import { MiddlewareScope } from '~/middleware/typesV1';
 import {
+  AffirmationStatus,
   Asset,
   AssetHolderLike,
   AssetStat,
@@ -146,6 +148,7 @@ import {
   claimIssuerToMeshClaimIssuer,
   corporateActionIdentifierToCaId,
   identityIdToString,
+  meshAffirmationStatusToAffirmationStatus,
   meshCorporateBallotMetaToCorporateBallotMeta,
   meshPermissionsToPermissionsV2,
   middlewareScopeToScope,
@@ -1478,6 +1481,45 @@ export async function getHolderFreezeStatus(
     isFrozen: rawIsFrozen ? boolToBoolean(rawIsFrozen) : false,
     frozen: rawFrozen ? balanceToBigNumber(rawFrozen) : new BigNumber(0),
   };
+}
+
+/**
+ * @hidden
+ *
+ * Ask the chain whether a receiver would have to affirm a transfer of an Asset. Its rule weighs the
+ *   setting of the Identity that governs the receiver (a Portfolio's custodian, else the owner), what
+ *   that Identity and the Portfolio have pre-approved, and the Assets exempt from affirmation
+ */
+export async function isReceiverAffirmationRequired(
+  receiver: AssetHolderLike,
+  assetId: string,
+  context: Context
+): Promise<boolean> {
+  const { settlementApi } = context.polymeshApi.call;
+
+  const { isAutomatic } = await settlementApi.getReceiverAffirmationRequirement(
+    assetHolderIdToMeshAssetHolder(assetHolderLikeToAssetHolderId(receiver), context),
+    stringToAssetId(assetId, context)
+  );
+
+  return !isAutomatic;
+}
+
+/**
+ * @hidden
+ *
+ * Read from the chain, in one request, how each holder stands on an Instruction. A holder that is not
+ *   on the legs, or whose Instruction was pruned, is `Unknown`
+ */
+export async function getHolderAffirmationStatuses(
+  affirmations: [PolymeshPrimitivesAssetAssetHolder, u64][],
+  context: Context
+): Promise<AffirmationStatus[]> {
+  const { settlement } = context.polymeshApi.query;
+
+  const rawStatuses = await settlement.userAffirmations.multi(affirmations);
+
+  return rawStatuses.map(meshAffirmationStatusToAffirmationStatus);
 }
 
 /**

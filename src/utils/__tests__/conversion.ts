@@ -179,6 +179,7 @@ import {
   ErrorCode,
   FungibleLeg,
   InputCondition,
+  InstructionExecutionError,
   InstructionType,
   KnownAssetType,
   KnownNftType,
@@ -295,6 +296,7 @@ import {
   documentToAssetDocument,
   documentToAssetDocumentWithId,
   endConditionToSettlementType,
+  executionReportToErrors,
   exemptionToTransferExemption,
   expiryToMoment,
   extrinsicIdentifierToTxTag,
@@ -4254,6 +4256,17 @@ describe('nftDispatchErrorToTransferError', () => {
     dsMockUtils.setErrorMock('nft', 'InvalidNFTTransferInvalidReceiverDID', {
       returnValue: { is: jest.fn().mockReturnValue(false) },
     });
+    dsMockUtils.setErrorMock('nft', 'InvalidNFTTransferNFTIsFrozen', {
+      returnValue: { is: jest.fn().mockReturnValue(true) },
+    });
+
+    result = nftDispatchErrorToTransferError(mockError, context);
+
+    expect(result).toEqual(TransferError.NftFrozen);
+
+    dsMockUtils.setErrorMock('nft', 'InvalidNFTTransferNFTIsFrozen', {
+      returnValue: { is: jest.fn().mockReturnValue(false) },
+    });
 
     return expect(() => nftDispatchErrorToTransferError(mockError, context)).toThrow(
       new PolymeshError({
@@ -4292,6 +4305,93 @@ describe('nftDispatchErrorToTransferError', () => {
     expect(nftDispatchErrorToTransferError(mockError, context)).toBe(
       'MaxNumberOfNFTsPerLegExceeded'
     );
+  });
+});
+
+describe('executionReportToErrors', () => {
+  beforeAll(() => {
+    dsMockUtils.initMocks();
+  });
+
+  afterEach(() => {
+    dsMockUtils.reset();
+  });
+
+  afterAll(() => {
+    dsMockUtils.cleanup();
+  });
+
+  const createError = (section: string, name: string): DispatchError => {
+    const error = dsMockUtils.createMockDispatchResult({
+      Err: { index: createMockU8(), module: createMockU8aFixed() },
+    }).asErr;
+
+    (error.asModule as unknown as { registry: unknown }).registry = {
+      findMetaError: (): { section: string; name: string } => ({ section, name }),
+    };
+
+    return error;
+  };
+
+  it('should convert the errors of each pallet, and list each once', () => {
+    const context = dsMockUtils.getContextInstance();
+
+    const frozenAsset = createError('asset', 'InvalidTransferFrozenAsset');
+    const lostNft = createError('nft', 'InvalidNFTTransferNFTNotOwned');
+    const pending = createError('settlement', 'NotAllAffirmationsHaveBeenReceived');
+    const deletedPortfolio = createError('portfolio', 'PortfolioDoesNotExist');
+
+    const isError = (name: string): { is: jest.Mock } => ({
+      is: jest.fn(mod => mod.registry.findMetaError(mod).name === name),
+    });
+
+    context.polymeshApi.errors.asset = {
+      InvalidTransferFrozenAsset: isError('InvalidTransferFrozenAsset'),
+    } as unknown as DecoratedErrors<'promise'>['asset'];
+    context.polymeshApi.errors.portfolio = {
+      PortfolioDoesNotExist: isError('PortfolioDoesNotExist'),
+    } as unknown as DecoratedErrors<'promise'>['portfolio'];
+    context.polymeshApi.errors.statistics =
+      {} as unknown as DecoratedErrors<'promise'>['statistics'];
+    context.polymeshApi.errors.nft = {
+      DuplicatedNFTId: isError('DuplicatedNFTId'),
+      InvalidNFTTransferInsufficientCount: isError('InvalidNFTTransferInsufficientCount'),
+      NFTNotFound: isError('NFTNotFound'),
+      InvalidNFTTransferNFTNotOwned: isError('InvalidNFTTransferNFTNotOwned'),
+      InvalidNFTTransferNFTIsLocked: isError('InvalidNFTTransferNFTIsLocked'),
+    } as unknown as DecoratedErrors<'promise'>['nft'];
+
+    const result = executionReportToErrors(
+      dsMockUtils.createMockVec([
+        pending,
+        pending,
+        frozenAsset,
+        lostNft,
+        deletedPortfolio,
+      ]) as Vec<DispatchError>,
+      context
+    );
+
+    expect(result).toEqual([
+      InstructionExecutionError.NotAllAffirmationsHaveBeenReceived,
+      TransferError.TransfersFrozen,
+      TransferError.InsufficientPortfolioBalance,
+      InstructionExecutionError.PortfolioDoesNotExist,
+    ]);
+  });
+
+  it('should throw if an error is not from a pallet', () => {
+    const context = dsMockUtils.getContextInstance();
+    const other = { isModule: false } as unknown as DispatchError;
+
+    context.polymeshApi.errors.asset = {} as unknown as DecoratedErrors<'promise'>['asset'];
+    context.polymeshApi.errors.portfolio = {} as unknown as DecoratedErrors<'promise'>['portfolio'];
+    context.polymeshApi.errors.statistics =
+      {} as unknown as DecoratedErrors<'promise'>['statistics'];
+
+    expect(() =>
+      executionReportToErrors([other] as unknown as Vec<DispatchError>, context)
+    ).toThrow('Received unknown Asset can transfer status');
   });
 });
 

@@ -211,6 +211,25 @@ describe('Settlements class', () => {
         expect(result).toEqual(expected);
       });
 
+      it('should leave locks out only when asked to', async () => {
+        const rawTrue = dsMockUtils.createMockBool(true);
+        const rawFalse = dsMockUtils.createMockBool(false);
+        const booleanToBoolSpy = jest.spyOn(utilsConversionModule, 'booleanToBool');
+        when(booleanToBoolSpy).calledWith(true, mockContext).mockReturnValue(rawTrue);
+        when(booleanToBoolSpy).calledWith(false, mockContext).mockReturnValue(rawFalse);
+
+        const transferReportMock = dsMockUtils.createCallMock('assetApi', 'transferReport');
+        dsMockUtils.createCallMock('complianceApi', 'complianceReport');
+        dsMockUtils.createCallMock('statisticsApi', 'transferRestrictionsReport');
+        transferReportToTransferBreakdownSpy.mockReturnValue({} as TransferBreakdown);
+
+        await settlements.canTransfer({ from: fromDid, to: toDid, amount });
+        expect(transferReportMock.mock.lastCall?.[4]).toBe(rawFalse);
+
+        await settlements.canTransfer({ from: fromDid, to: toDid, amount, skipLockedCheck: true });
+        expect(transferReportMock.mock.lastCall?.[4]).toBe(rawTrue);
+      });
+
       it('should throw an error if from did is not found', async () => {
         getAssetHolderDidSpy.mockResolvedValueOnce(undefined);
 
@@ -235,6 +254,23 @@ describe('Settlements class', () => {
         await expect(settlements.canTransfer({ from: fromDid, to: toDid, amount })).rejects.toThrow(
           expectedError
         );
+      });
+    });
+
+    describe('method: isReceiverAffirmationRequired', () => {
+      it('should return whether the chain asks the receiver to affirm', async () => {
+        const requirementMock = dsMockUtils.createCallMock(
+          'settlementApi',
+          'getReceiverAffirmationRequirement',
+          { returnValue: { isAutomatic: false } }
+        );
+
+        await expect(settlements.isReceiverAffirmationRequired({ to: toDid })).resolves.toBe(true);
+        expect(requirementMock).toHaveBeenCalledWith(rawToPortfolioHolder, rawAssetId);
+
+        requirementMock.mockResolvedValue({ isAutomatic: true });
+
+        await expect(settlements.isReceiverAffirmationRequired({ to: toDid })).resolves.toBe(false);
       });
     });
 
@@ -349,6 +385,27 @@ describe('Settlements class', () => {
       });
 
       expect(result).toEqual(expected);
+    });
+
+    it('should leave locks out only when asked to', async () => {
+      const rawTrue = dsMockUtils.createMockBool(true);
+      const rawFalse = dsMockUtils.createMockBool(false);
+      const booleanToBoolSpy = jest.spyOn(utilsConversionModule, 'booleanToBool');
+      when(booleanToBoolSpy).calledWith(true, mockContext).mockReturnValue(rawTrue);
+      when(booleanToBoolSpy).calledWith(false, mockContext).mockReturnValue(rawFalse);
+
+      const transferReportMock = dsMockUtils.createCallMock('nftApi', 'transferReport');
+      dsMockUtils.createCallMock('complianceApi', 'complianceReport');
+      dsMockUtils.createCallMock('statisticsApi', 'transferRestrictionsReport');
+      transferReportToTransferBreakdownSpy.mockReturnValue({} as TransferBreakdown);
+
+      const args = { from: fromDid, to: toDid, nfts: [new BigNumber(1)] };
+
+      await settlements.canTransfer(args);
+      expect(transferReportMock.mock.lastCall?.[3]).toBe(rawFalse);
+
+      await settlements.canTransfer({ ...args, skipLockedCheck: true });
+      expect(transferReportMock.mock.lastCall?.[3]).toBe(rawTrue);
     });
 
     it('should report a frozen sender, which the chain report does not check for NFTs', async () => {

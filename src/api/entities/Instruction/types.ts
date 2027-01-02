@@ -101,6 +101,39 @@ export enum AffirmationStatus {
   Rejected = 'Rejected',
 }
 
+/**
+ * What stops an Instruction being executed that {@link TransferError} does not cover. The values are
+ *   the chain's own names for the errors
+ */
+export enum InstructionExecutionError {
+  /**
+   * occurs if a holder on the legs, a mediator or an off-chain receipt has yet to affirm
+   */
+  NotAllAffirmationsHaveBeenReceived = 'NotAllAffirmationsHaveBeenReceived',
+  /**
+   * occurs if the affirmation of a mediator has expired
+   */
+  MediatorAffirmationExpired = 'MediatorAffirmationExpired',
+  /**
+   * occurs if the sender of a leg has yet to affirm, so its Assets are not locked for the Instruction,
+   *   or if an off-chain leg has no receipt
+   */
+  UnexpectedLegStatus = 'UnexpectedLegStatus',
+  /**
+   * occurs if an Asset only allows certain Venues, and the Instruction is not in one of them
+   */
+  UnauthorizedVenue = 'UnauthorizedVenue',
+  /**
+   * occurs if the sending or the receiving Portfolio of a leg was deleted. The chain doesn't say which
+   */
+  PortfolioDoesNotExist = 'PortfolioDoesNotExist',
+  /**
+   * occurs if the Instruction is neither pending nor failed, such as one that was executed or
+   *   rejected, that is locked for execution, or that never existed
+   */
+  InvalidInstructionStatusForExecution = 'InvalidInstructionStatusForExecution',
+}
+
 export enum ReceiverAffirmationRequirement {
   Automatic = 'Automatic',
   Required = 'Required',
