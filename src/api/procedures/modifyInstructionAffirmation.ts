@@ -12,10 +12,13 @@ import {
 } from '@polymeshassociation/polymesh-types/polkadot/polymesh';
 import BigNumber from 'bignumber.js';
 
-import { getMissingPortfolioPermissions } from '~/api/entities/Account/helpers';
-import { assertHoldersNotFrozen, assertInstructionValid } from '~/api/procedures/utils';
 import {
-  Account,
+  assertHoldersNotFrozen,
+  assertInstructionValid,
+  canAnswerForHolder,
+  HolderActor,
+} from '~/api/procedures/utils';
+import {
   BaseAsset,
   Context,
   Identity,
@@ -29,13 +32,10 @@ import {
   AssetHolder,
   AssetHolderId,
   AssetHolderLike,
-  DefaultPortfolio,
   ErrorCode,
   InstructionAffirmationOperation,
   ModifyInstructionAffirmationParams,
-  NumberedPortfolio,
   OffChainAffirmationReceipt,
-  SectionPermissions,
   TxTag,
   TxTags,
 } from '~/types';
@@ -608,54 +608,25 @@ const assembleAssetHolders = async (
   result: [AssetHolder[], BigNumber],
   from: AssetHolder,
   to: AssetHolder,
-  signer: {
-    did: string;
-    address: string;
-    portfolioPermissions: SectionPermissions<DefaultPortfolio | NumberedPortfolio> | null;
-  },
+  signer: HolderActor,
   assetHolderIdParams: AssetHolderId[]
 ): Promise<[AssetHolder[], BigNumber]> => {
-  const [fromExists, toExists] = await Promise.all([from.exists(), to.exists()]);
-
-  const checkCustody = async (
+  const checkHolder = async (
     legAssetHolder: AssetHolder,
-    exists: boolean,
     sender: boolean
   ): Promise<[AssetHolder[], BigNumber]> => {
-    let localAllowedAssetHolders: AssetHolder[] = [];
-    let localSenderLegCount = new BigNumber(0);
+    const isAllowed = await canAnswerForHolder(legAssetHolder, signer);
 
-    if (legAssetHolder instanceof Account) {
-      if (legAssetHolder.address === signer.address) {
-        localAllowedAssetHolders = [legAssetHolder];
-        if (sender) {
-          localSenderLegCount = new BigNumber(1);
-        }
-      }
-    } else if (exists) {
-      const isCustodied = await legAssetHolder.isCustodiedBy({ identity: signer.did });
-      const missingPerms = getMissingPortfolioPermissions(
-        [legAssetHolder],
-        signer.portfolioPermissions
-      );
-      if (isCustodied && missingPerms === undefined) {
-        localAllowedAssetHolders = [legAssetHolder];
-        if (sender) {
-          localSenderLegCount = new BigNumber(1);
-        }
-      }
-    }
-
-    return [localAllowedAssetHolders, localSenderLegCount];
+    return [isAllowed ? [legAssetHolder] : [], new BigNumber(isAllowed && sender ? 1 : 0)];
   };
 
   const promises = [];
   if (isParam(from, assetHolderIdParams)) {
-    promises.push(checkCustody(from, fromExists, true));
+    promises.push(checkHolder(from, true));
   }
 
   if (isParam(to, assetHolderIdParams)) {
-    promises.push(checkCustody(to, toExists, false));
+    promises.push(checkHolder(to, false));
   }
 
   const results = await Promise.all(promises);

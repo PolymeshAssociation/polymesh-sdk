@@ -2,6 +2,7 @@ import { ISubmittableResult } from '@polkadot/types/types';
 import BigNumber from 'bignumber.js';
 import { isEqual } from 'lodash';
 
+import { getMissingPortfolioPermissions } from '~/api/entities/Account/helpers';
 import {
   Account,
   AuthorizationRequest,
@@ -20,6 +21,7 @@ import {
   Venue,
 } from '~/internal';
 import {
+  AssetHolder,
   AssetHolderId,
   AssetHolderLike,
   Authorization,
@@ -37,6 +39,7 @@ import {
   InstructionType,
   PermissionedAccount,
   PermissionGroupType,
+  Permissions,
   PortfolioId,
   PortfolioLike,
   Signer,
@@ -1118,6 +1121,41 @@ export async function getAssetHolderDid(
   } else {
     return assetHolderId.did;
   }
+}
+
+/**
+ * @hidden
+ */
+export interface HolderActor {
+  did: string;
+  /**
+   * address of the Account the call runs as, which is the MultiSig for one of its signers
+   */
+  address: string;
+  portfolioPermissions: Permissions['portfolios'];
+}
+
+/**
+ * @hidden
+ *
+ * Whether an Account can answer for an asset holder in an Instruction. The chain lets it do so for
+ *   itself, though not for another Account of its Identity, and for the Portfolios in its Identity's
+ *   custody that its permissions allow
+ */
+export async function canAnswerForHolder(
+  holder: AssetHolder,
+  { did, address, portfolioPermissions }: HolderActor
+): Promise<boolean> {
+  if (holder instanceof Account) {
+    return holder.address === address;
+  }
+
+  if (getMissingPortfolioPermissions([holder], portfolioPermissions)) {
+    return false;
+  }
+
+  // the custodian of a Portfolio that was deleted can't be read
+  return (await holder.exists()) && holder.isCustodiedBy({ identity: did });
 }
 
 /**

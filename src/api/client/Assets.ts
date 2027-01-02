@@ -621,6 +621,8 @@ export class Assets {
    * @note When `from` account is of type account and the caller is the subsidizer of `from` account, there should be allowance available for transfer and for each transfer said amount is decremented.
    *
    * @note When `from` and `to` belong to different identities, this creates a settlement instruction that is immediately affirmed on behalf of `from`. If the caller's identity doesn't also own `to`, the instruction remains pending until the receiver affirms it (a resolved {@link api/entities/Instruction!Instruction | Instruction} is returned in that case). If both sides are affirmed, the transfer settles immediately and `undefined` is returned.
+   *
+   * @note a secondary Account needs permission over `from` if it is a Portfolio. When `from` and `to` belong to the same Identity, it also needs permission over `to` if that is a Portfolio, from Polymesh 8.1.3.
    */
   public transferFunds: ProcedureMethod<TransferFundsParams, Instruction | undefined>;
 

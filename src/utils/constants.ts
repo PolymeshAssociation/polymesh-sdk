@@ -161,6 +161,14 @@ export const CONFIDENTIAL_ASSETS_SUPPORTED_CALL = {
 export const ETH_FEE_DELEGATION_SPEC_VERSION = 8_001_010;
 
 /**
+ * @hidden
+ *
+ * First spec version (Polymesh 8.1.3) whose runtime requires a secondary key that moves assets
+ *   within an Identity to have permission over the destination Portfolio
+ */
+export const DESTINATION_PERMISSION_SPEC_VERSION = 8_001_030;
+
+/**
  * Maximum amount of legs allowed in a single instruction
  */
 export const MAX_LEGS_LENGTH = 10;

@@ -12,6 +12,7 @@ import {
 } from '~/api/procedures/executeManualInstruction';
 import * as procedureUtilsModule from '~/api/procedures/utils';
 import {
+  Account,
   Context,
   DefaultPortfolio,
   Instruction,
@@ -28,6 +29,8 @@ import {
   InstructionDetails,
   InstructionStatus,
   InstructionType,
+  Leg,
+  PermissionType,
   PortfolioId,
   TxTags,
 } from '~/types';
@@ -46,6 +49,16 @@ jest.mock(
   require('~/testUtils/mocks/entities').mockDefaultPortfolioModule(
     '~/api/entities/DefaultPortfolio'
   )
+);
+jest.mock(
+  '~/api/entities/NumberedPortfolio',
+  require('~/testUtils/mocks/entities').mockNumberedPortfolioModule(
+    '~/api/entities/NumberedPortfolio'
+  )
+);
+jest.mock(
+  '~/api/entities/Account',
+  require('~/testUtils/mocks/entities').mockAccountModule('~/api/entities/Account')
 );
 
 describe('executeManualInstruction procedure', () => {
@@ -156,10 +169,10 @@ describe('executeManualInstruction procedure', () => {
     dsMockUtils.cleanup();
   });
 
-  it('should throw an error if the signer is not involved in the instruction', async () => {
-    let proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
-      allowedAssetHolders: [],
-      offChainParties: new Set<string>(['offChainSender', 'offChainReceiver']),
+  it('should throw an error if the signer needs a holder and can answer for none', async () => {
+    const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
+      needsHolder: true,
+      callerHolder: undefined,
       instructionDetails,
       signerDid: 'someOtherDid',
       mediatorDids: [],
@@ -172,30 +185,12 @@ describe('executeManualInstruction procedure', () => {
         skipAffirmationCheck: false,
       })
     ).rejects.toThrow('The signer is not involved in this Instruction');
-
-    proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
-      allowedAssetHolders: [],
-      offChainParties: new Set<string>(['offChainSender', 'offChainReceiver']),
-      instructionDetails: {
-        ...instructionDetails,
-        venue: null,
-      },
-      signerDid: 'someOtherDid',
-      mediatorDids: [],
-      senders: [],
-    });
-    await expect(
-      prepareExecuteManualInstruction.call(proc, {
-        id,
-        skipAffirmationCheck: false,
-      })
-    ).rejects.toThrow('The signer is not involved in this Instruction');
   });
 
   it('should throw an error if a locked instruction is executed by an Identity that is not a mediator', () => {
     const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
-      allowedAssetHolders: [portfolio],
-      offChainParties: new Set<string>(),
+      needsHolder: true,
+      callerHolder: portfolio,
       instructionDetails: {
         ...instructionDetails,
         status: InstructionStatus.LockedForExecution,
@@ -233,8 +228,8 @@ describe('executeManualInstruction procedure', () => {
     });
 
     const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
-      allowedAssetHolders: [],
-      offChainParties: new Set<string>(),
+      needsHolder: false,
+      callerHolder: undefined,
       instructionDetails: {
         ...instructionDetails,
         status: InstructionStatus.LockedForExecution,
@@ -264,8 +259,8 @@ describe('executeManualInstruction procedure', () => {
     });
 
     const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
-      allowedAssetHolders: [],
-      offChainParties: new Set<string>(),
+      needsHolder: false,
+      callerHolder: undefined,
       instructionDetails: {
         ...instructionDetails,
         status: InstructionStatus.LockedForExecution,
@@ -301,8 +296,8 @@ describe('executeManualInstruction procedure', () => {
     });
 
     const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
-      allowedAssetHolders: [portfolio, portfolio],
-      offChainParties: new Set<string>(),
+      needsHolder: true,
+      callerHolder: portfolio,
       instructionDetails,
       signerDid: did,
       mediatorDids: [],
@@ -323,8 +318,8 @@ describe('executeManualInstruction procedure', () => {
     });
 
     const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
-      allowedAssetHolders: [portfolio, portfolio],
-      offChainParties: new Set<string>(),
+      needsHolder: true,
+      callerHolder: portfolio,
       instructionDetails,
       signerDid: did,
       mediatorDids: [],
@@ -349,8 +344,8 @@ describe('executeManualInstruction procedure', () => {
     const senderAsset = entityMockUtils.getFungibleAssetInstance({ assetId: 'senderAssetId' });
 
     let proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
-      allowedAssetHolders: [portfolio, portfolio],
-      offChainParties: new Set<string>(),
+      needsHolder: true,
+      callerHolder: portfolio,
       instructionDetails,
       signerDid: did,
       mediatorDids: [],
@@ -377,39 +372,10 @@ describe('executeManualInstruction procedure', () => {
     });
 
     proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
-      allowedAssetHolders: [],
-      offChainParties: new Set<string>(),
+      needsHolder: false,
+      callerHolder: undefined,
       instructionDetails,
       signerDid: did,
-      mediatorDids: [],
-      senders: [],
-    });
-
-    result = await prepareExecuteManualInstruction.call(proc, {
-      id,
-      skipAffirmationCheck: false,
-      operation: InstructionAffirmationOperation.Affirm,
-    });
-
-    expect(result).toEqual({
-      transaction,
-      args: [
-        rawInstructionId,
-        null,
-        fungibleTokens,
-        nonFungibleTokens,
-        offChainAssets,
-        consumedWeight,
-      ],
-      resolver: expect.objectContaining({ id }),
-    });
-
-    // one of the off chain parties is executing the settlement manually
-    proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
-      allowedAssetHolders: [],
-      offChainParties: new Set<string>(['offChainSender', 'offChainReceiver']),
-      instructionDetails,
-      signerDid: 'offChainSender',
       mediatorDids: [],
       senders: [],
     });
@@ -451,42 +417,37 @@ describe('executeManualInstruction procedure', () => {
   });
 
   describe('getAuthorization', () => {
-    it('should return the appropriate roles and permissions', () => {
-      const from = entityMockUtils.getNumberedPortfolioInstance();
-      const to = entityMockUtils.getDefaultPortfolioInstance();
+    it('should require permission over the Portfolio the call is made for', () => {
+      const callerHolder = entityMockUtils.getNumberedPortfolioInstance();
 
       const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
-        allowedAssetHolders: [from, to],
-        offChainParties: new Set<string>(),
+        needsHolder: true,
+        callerHolder,
         instructionDetails,
         signerDid: did,
         mediatorDids: [],
         senders: [],
       });
-      const boundFunc = getAuthorization.bind(proc);
 
-      const result = boundFunc();
-
-      expect(result).toEqual({
+      expect(getAuthorization.call(proc)).toEqual({
         permissions: {
           assets: [],
-          portfolios: [from, to],
+          portfolios: [callerHolder],
           transactions: [TxTags.settlement.ExecuteManualInstruction],
         },
       });
     });
 
-    it('should not require permission over the Portfolios for a locked Instruction', () => {
+    it.each([
+      ['the call is made for an Account', true],
+      ['the call is made for no holder', false],
+    ])('should not require permission over a Portfolio when %s', (_, needsHolder) => {
       const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext, {
-        allowedAssetHolders: [entityMockUtils.getNumberedPortfolioInstance()],
-        offChainParties: new Set<string>(),
-        instructionDetails: {
-          ...instructionDetails,
-          type: InstructionType.SettleAfterLock,
-          status: InstructionStatus.LockedForExecution,
-        } as InstructionDetails,
+        needsHolder,
+        callerHolder: needsHolder ? entityMockUtils.getAccountInstance() : undefined,
+        instructionDetails,
         signerDid: did,
-        mediatorDids: [did],
+        mediatorDids: [],
         senders: [],
       });
 
@@ -501,177 +462,193 @@ describe('executeManualInstruction procedure', () => {
   });
 
   describe('prepareStorage', () => {
-    const fromDid = 'fromDid';
-    const toDid = 'toDid';
-    const senderDid = 'senderDid';
-    const receiverDid = 'receiverDid';
-
-    let assetHolderLikeToAssetHolderSpy: jest.SpyInstance;
-
-    const from = entityMockUtils.getDefaultPortfolioInstance({ did: fromDid, isCustodiedBy: true });
-    const to = entityMockUtils.getDefaultPortfolioInstance({ did: toDid, isCustodiedBy: true });
-    const sender = entityMockUtils.getIdentityInstance({ did: senderDid });
-    const receiver = entityMockUtils.getIdentityInstance({ did: receiverDid });
     const amount = new BigNumber(1);
     const asset = entityMockUtils.getFungibleAssetInstance({
       assetId: '0x12341234123412341234123412341234',
     });
+    const actingAddress = 'actingAddress';
+    const offChainLeg = {
+      from: entityMockUtils.getIdentityInstance({ did: 'offChainSender' }),
+      to: entityMockUtils.getIdentityInstance({ did: 'offChainReceiver' }),
+      offChainAmount: amount,
+      asset: 'OFF_CHAIN_ASSET',
+    };
+
+    let otherKey: Account;
+    let actingAccount: Account;
+    let counterparty: DefaultPortfolio;
+
+    const callPrepareStorage = (
+      legs: Leg[],
+      details: Partial<InstructionDetails> = {},
+      mediatorDid?: string
+    ): Promise<Storage> => {
+      entityMockUtils.configureMocks({
+        instructionOptions: {
+          getLegsFromChain: { data: legs, next: null },
+          detailsFromChain: {
+            ...instructionDetails,
+            venue: null,
+            ...details,
+          } as InstructionDetails,
+          getMediators: mediatorDid
+            ? [
+                {
+                  identity: entityMockUtils.getIdentityInstance({ did: mediatorDid }),
+                  status: AffirmationStatus.Affirmed,
+                },
+              ]
+            : [],
+        },
+      });
+      const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext);
+
+      return prepareStorage.call(proc, { id, skipAffirmationCheck: false });
+    };
 
     beforeEach(() => {
-      assetHolderLikeToAssetHolderSpy = jest.spyOn(
-        utilsConversionModule,
-        'assetHolderLikeToAssetHolder'
+      const getIdentity = entityMockUtils.getIdentityInstance({ did });
+      otherKey = entityMockUtils.getAccountInstance({ address: 'otherAddress', getIdentity });
+      actingAccount = entityMockUtils.getAccountInstance({ address: actingAddress, getIdentity });
+      counterparty = entityMockUtils.getDefaultPortfolioInstance({
+        did: 'counterpartyDid',
+        isCustodiedBy: false,
+      });
+
+      // differs from the signing Account, as it does for a MultiSig signer
+      mockContext.getActingAccount.mockResolvedValue(actingAccount);
+    });
+
+    it("should pick the acting Account, and not another key of the signer's Identity", async () => {
+      const result = await callPrepareStorage([
+        { from: otherKey, to: counterparty, amount, asset },
+        offChainLeg,
+        { from: counterparty, to: actingAccount, amount, asset },
+      ]);
+
+      expect(result).toEqual({
+        needsHolder: true,
+        callerHolder: actingAccount,
+        instructionDetails: { ...instructionDetails, venue: null },
+        signerDid: did,
+        mediatorDids: [],
+        senders: [
+          { holder: otherKey, asset },
+          { holder: counterparty, asset },
+        ],
+      });
+    });
+
+    it('should pick a Portfolio in custody that the acting Account has permission over', async () => {
+      const notAllowed = entityMockUtils.getNumberedPortfolioInstance({
+        did,
+        id: new BigNumber(1),
+        isCustodiedBy: true,
+      });
+      const allowed = entityMockUtils.getNumberedPortfolioInstance({
+        did,
+        id: new BigNumber(2),
+        isCustodiedBy: true,
+      });
+      mockContext.getActingAccount.mockResolvedValue(
+        entityMockUtils.getAccountInstance({
+          address: actingAddress,
+          getPermissions: {
+            assets: null,
+            transactions: null,
+            transactionGroups: [],
+            portfolios: { type: PermissionType.Include, values: [allowed] },
+          },
+        })
       );
 
-      when(assetHolderLikeToAssetHolderSpy).calledWith(from, mockContext).mockReturnValue(from);
-      when(assetHolderLikeToAssetHolderSpy).calledWith(to, mockContext).mockReturnValue(to);
+      const { callerHolder } = await callPrepareStorage([
+        { from: notAllowed, to: counterparty, amount, asset },
+        { from: allowed, to: counterparty, amount, asset },
+      ]);
+
+      expect(callerHolder).toBe(allowed);
     });
 
-    it('should return the custodied portfolios as asset holders and offChain parties associated in the instruction legs for the signing identity', async () => {
-      const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext);
-
-      const boundFunc = prepareStorage.bind(proc);
-      entityMockUtils.configureMocks({
-        instructionOptions: {
-          getLegsFromChain: {
-            data: [
-              { from, to, amount, asset },
-              { from: sender, to: receiver, offChainAmount: amount, asset: 'OFF_CHAIN_ASSET' },
-            ],
-            next: null,
-          },
-          detailsFromChain: instructionDetails,
-          getMediators: [],
-        },
-      });
-      const result = await boundFunc({
-        id: new BigNumber(1),
-        skipAffirmationCheck: false,
+    it("should need a holder when the venue is another Identity's", async () => {
+      const venue = entityMockUtils.getVenueInstance({
+        details: { owner: entityMockUtils.getIdentityInstance({ did: 'venueOwnerDid' }) },
       });
 
-      expect(result).toEqual({
-        allowedAssetHolders: [
-          expect.objectContaining({ owner: expect.objectContaining({ did: fromDid }) }),
-          expect.objectContaining({ owner: expect.objectContaining({ did: toDid }) }),
-        ],
-        instructionDetails,
-        signerDid: did,
-        offChainParties: new Set<string>([senderDid, receiverDid]),
-        mediatorDids: [],
-        senders: [{ holder: from, asset }],
-      });
+      const result = await callPrepareStorage(
+        [{ from: actingAccount, to: counterparty, amount, asset }],
+        { venue }
+      );
+
+      expect(result).toEqual(
+        expect.objectContaining({ needsHolder: true, callerHolder: actingAccount })
+      );
     });
 
-    it('should return no asset holders when signers are not part of any legs', async () => {
-      from.isCustodiedBy = jest.fn().mockResolvedValue(false);
-      const toAccount = entityMockUtils.getAccountInstance({
-        getIdentity: entityMockUtils.getIdentityInstance({ did: 'randomDid' }),
-      });
+    it('should find no holder when the acting Account can answer for none', async () => {
+      const result = await callPrepareStorage([
+        { from: otherKey, to: counterparty, amount, asset },
+      ]);
 
-      when(assetHolderLikeToAssetHolderSpy)
-        .calledWith(toAccount, mockContext)
-        .mockReturnValue(toAccount);
-
-      entityMockUtils.configureMocks({
-        instructionOptions: {
-          getLegsFromChain: { data: [{ from, to: toAccount, amount, asset }], next: null },
-          detailsFromChain: instructionDetails,
-        },
-      });
-      const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext);
-
-      const boundFunc = prepareStorage.bind(proc);
-
-      const result = await boundFunc({
-        id: new BigNumber(1),
-        skipAffirmationCheck: false,
-      });
-
-      expect(result).toEqual({
-        allowedAssetHolders: [],
-        instructionDetails,
-        signerDid: did,
-        offChainParties: new Set<string>(),
-        mediatorDids: [],
-        senders: [{ holder: from, asset }],
-      });
+      expect(result).toEqual(
+        expect.objectContaining({ needsHolder: true, callerHolder: undefined })
+      );
     });
 
-    it('should return Account as allowed asset holder if Account identity did matches signer did, and return mediator DIDs if instruction has mediators', async () => {
-      from.isCustodiedBy = jest.fn().mockResolvedValue(false);
-      const toAccount = entityMockUtils.getAccountInstance({
-        getIdentity: entityMockUtils.getIdentityInstance({ did }),
+    it('should need no holder from the owner of the venue', async () => {
+      const venue = entityMockUtils.getVenueInstance({
+        details: { owner: entityMockUtils.getIdentityInstance({ did }) },
       });
 
-      when(assetHolderLikeToAssetHolderSpy)
-        .calledWith(toAccount, mockContext)
-        .mockReturnValue(toAccount);
+      const result = await callPrepareStorage(
+        [{ from: actingAccount, to: counterparty, amount, asset }],
+        { venue }
+      );
 
-      const mediatorDid = 'mediatorDid';
-      entityMockUtils.configureMocks({
-        instructionOptions: {
-          getLegsFromChain: { data: [{ from, to: toAccount, amount, asset }], next: null },
-          detailsFromChain: instructionDetails,
-          getMediators: [
-            {
-              identity: entityMockUtils.getIdentityInstance({ did: mediatorDid }),
-              status: AffirmationStatus.Unknown,
-            },
-          ],
-        },
-      });
-      const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext);
-
-      const boundFunc = prepareStorage.bind(proc);
-
-      const result = await boundFunc({
-        id: new BigNumber(1),
-        skipAffirmationCheck: false,
-      });
-
-      expect(result).toEqual({
-        allowedAssetHolders: [toAccount],
-        instructionDetails,
-        signerDid: did,
-        offChainParties: new Set<string>(),
-        mediatorDids: [mediatorDid],
-        senders: [{ holder: from, asset }],
-      });
+      expect(result).toEqual(
+        expect.objectContaining({ needsHolder: false, callerHolder: undefined })
+      );
     });
 
-    it('should treat Account as not allowed when getIdentity resolves to null', async () => {
-      from.isCustodiedBy = jest.fn().mockResolvedValue(false);
-      const toAccount = entityMockUtils.getAccountInstance({
-        getIdentity: jest.fn().mockResolvedValue(null),
-      });
+    it('should need no holder from a mediator', async () => {
+      const result = await callPrepareStorage(
+        [{ from: actingAccount, to: counterparty, amount, asset }],
+        {},
+        did
+      );
 
-      when(assetHolderLikeToAssetHolderSpy)
-        .calledWith(toAccount, mockContext)
-        .mockReturnValue(toAccount);
+      expect(result).toEqual(
+        expect.objectContaining({
+          needsHolder: false,
+          callerHolder: undefined,
+          mediatorDids: [did],
+        })
+      );
+    });
 
-      entityMockUtils.configureMocks({
-        instructionOptions: {
-          getLegsFromChain: { data: [{ from, to: toAccount, amount, asset }], next: null },
-          detailsFromChain: instructionDetails,
-        },
-      });
-      const proc = procedureMockUtils.getInstance<Params, Instruction, Storage>(mockContext);
+    it.each(['from', 'to'])(
+      "should need no holder from the '%s' party of an off chain leg",
+      async side => {
+        const result = await callPrepareStorage([
+          { from: actingAccount, to: counterparty, amount, asset },
+          { ...offChainLeg, [side]: entityMockUtils.getIdentityInstance({ did }) },
+        ]);
 
-      const boundFunc = prepareStorage.bind(proc);
+        expect(result).toEqual(
+          expect.objectContaining({ needsHolder: false, callerHolder: undefined })
+        );
+      }
+    );
 
-      const result = await boundFunc({
-        id: new BigNumber(1),
-        skipAffirmationCheck: false,
-      });
+    it('should need no holder for a `SettleAfterLock` Instruction', async () => {
+      const result = await callPrepareStorage(
+        [{ from: actingAccount, to: counterparty, amount, asset }],
+        { type: InstructionType.SettleAfterLock, status: InstructionStatus.LockedForExecution }
+      );
 
-      expect(result).toEqual({
-        allowedAssetHolders: [],
-        instructionDetails,
-        signerDid: did,
-        offChainParties: new Set<string>(),
-        mediatorDids: [],
-        senders: [{ holder: from, asset }],
-      });
+      expect(result).toEqual(
+        expect.objectContaining({ needsHolder: false, callerHolder: undefined })
+      );
     });
   });
 });

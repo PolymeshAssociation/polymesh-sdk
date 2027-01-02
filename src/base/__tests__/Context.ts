@@ -3043,6 +3043,21 @@ describe('Context class', () => {
     });
   });
 
+  describe('method: requiresDestinationPermission', () => {
+    it('should be true from spec version 8_001_030 (Polymesh 8.1.3)', async () => {
+      const context = await Context.create({
+        polymeshApi,
+        middlewareApiV2: dsMockUtils.getMiddlewareApi(),
+      });
+
+      context.specVersion = 8_001_020;
+      expect(context.requiresDestinationPermission()).toBe(false);
+
+      context.specVersion = 8_001_030;
+      expect(context.requiresDestinationPermission()).toBe(true);
+    });
+  });
+
   describe('method: getEthSigner', () => {
     it('should return undefined if there is no Signing Manager attached', async () => {
       const context = await Context.create({

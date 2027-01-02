@@ -20,6 +20,7 @@ import {
   assertRequirementsNotTooComplex,
   assertSecondaryAccounts,
   assertTxSupported,
+  canAnswerForHolder,
   createAuthorizationResolver,
   createCreateGroupResolver,
   getAssetHolderDid,
@@ -2189,6 +2190,56 @@ describe('addManualFees', () => {
     );
 
     expect(result).toEqual(new BigNumber(400));
+  });
+});
+
+describe('canAnswerForHolder', () => {
+  const did = 'someDid';
+  const address = 'someAddress';
+  const actor = { did, address, portfolioPermissions: null };
+
+  beforeAll(() => {
+    entityMockUtils.initMocks();
+    dsMockUtils.initMocks();
+  });
+
+  afterEach(() => {
+    entityMockUtils.reset();
+    dsMockUtils.reset();
+  });
+
+  it('should return whether an Account is the acting one', async () => {
+    const own = entityMockUtils.getAccountInstance({ address });
+    const other = entityMockUtils.getAccountInstance({ address: 'otherAddress' });
+
+    await expect(canAnswerForHolder(own, actor)).resolves.toBe(true);
+    await expect(canAnswerForHolder(other, actor)).resolves.toBe(false);
+  });
+
+  it.each([true, false])(
+    'should follow the custody of a Portfolio when it is %s',
+    async isCustodiedBy => {
+      const portfolio = entityMockUtils.getNumberedPortfolioInstance({ isCustodiedBy });
+
+      await expect(canAnswerForHolder(portfolio, actor)).resolves.toBe(isCustodiedBy);
+      expect(portfolio.isCustodiedBy).toHaveBeenCalledWith({ identity: did });
+    }
+  );
+
+  it('should return false for a Portfolio the permissions of the Account leave out', async () => {
+    const portfolio = entityMockUtils.getNumberedPortfolioInstance({ isCustodiedBy: true });
+    const portfolioPermissions = { type: PermissionType.Include, values: [] };
+
+    await expect(canAnswerForHolder(portfolio, { ...actor, portfolioPermissions })).resolves.toBe(
+      false
+    );
+  });
+
+  it('should return false for a Portfolio that no longer exists', async () => {
+    const portfolio = entityMockUtils.getNumberedPortfolioInstance({ exists: false });
+
+    await expect(canAnswerForHolder(portfolio, actor)).resolves.toBe(false);
+    expect(portfolio.isCustodiedBy).not.toHaveBeenCalled();
   });
 });
 

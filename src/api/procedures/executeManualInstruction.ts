@@ -3,30 +3,34 @@ import BigNumber from 'bignumber.js';
 import {
   assertHoldersNotFrozen,
   assertInstructionValidForManualExecution,
+  canAnswerForHolder,
 } from '~/api/procedures/utils';
-import { Account, BaseAsset, Instruction, PolymeshError, Procedure } from '~/internal';
+import { BaseAsset, Context, Instruction, PolymeshError, Procedure } from '~/internal';
 import {
   AssetHolder,
   ErrorCode,
   ExecuteManualInstructionParams,
   InstructionDetails,
   InstructionStatus,
+  InstructionType,
+  Leg,
   TxTags,
 } from '~/types';
 import { ExtrinsicParams, ProcedureAuthorization, TransactionSpec } from '~/types/internal';
-import { tuple } from '~/types/utils';
 import { isOffChainLeg, isPortfolioAssetHolder } from '~/utils';
 import {
   assetHolderIdToMeshAssetHolder,
-  assetHolderLikeToAssetHolder,
   assetHolderLikeToAssetHolderId,
   bigNumberToU64,
   u64ToBigNumber,
 } from '~/utils/conversion';
 
 export interface Storage {
-  allowedAssetHolders: AssetHolder[];
-  offChainParties: Set<string>;
+  /**
+   * whether the caller can only execute the Instruction as one of the holders in its legs
+   */
+  needsHolder: boolean;
+  callerHolder: AssetHolder | undefined;
   instructionDetails: InstructionDetails;
   signerDid: string;
   mediatorDids: string[];
@@ -71,6 +75,56 @@ async function assertCanExecuteLocked(
 
 /**
  * @hidden
+ *
+ * The chain takes the venue's owner, a mediator and a party to an off chain leg by their Identity. If
+ *   such a caller names a holder, it is checked for that holder instead. A `SettleAfterLock`
+ *   Instruction is executed by a mediator, which `assertCanExecuteLocked` checks
+ */
+async function isHolderNeeded(
+  { type, venue }: InstructionDetails,
+  legs: Leg[],
+  signerDid: string,
+  mediatorDids: string[]
+): Promise<boolean> {
+  const isOffChainParty = legs.some(
+    leg => isOffChainLeg(leg) && [leg.from.did, leg.to.did].includes(signerDid)
+  );
+
+  if (
+    type === InstructionType.SettleAfterLock ||
+    mediatorDids.includes(signerDid) ||
+    isOffChainParty
+  ) {
+    return false;
+  }
+
+  const venueDetails = await venue?.details();
+
+  return venueDetails?.owner.did !== signerDid;
+}
+
+/**
+ * @hidden
+ *
+ * Find a holder in the legs that the acting Account can answer for
+ */
+async function findCallerHolder(
+  legs: Leg[],
+  did: string,
+  context: Context
+): Promise<AssetHolder | undefined> {
+  const actingAccount = await context.getActingAccount();
+  const { portfolios: portfolioPermissions } = await actingAccount.getPermissions();
+  const actor = { did, address: actingAccount.address, portfolioPermissions };
+
+  const holders = legs.flatMap(leg => (isOffChainLeg(leg) ? [] : [leg.from, leg.to]));
+  const areAnswerable = await Promise.all(holders.map(holder => canAnswerForHolder(holder, actor)));
+
+  return holders.find((_, index) => areAnswerable[index]);
+}
+
+/**
+ * @hidden
  */
 export async function prepareExecuteManualInstruction(
   this: Procedure<Params, Instruction, Storage>,
@@ -87,14 +141,7 @@ export async function prepareExecuteManualInstruction(
       },
     },
     context,
-    storage: {
-      allowedAssetHolders,
-      instructionDetails,
-      signerDid,
-      offChainParties,
-      mediatorDids,
-      senders,
-    },
+    storage: { needsHolder, callerHolder, instructionDetails, signerDid, mediatorDids, senders },
   } = this;
 
   const { id, skipAffirmationCheck } = args;
@@ -107,25 +154,17 @@ export async function prepareExecuteManualInstruction(
     await assertCanExecuteLocked(instruction, signerDid, mediatorDids);
   }
 
-  if (!allowedAssetHolders.length) {
-    const details = await instructionDetails.venue?.details();
-
-    if (
-      details?.owner.did !== signerDid &&
-      !offChainParties.has(signerDid) &&
-      !mediatorDids.includes(signerDid)
-    ) {
-      throw new PolymeshError({
-        code: ErrorCode.UnmetPrerequisite,
-        message: 'The signer is not involved in this Instruction',
-      });
-    }
+  if (needsHolder && !callerHolder) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: 'The signer is not involved in this Instruction',
+    });
   }
 
   const rawInstructionId = bigNumberToU64(id, context);
-  const rawAssetHolders = allowedAssetHolders.map(assetHolder =>
-    assetHolderIdToMeshAssetHolder(assetHolderLikeToAssetHolderId(assetHolder), context)
-  );
+  const rawCallerHolder = callerHolder
+    ? assetHolderIdToMeshAssetHolder(assetHolderLikeToAssetHolderId(callerHolder), context)
+    : null;
 
   if (!skipAffirmationCheck) {
     const pendingAffirmationsCount = await settlement.instructionAffirmsPending(rawInstructionId);
@@ -152,7 +191,7 @@ export async function prepareExecuteManualInstruction(
     resolver: instruction,
     args: [
       rawInstructionId,
-      rawAssetHolders.length ? rawAssetHolders[0] : null,
+      rawCallerHolder,
       fungibleTokens,
       nonFungibleTokens,
       offChainAssets,
@@ -168,24 +207,12 @@ export function getAuthorization(
   this: Procedure<Params, Instruction, Storage>
 ): ProcedureAuthorization {
   const {
-    storage: {
-      allowedAssetHolders,
-      instructionDetails: { status },
-    },
+    storage: { callerHolder },
   } = this;
-
-  /*
-   * a locked Instruction can only be executed by a mediator, whatever it holds:
-   *   `assertCanExecuteLocked` checks that when preparing
-   */
-  const portfolios =
-    status === InstructionStatus.LockedForExecution
-      ? []
-      : allowedAssetHolders.filter(isPortfolioAssetHolder);
 
   return {
     permissions: {
-      portfolios,
+      portfolios: callerHolder && isPortfolioAssetHolder(callerHolder) ? [callerHolder] : [],
       transactions: [TxTags.settlement.ExecuteManualInstruction],
       assets: [],
     },
@@ -219,62 +246,14 @@ export async function prepareStorage(
     isOffChainLeg(leg) ? [] : [{ holder: leg.from, asset: leg.asset }]
   );
 
-  const [allowedHolders, offChainParties] = await legs.reduce<
-    Promise<[AssetHolder[], Set<string>]>
-  >(async (accPromise, leg) => {
-    const [allowedAssetHolders, offChainDids] = await accPromise;
-
-    const getAssetHolderIfAllowed = async (
-      assetHolder: AssetHolder
-    ): Promise<AssetHolder | null> => {
-      if (assetHolder instanceof Account) {
-        const identity = await assetHolder.getIdentity();
-        if (identity?.did === did) {
-          return assetHolder;
-        }
-        return null;
-      }
-
-      const isCustodied = await assetHolder.isCustodiedBy({ identity: did });
-
-      if (isCustodied) {
-        return assetHolder;
-      }
-
-      return null;
-    };
-
-    if (isOffChainLeg(leg)) {
-      const { from, to } = leg;
-      offChainDids.add(from.did);
-      offChainDids.add(to.did);
-    } else {
-      const { from, to } = leg;
-      const fromAssetHolder = assetHolderLikeToAssetHolder(from, context);
-      const toAssetHolder = assetHolderLikeToAssetHolder(to, context);
-
-      const [fromPortfolio, toPortfolio] = await Promise.all([
-        getAssetHolderIfAllowed(fromAssetHolder),
-        getAssetHolderIfAllowed(toAssetHolder),
-      ]);
-
-      if (fromPortfolio) {
-        allowedAssetHolders.push(fromPortfolio);
-      }
-
-      if (toPortfolio) {
-        allowedAssetHolders.push(toPortfolio);
-      }
-    }
-
-    return tuple(allowedAssetHolders, offChainDids);
-  }, Promise.resolve(tuple([], new Set<string>())));
+  const needsHolder = await isHolderNeeded(details, legs, did, mediatorDids);
+  const callerHolder = needsHolder ? await findCallerHolder(legs, did, context) : undefined;
 
   return {
-    allowedAssetHolders: allowedHolders,
+    needsHolder,
+    callerHolder,
     instructionDetails: details,
     signerDid: did,
-    offChainParties,
     mediatorDids,
     senders,
   };

@@ -62,6 +62,7 @@ import {
 import { Ensured } from '~/types/utils';
 import {
   DEFAULT_GQL_PAGE_SIZE,
+  DESTINATION_PERMISSION_SPEC_VERSION,
   ETH_FEE_DELEGATION_SPEC_VERSION,
   MAX_CONCURRENT_REQUESTS,
   MAX_PAGE_SIZE,
@@ -737,6 +738,19 @@ export class Context {
    */
   public supportsEthFeeDelegation(): boolean {
     return this.specVersion >= ETH_FEE_DELEGATION_SPEC_VERSION;
+  }
+
+  /**
+   * @hidden
+   *
+   * Whether `settlement.transferFunds` between two holders of one Identity needs permission over the
+   *   destination Portfolio, and not just the source. From Polymesh 8.1.3
+   *
+   * @note this is runtime behaviour with nothing to detect in the metadata, so it reads the spec
+   *   version
+   */
+  public requiresDestinationPermission(): boolean {
+    return this.specVersion >= DESTINATION_PERMISSION_SPEC_VERSION;
   }
 
   /**
