@@ -151,6 +151,21 @@ describe('toggleFreezeNfts procedure', () => {
     });
   });
 
+  it('should throw if an NFT belongs to another collection', () =>
+    expect(
+      prepare({
+        nfts: [
+          entityMockUtils.getNftInstance({
+            id: new BigNumber(1),
+            collection: entityMockUtils.getNftCollectionInstance({ assetId: 'otherCollection' }),
+          }),
+        ],
+      })
+    ).rejects.toMatchObject({
+      code: ErrorCode.ValidationError,
+      message: 'An NFT belongs to a different collection than the one given',
+    }));
+
   it('should throw NotSupported on a chain that cannot freeze NFTs', () => {
     dsMockUtils.reset();
     mockContext = dsMockUtils.getContextInstance();

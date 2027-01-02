@@ -68,7 +68,7 @@ export async function prepareToggleFreezeNfts(
 
   assertTxSupported(TxTags.nft.SetNftsFrozen, '8.2', context);
 
-  const nftIds = givenNfts.map(nft => asNftId(nft));
+  const nftIds = givenNfts.map(nft => asNftId(nft, collection.id));
 
   assertNftListValid(nftIds, u32ToBigNumber(consts.nft.maxNumberOfNFTsCount));
 

@@ -51,7 +51,7 @@ export async function prepareNftControllerTransfer(
   } = this;
   const { collection, nfts: givenNfts } = args;
   const origin = getControllerTransferOrigin(args);
-  const nftIds = givenNfts.map(nft => asNftId(nft));
+  const nftIds = givenNfts.map(nft => asNftId(nft, collection.id));
 
   const [originHolderDid, destinationDid] = await Promise.all([
     getAssetHolderDid(origin, context),

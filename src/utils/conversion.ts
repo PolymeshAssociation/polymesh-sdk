@@ -3540,7 +3540,7 @@ export function nftToMeshNft(
 ): PolymeshPrimitivesNftNfTs {
   return context.createType('PolymeshPrimitivesNftNfTs', {
     assetId: stringToAssetId(id, context),
-    ids: nfts.map(nft => bigNumberToU64(asNftId(nft), context)),
+    ids: nfts.map(nft => bigNumberToU64(asNftId(nft, id), context)),
   });
 }
 
@@ -3581,7 +3581,7 @@ export async function nftMovementToPortfolioFund(
     description: {
       NonFungible: {
         assetId: stringToAssetId(assetId, context),
-        ids: nfts.map(nftId => bigNumberToU64(asNftId(nftId), context)),
+        ids: nfts.map(nftId => bigNumberToU64(asNftId(nftId, assetId), context)),
       },
     },
     memo: optionize(stringToMemo)(memo, context),

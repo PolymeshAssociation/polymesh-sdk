@@ -199,7 +199,7 @@ export async function prepareMoveFunds(
     const heldNfts = heldCollections.find(({ collection }) => collection.id === assetId);
 
     movement.nfts.forEach(nftId => {
-      const id = asNftId(nftId);
+      const id = asNftId(nftId, assetId);
       const hasNft = heldNfts?.free.find(held => held.id.eq(id));
       if (!hasNft) {
         const entry = unavailableNfts[assetId] || [];

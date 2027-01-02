@@ -2563,13 +2563,31 @@ export async function getAssetSummaries(
 
 /**
  * @hidden
+ *
+ * Get the ID of an NFT that is expected to belong to a collection. IDs are only unique within one, so
+ *   the ID of an NFT of another collection would stand for a different NFT
+ *
+ * @throws if given an `Nft` of another collection
  */
-export function asNftId(nft: Nft | BigNumber): BigNumber {
+export function asNftId(nft: Nft | BigNumber, collectionId: string): BigNumber {
   if (BigNumber.isBigNumber(nft)) {
     return nft;
-  } else {
-    return nft.id;
   }
+
+  const {
+    id,
+    collection: { id: nftCollectionId },
+  } = nft;
+
+  if (nftCollectionId !== collectionId) {
+    throw new PolymeshError({
+      code: ErrorCode.ValidationError,
+      message: 'An NFT belongs to a different collection than the one given',
+      data: { nftId: id, nftCollectionId, collectionId },
+    });
+  }
+
+  return id;
 }
 
 /**
