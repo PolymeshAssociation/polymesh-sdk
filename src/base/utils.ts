@@ -1017,7 +1017,7 @@ interface SubscriptionScanOptions {
  *
  * Whether an error is the one a `Context` throws for any use of it once the client is disconnected
  */
-const isDisconnectedError = (err: unknown): boolean =>
+export const isDisconnectedError = (err: unknown): boolean =>
   err instanceof PolymeshError && err.code === ErrorCode.FatalError;
 
 /**

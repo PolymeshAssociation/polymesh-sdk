@@ -354,17 +354,30 @@ describe('Polymesh Transaction Base class', () => {
       expect(tx.status).toBe(TransactionStatus.Aborted);
     });
 
-    it('should still report the block of a transaction that lands in one while the client disconnects', async () => {
+    /**
+     * A Context that throws on any use of it once `disconnect` is called, as that of a disconnected client does
+     */
+    const buildClosingContext = (): { closingContext: Context; disconnect: () => void } => {
       let isDisconnected = false;
-      const closingContext = new Proxy(context, {
-        get: (target, prop: keyof Context): unknown => {
-          if (isDisconnected) {
-            throw new PolymeshError({ code: ErrorCode.FatalError, message: 'Disconnected' });
-          }
 
-          return target[prop];
+      return {
+        closingContext: new Proxy(context, {
+          get: (target, prop: keyof Context): unknown => {
+            if (isDisconnected) {
+              throw new PolymeshError({ code: ErrorCode.FatalError, message: 'Disconnected' });
+            }
+
+            return target[prop];
+          },
+        }),
+        disconnect: (): void => {
+          isDisconnected = true;
         },
-      });
+      };
+    };
+
+    it('should still report the block of a transaction that lands in one while the client disconnects', async () => {
+      const { closingContext, disconnect } = buildClosingContext();
       const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker', {
         autoResolve: false,
       });
@@ -376,12 +389,62 @@ describe('Polymesh Transaction Base class', () => {
       tx.run().catch(noop);
       await fakePromise(3);
 
-      isDisconnected = true;
+      disconnect();
       dsMockUtils.updateTxStatus(transaction, dsMockUtils.MockTxStatus.InBlock);
       await fakePromise();
 
       expect(tx.status).toBe(TransactionStatus.InBlock);
       expect(tx.blockHash).toBeDefined();
+    });
+
+    describe('when the client is disconnected once the transaction was broadcast', () => {
+      const disconnected = {
+        code: ErrorCode.TransactionTimeout,
+        message: expect.stringContaining('The client was disconnected'),
+        data: expect.objectContaining({ txHash: expect.any(String) }),
+      };
+      const buildTx = (
+        closingContext: Context,
+        resolver: string | (() => Promise<string>)
+      ): PolymeshTransaction<string, string, [string]> =>
+        new PolymeshTransaction<string, string, [string]>(
+          {
+            ...txSpec,
+            transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+            args: tuple('CLOSES'),
+            resolver,
+          },
+          closingContext
+        );
+
+      it('should not call it failed when it is watched afterwards', async () => {
+        context.supportsSubscription.mockReturnValue(false);
+        const { closingContext, disconnect } = buildClosingContext();
+        const tx = buildTx(closingContext, 'value');
+
+        const { watch, txHash, startingBlock } = await tx.broadcast();
+        disconnect();
+
+        await expect(watch()).rejects.toMatchObject({
+          ...disconnected,
+          data: expect.objectContaining({ txHash, startingBlock }),
+        });
+        expect(tx.status).toBe(TransactionStatus.Running);
+        expect(tx.error).toBeUndefined();
+      });
+
+      it('should not call it failed while its result is read', async () => {
+        const { closingContext, disconnect } = buildClosingContext();
+        const tx = buildTx(closingContext, () => {
+          disconnect();
+
+          return Promise.resolve(closingContext.ss58Format.toString());
+        });
+
+        await expect(tx.run()).rejects.toMatchObject(disconnected);
+        expect(tx.status).not.toBe(TransactionStatus.Failed);
+        expect(tx.error).toBeUndefined();
+      });
     });
 
     it('should report the failure in the block before rejecting with it', async () => {

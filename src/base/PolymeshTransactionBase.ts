@@ -26,6 +26,7 @@ import {
   ExtrinsicMatcher,
   getExtrinsicFailure,
   handleTransactionSubmissionError,
+  isDisconnectedError,
   pollForTransactionFinalization,
   ScanProgress,
   sendWithStatusUpdates,
@@ -520,7 +521,8 @@ export abstract class PolymeshTransactionBase<
 
       const receipt = await this.internalRun();
 
-      return await this.resolveResult(receipt);
+      // it is final by now, so its own block is where to find it
+      return await this.followBroadcast(this.blockNumber, () => this.resolveResult(receipt));
     } catch (err) {
       this.handleRunError(err);
     } finally {
@@ -714,9 +716,9 @@ export abstract class PolymeshTransactionBase<
 
     const watching = (async (): Promise<Value> => {
       try {
-        const receipt = await this.watchForInclusion(matcher, startingBlock, timeout);
-
-        const value = await resolve(receipt);
+        const value = await this.followBroadcast(startingBlock, async () =>
+          resolve(await this.watchForInclusion(matcher, startingBlock, timeout))
+        );
 
         this.watched = { value };
         this.startMiddlewareSync();
@@ -1301,7 +1303,42 @@ export abstract class PolymeshTransactionBase<
 
     const { matcher } = await this.broadcastToChain(getSubmission);
 
-    return this.watchForInclusion(matcher, startingBlock);
+    return this.followBroadcast(startingBlock, () =>
+      this.watchForInclusion(matcher, startingBlock)
+    );
+  }
+
+  /**
+   * @hidden
+   *
+   * Do what is left once the transaction has been broadcast. The client being disconnected says nothing
+   *   about the transaction, which can still be included, so that is reported as running out of time is:
+   *   with what it takes to find the transaction, and without moving it to `Failed`
+   *
+   * @throws `TransactionTimeout` if the client is disconnected first
+   */
+  private async followBroadcast<Value>(
+    startingBlock: BigNumber | undefined,
+    follow: () => Promise<Value>
+  ): Promise<Value> {
+    try {
+      return await follow();
+    } catch (err) {
+      if (!isDisconnectedError(err)) {
+        throw err;
+      }
+
+      throw buildScanTimeoutError(
+        'The client was disconnected before the result of the transaction was known. It has not been cancelled and may still be included — it can be tracked by hash with `network.watchTransaction` from a new client',
+        { lastError: err },
+        {
+          txHash: this.txHash,
+          ethTxHash: this.ethTxHash,
+          // not known if the block of a final transaction could not be read
+          ...(startingBlock && { startingBlock }),
+        }
+      );
+    }
   }
 
   /**
