@@ -1562,7 +1562,7 @@ export class Context {
         identity: identityId ? new Identity({ did: identityId }, this) : null,
         counterpartyAccount: counterpartyAddress
           ? new Account({ address: counterpartyAddress }, this)
-          : undefined,
+          : null,
         counterpartyIdentity: counterpartyIdentityId
           ? new Identity({ did: counterpartyIdentityId }, this)
           : null,

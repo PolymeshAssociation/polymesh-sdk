@@ -204,9 +204,9 @@ export interface HistoricPolyxTransaction extends EventIdentifier {
   identity: Identity | null;
   /**
    * Account on the other side of the movement, such as the receiver of a transfer
-   * @note undefined for movements with no other side, such as fees, mints and burns
+   * @note null for movements with no other side, such as fees, mints and burns
    */
-  counterpartyAccount: Account | undefined;
+  counterpartyAccount: Account | null;
   /**
    * Identity of `counterpartyAccount`, or null if it had none or there is no other side
    */

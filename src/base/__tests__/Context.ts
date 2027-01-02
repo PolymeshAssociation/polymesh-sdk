@@ -2625,7 +2625,7 @@ describe('Context class', () => {
           amount: new BigNumber(3000).shiftedBy(-6),
           account: expect.objectContaining({ address: 'someAddress' }),
           identity: expect.objectContaining({ did: 'someDid' }),
-          counterpartyAccount: undefined,
+          counterpartyAccount: null,
           counterpartyIdentity: null,
           memo: 'someMemo',
           movementId: '0000000123/0000000000',

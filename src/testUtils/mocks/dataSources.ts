@@ -810,7 +810,7 @@ const defaultContextOptions: ContextOptions = {
         identity: 'fromDid' as unknown as Identity,
         account: 'fromAddress' as unknown as Account,
         counterpartyIdentity: null,
-        counterpartyAccount: undefined,
+        counterpartyAccount: null,
         memo: undefined,
         movementId: '0000000123/0000000000',
         holdReason: undefined,
