@@ -83,11 +83,13 @@ export class AssetHolders extends Namespace<NftCollection> {
    *
    * @param opts.orderBy - how to order the results. Defaults to the largest holder first. The
    *   read's own unique key is appended to whatever is passed, so paging cannot repeat or skip a row
-   * @param opts.frozenOnly - only the holders that are frozen
+   * @param opts.frozenOnly - only the holders that are frozen outright or hold NFTs that were frozen
+   *   one by one
    *
    * @note uses the middlewareV2
    * @note supports pagination
-   * @note a holder that holds nothing is left out, unless it is frozen
+   * @note a holder that holds nothing is left out, unless it is frozen outright
+   * @note `getFreezeStatus` lists the frozen NFTs of a holder
    */
   public async getHoldings(
     opts: MiddlewarePaginationOptions & {
@@ -111,7 +113,13 @@ export class AssetHolders extends Namespace<NftCollection> {
     const data = nodes.map(node => {
       const { holder, identity, frozenSince } = middlewareHoldingToAssetHolding(node, context);
 
-      return { holder, identity, frozenSince, nftCount: new BigNumber(node.nftCount) };
+      return {
+        holder,
+        identity,
+        frozenSince,
+        nftCount: new BigNumber(node.nftCount),
+        frozenNftCount: new BigNumber(node.frozenNftCount),
+      };
     });
 
     const count = new BigNumber(totalCount);

@@ -230,13 +230,19 @@ export interface IdentityHoldingPart extends AssetHolding {
    *   and `frozen` are for a collection
    */
   nftCount: BigNumber;
+  /**
+   * how many of those NFTs the Asset's agents froze one by one. An NFT frozen for a holder that
+   *   does not hold it yet is not counted
+   */
+  frozenNftCount: BigNumber;
 }
 
 /**
  * A portfolio or an Account holding NFTs of a collection
  */
 export interface CollectionHolding
-  extends Pick<AssetHolding, 'holder' | 'identity' | 'frozenSince'> {
+  extends Pick<AssetHolding, 'holder' | 'identity' | 'frozenSince'>,
+    Pick<IdentityHoldingPart, 'frozenNftCount'> {
   nftCount: BigNumber;
 }
 
@@ -245,6 +251,11 @@ export interface CollectionHolding
  */
 export interface NftWithHolder extends Pick<AssetHolding, 'holder' | 'identity' | 'frozenSince'> {
   nft: Nft;
+  /**
+   * whether the Asset's agents froze this NFT for its holder. `frozenSince` is about the holder
+   *   instead: while it is set, the holder cannot send any NFT of the collection, frozen or not
+   */
+  isFrozen: boolean;
 }
 
 /**

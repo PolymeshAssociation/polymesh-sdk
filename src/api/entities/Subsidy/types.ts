@@ -32,8 +32,13 @@ export interface SubsidySummary extends SubsidyWithAllowance {
    */
   isAccepted: boolean;
   /**
-   * POLYX the subsidizer has paid so far, or null for a Subsidy from before Polymesh 8.0, which did
-   *   not record it
+   * the allowance of a further offer the subsidizer made while this Subsidy is in force, which
+   *   replaces `allowance` if the beneficiary accepts it. Null if there is none
+   */
+  pendingAllowance: BigNumber | null;
+  /**
+   * POLYX the subsidizer has paid, counted from Polymesh 8.0, which was the first to record it. Null
+   *   for an older Subsidy that has paid nothing since
    */
   totalPaid: BigNumber | null;
   /**

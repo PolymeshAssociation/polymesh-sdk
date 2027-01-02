@@ -17,18 +17,27 @@ type SubsidiesFilters = { payingAccountId: string; isAccepted?: boolean | undefi
  * @hidden
  *
  * Get the Subsidies an Account pays for or has offered, newest first by default
+ *
+ * @param filters.isAccepted - only those in force, or only those with an offer still to be accepted. A
+ *   further offer made while a Subsidy is in force is kept on its row, which both then match
  */
 export function subsidiesQuery(
-  filters: SubsidiesFilters,
+  { payingAccountId, isAccepted }: SubsidiesFilters,
   size?: BigNumber,
   start?: BigNumber,
   orderBy?: SubsidiesOrderBy | SubsidiesOrderBy[]
-): QueryOptions<PaginatedQueryArgs<SubsidiesFilters>> {
-  const { args, filter } = createArgsAndFilters(
-    { ...filters },
-    { isAccepted: 'Boolean' },
-    { clauses: ['isRemoved: { equalTo: false }'] }
-  );
+): QueryOptions<PaginatedQueryArgs<Pick<SubsidiesFilters, 'payingAccountId'>>> {
+  const clauses = ['isRemoved: { equalTo: false }'];
+
+  if (isAccepted) {
+    clauses.push('isAccepted: { equalTo: true }');
+  } else if (isAccepted === false) {
+    clauses.push(
+      'or: [{ isAccepted: { equalTo: false } }, { pendingAllowance: { isNull: false } }]'
+    );
+  }
+
+  const { args, filter } = createArgsAndFilters({ payingAccountId }, {}, { clauses });
   const ordering = orderByClause(
     orderBy,
     [SubsidiesOrderBy.IdAsc],
@@ -48,6 +57,7 @@ export function subsidiesQuery(
           beneficiaryAccountId
           payingAccountId
           allowance
+          pendingAllowance
           totalDebited
           isAccepted
           createdEvent {
@@ -60,6 +70,6 @@ export function subsidiesQuery(
 
   return {
     query,
-    variables: { ...filters, ...getSizeAndOffset(size, start) },
+    variables: { payingAccountId, ...getSizeAndOffset(size, start) },
   };
 }

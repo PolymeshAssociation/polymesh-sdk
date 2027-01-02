@@ -452,7 +452,7 @@ export class NftCollection extends BaseAsset {
       )
     );
 
-    const data = nodes.map(({ nftId, holding }) => {
+    const data = nodes.map(({ nftId, freezeId, holding }) => {
       // only a redeemed NFT has no holding, and those are filtered out
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
       const { holder, identity, frozenSince } = middlewareHoldingToAssetHolding(holding!, context);
@@ -462,6 +462,7 @@ export class NftCollection extends BaseAsset {
         holder,
         identity,
         frozenSince,
+        isFrozen: !!freezeId,
       };
     });
 

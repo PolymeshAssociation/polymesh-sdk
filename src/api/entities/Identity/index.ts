@@ -609,6 +609,7 @@ export class Identity extends Entity<UniqueIdentifiers, string> {
       data: nodes.map(node => ({
         ...middlewareHoldingToAssetHolding(node, context),
         nftCount: new BigNumber(node.nftCount),
+        frozenNftCount: new BigNumber(node.frozenNftCount),
       })),
       next: calculateNextKey(count, nodes.length, start),
       count,

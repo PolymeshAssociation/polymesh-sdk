@@ -1036,7 +1036,13 @@ describe('NftCollection class', () => {
       const collection = new NftCollection({ assetId }, dsMockUtils.getContextInstance());
 
       dsMockUtils.createApolloQueryMock(collectionNftsQuery({ assetId: middlewareId }), {
-        nfts: { totalCount: 1, nodes: [{ nftId: '1', holding }] },
+        nfts: {
+          totalCount: 2,
+          nodes: [
+            { nftId: '1', freezeId: null, holding },
+            { nftId: '2', freezeId: `${middlewareId}/2/someDid/2`, holding },
+          ],
+        },
       });
 
       const { data, next, count } = await collection.getNfts();
@@ -1045,8 +1051,9 @@ describe('NftCollection class', () => {
       expect(data[0]!.holder).toEqual(expect.objectContaining({ id: new BigNumber(2) }));
       expect(data[0]!.identity!.did).toBe('someDid');
       expect(data[0]!.frozenSince).toBeNull();
+      expect(data.map(({ isFrozen }) => isFrozen)).toEqual([false, true]);
       expect(next).toBeNull();
-      expect(count).toEqual(new BigNumber(1));
+      expect(count).toEqual(new BigNumber(2));
     });
 
     it('should filter by holder and Identity', async () => {

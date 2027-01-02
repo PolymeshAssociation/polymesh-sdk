@@ -200,6 +200,7 @@ describe('AssetHolder class', () => {
       amount: '0',
       frozen: '0',
       nftCount: 3,
+      frozenNftCount: 2,
     };
 
     it('should list each portfolio and Account with how many NFTs it holds', async () => {
@@ -224,6 +225,7 @@ describe('AssetHolder class', () => {
           holder: expect.objectContaining({ id: new BigNumber(2) }),
           identity: expect.objectContaining({ did: 'someDid' }),
           nftCount: new BigNumber(3),
+          frozenNftCount: new BigNumber(2),
           frozenSince: null,
         },
       ]);
