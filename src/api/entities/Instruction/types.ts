@@ -102,8 +102,9 @@ export enum AffirmationStatus {
 }
 
 /**
- * What stops an Instruction being executed that {@link TransferError} does not cover. The values are
- *   the chain's own names for the errors
+ * What stops an Instruction being executed that
+ *   {@link api/entities/Asset/types!TransferError | TransferError} does not cover. The values are the
+ *   chain's own names for the errors
  */
 export enum InstructionExecutionError {
   /**

@@ -16,16 +16,10 @@ import {
   assertHoldersNotFrozen,
   assertInstructionValid,
   canAnswerForHolder,
+  getHolderActor,
   HolderActor,
 } from '~/api/procedures/utils';
-import {
-  BaseAsset,
-  Context,
-  Identity,
-  Instruction,
-  PolymeshError,
-  Procedure,
-} from '~/internal';
+import { BaseAsset, Context, Identity, Instruction, PolymeshError, Procedure } from '~/internal';
 import {
   AffirmationStatus,
   AffirmInstructionParams,
@@ -666,20 +660,10 @@ export async function prepareStorage(
 
   const instruction = new Instruction({ id }, context);
 
-  // the call runs as the MultiSig for one of its signers, so it is the MultiSig's Account and
-  // permissions that decide who it can answer for
-  const actingAccount = await context.getActingAccount();
-
-  const [
-    { data: legs },
-    signer,
-    executeInstructionInfo,
-    { portfolios: signerPortfolioPermissions },
-  ] = await Promise.all([
+  const [{ data: legs }, executeInstructionInfo, actor] = await Promise.all([
     instruction.getLegsFromChain(),
-    context.getSigningIdentity(),
     settlementApi.getExecuteInstructionInfo(rawId),
-    actingAccount.getPermissions(),
+    getHolderActor(context),
   ]);
 
   const legContributions = await Promise.all(
@@ -697,11 +681,7 @@ export async function prepareStorage(
           tuple([], new BigNumber(0)),
           from,
           to,
-          {
-            did: signer.did,
-            address: actingAccount.address,
-            portfolioPermissions: signerPortfolioPermissions,
-          },
+          actor,
           assetHolderIdParams
         );
         // affirming locks the leg's tokens or NFTs in its sender, which the chain refuses for a frozen
@@ -731,7 +711,7 @@ export async function prepareStorage(
     assetHolderParams,
     senderLegCount,
     totalLegCount: new BigNumber(legs.length),
-    signer,
+    signer: new Identity({ did: actor.did }, context),
     offChainLegIndices,
     instructionInfo,
     senderLegs,

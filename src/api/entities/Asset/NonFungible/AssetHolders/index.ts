@@ -44,7 +44,7 @@ export class AssetHolders extends Namespace<NftCollection> {
   public async get(
     opts: MiddlewarePaginationOptions & {
       orderBy?: AssetHoldersOrderBy | AssetHoldersOrderBy[];
-    }
+    } = {}
   ): Promise<ResultSet<IdentityHeldNfts>> {
     const {
       context,

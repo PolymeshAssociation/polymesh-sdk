@@ -59,7 +59,6 @@ import {
   createProcedureMethod,
   getDid,
   queryAllMiddlewarePages,
-  readMulti,
 } from '~/utils/internal';
 
 /**
@@ -591,6 +590,8 @@ export class Claims {
    *
    * @returns the claims in the order they were asked for, with `null` for each one that doesn't exist
    *
+   * @throws if the scope of any of them is a ticker that no Asset has, so none of the claims are returned
+   *
    * @note expired claims are included. `expiry` says when a claim expires
    */
   public async lookupClaims(args: { claims: ClaimLookup[] }): Promise<(ClaimData | null)[]> {
@@ -623,7 +624,7 @@ export class Claims {
       })
     );
 
-    const rawClaims = await readMulti(rawKeys => identity.claims.multi(rawKeys), keys);
+    const rawClaims = await identity.claims.multi(keys);
 
     return rawClaims.map((rawClaim, index) =>
       rawClaim.isSome

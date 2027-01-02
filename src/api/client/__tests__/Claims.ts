@@ -1110,11 +1110,10 @@ describe('Claims Class', () => {
       ]);
     });
 
-    it('should not read the chain for an empty list', async () => {
-      const claimsMock = dsMockUtils.createQueryMock('identity', 'claims', { multi: [] });
+    it('should return nothing for an empty list', async () => {
+      dsMockUtils.createQueryMock('identity', 'claims', { multi: [] });
 
       await expect(claims.lookupClaims({ claims: [] })).resolves.toEqual([]);
-      expect(claimsMock.multi).not.toHaveBeenCalled();
     });
   });
 

@@ -61,7 +61,7 @@ export {
   VenuesOrderBy,
   ValidatorErasOrderBy,
 } from '~/middleware/types';
-export { ClaimScopeTypeEnum, MiddlewareScope, SettlementDirectionEnum } from '~/middleware/typesV1';
+export { ClaimScopeTypeEnum, MiddlewareScope } from '~/middleware/typesV1';
 export { CountryCode, ModuleName, TxTag, TxTags };
 
 export { InstructionStatusEnum as SettlementResultEnum };

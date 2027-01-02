@@ -255,6 +255,7 @@ import {
   authorizationDataToAuthorization,
   authorizationToAuthorizationData,
   authorizationTypeToMeshAuthorizationType,
+  authorizationTypeToMiddlewareAuthorizationType,
   balanceStatInputToStatUpdates,
   balanceToBigNumber,
   ballotVoteToMeshBallotVote,
@@ -1841,6 +1842,22 @@ describe('authorizationTypeToMeshAuthorizationType', () => {
     const result = authorizationTypeToMeshAuthorizationType(value, context);
 
     expect(result).toEqual(fakeResult);
+  });
+});
+
+describe('authorizationTypeToMiddlewareAuthorizationType', () => {
+  it('should convert every AuthorizationType to the name the middleware has for it', () => {
+    Object.values(AuthorizationType).forEach(type => {
+      expect(authorizationTypeToMiddlewareAuthorizationType(type)).toBe(
+        type === AuthorizationType.OldAddRelayerPayingKey ? AuthTypeEnum.AddRelayerPayingKey : type
+      );
+    });
+  });
+
+  it('should throw an error for a type it does not know', () => {
+    expect(() =>
+      authorizationTypeToMiddlewareAuthorizationType('Foo' as AuthorizationType)
+    ).toThrow('Unknown Authorization type');
   });
 });
 

@@ -27,7 +27,7 @@ import {
   signerToString,
   stringToIdentityId,
 } from '~/utils/conversion';
-import { asIdentity, assembleBatchTransactions, readMulti } from '~/utils/internal';
+import { asIdentity, assembleBatchTransactions } from '~/utils/internal';
 
 /**
  * @hidden
@@ -53,7 +53,7 @@ const findClaimsNotIssuedBySigner = async (
     meshClaimToClaimKeys(rawTarget, rawClaim, rawSignerDid, context)
   );
 
-  const issuedClaims = await readMulti(rawKeys => identity.claims.multi(rawKeys), keys);
+  const issuedClaims = await identity.claims.multi(keys);
 
   return claims.filter((_, index) => issuedClaims[index]!.isNone).map(({ claim }) => claim);
 };

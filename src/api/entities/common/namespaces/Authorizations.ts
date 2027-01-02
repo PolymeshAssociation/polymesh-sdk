@@ -29,6 +29,7 @@ import { Ensured, QueryArgs } from '~/types/utils';
 import {
   authorizationDataToAuthorization,
   authorizationTypeToMeshAuthorizationType,
+  authorizationTypeToMiddlewareAuthorizationType,
   bigNumberToU64,
   booleanToBool,
   identityIdToString,
@@ -249,7 +250,7 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
   public async getReceivedPage(
     opts: MiddlewarePaginationOptions & {
       alsoFor?: (string | Identity | Account)[];
-      type?: AuthTypeEnum;
+      type?: AuthorizationType;
       includeExpired?: boolean;
       includeOutdated?: boolean;
       orderBy?: AuthorizationsOrderBy | AuthorizationsOrderBy[];
@@ -292,7 +293,7 @@ export class Authorizations<Parent extends Signer> extends Namespace<Parent> {
         {
           dids: valuesOf(SignerType.Identity),
           addresses: valuesOf(SignerType.Account),
-          type,
+          type: type && authorizationTypeToMiddlewareAuthorizationType(type),
           now: includeExpired ? undefined : new Date().toISOString(),
         },
         size,

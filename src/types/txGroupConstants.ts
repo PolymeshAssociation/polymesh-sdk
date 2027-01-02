@@ -1,3 +1,5 @@
+import BigNumber from 'bignumber.js';
+
 import { TxGroup, TxTag, TxTags } from '~/types';
 
 /*
@@ -16,7 +18,7 @@ import { TxGroup, TxTag, TxTags } from '~/types';
  * higher one (see {@link api/client/Network!Network.getNetworkProperties | network.getNetworkProperties})
  * can have transactions that are in no group yet
  */
-export const TX_GROUPS_SPEC_VERSION = 8002010;
+export const TX_GROUPS_SPEC_VERSION = new BigNumber(8002010);
 
 /**
  * Transaction tags for Advanced Asset Management operations

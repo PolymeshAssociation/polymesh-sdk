@@ -8,12 +8,6 @@ export enum ClaimScopeTypeEnum {
 
 export type MiddlewareScope = Scalars['JSON']['input'];
 
-export enum SettlementDirectionEnum {
-  None = 'None',
-  Incoming = 'Incoming',
-  Outgoing = 'Outgoing',
-}
-
 /**
  * Where the middleware says a MultiSig proposal stands. It is a string column, so the generated
  * types carry no enum for it

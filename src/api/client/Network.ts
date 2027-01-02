@@ -416,6 +416,7 @@ export class Network {
    *
    * @note a MultiSig with no payer or subsidizer also pays for each approval its proposal still needs, before the transfer runs.
    *   That isn't checked, and the transfer fails if what is left doesn't cover the amount
+   * @note each transfer is checked by itself. Several in one batch can pass and still fail on chain, if the Account can't cover them together
    */
   public transferPolyx: ProcedureMethod<TransferPolyxParams, void>;
 
@@ -592,8 +593,8 @@ export class Network {
    * @param args.onInBlock - called when the transaction is found in a block that isn't final yet,
    *   with its location there and, if the chain refused it, the error. Called again if that block is
    *   replaced and the transaction is found in a different one. The transaction's outcome is only
-   *   certain once this method returns or throws. May not be called at all if the block is already
-   *   final when the search reaches it
+   *   certain once this method returns or throws. If the block is already final when the search
+   *   reaches it, this may not be called, or may still be called for it
    *
    * @returns the transaction's location and raw result and, if it created a MultiSig proposal,
    *   that `proposal`

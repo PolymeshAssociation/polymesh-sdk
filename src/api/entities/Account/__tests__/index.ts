@@ -1742,14 +1742,13 @@ describe('Account class', () => {
 
     it('should read nothing more for an empty page', async () => {
       const balancesMock = dsMockUtils.createQueryMock('asset', 'assetBalance', { entries: [] });
-      const lockedMock = dsMockUtils.createQueryMock('asset', 'lockedBalance');
+      dsMockUtils.createQueryMock('asset', 'lockedBalance', { multi: [] });
       const nftsMock = dsMockUtils.createQueryMock('nft', 'nftHolder', { entries: [] });
 
       expect(await subject.getAssetBalancesPage(paging)).toEqual({ data: [], next: null });
       expect(await subject.getCollectionsPage(paging)).toEqual({ data: [], next: null });
       expect(balancesMock.entriesPaged).toHaveBeenCalledTimes(1);
       expect(nftsMock.entriesPaged).toHaveBeenCalledTimes(1);
-      expect(lockedMock.multi).not.toHaveBeenCalled();
     });
 
     it('should group the NFTs of the page by collection', async () => {

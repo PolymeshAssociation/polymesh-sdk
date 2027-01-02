@@ -205,9 +205,9 @@ export interface HolderFreezeStatus {
 export interface AssetHolding {
   holder: Account | DefaultPortfolio | NumberedPortfolio;
   /**
-   * the holder's Identity. Absent for an Account with no known Identity
+   * the holder's Identity, or null for an Account with no known Identity
    */
-  identity: Identity | undefined;
+  identity: Identity | null;
   amount: BigNumber;
   /**
    * the part of `amount` the Asset's agents froze. It can exceed `amount`, since an agent can set
