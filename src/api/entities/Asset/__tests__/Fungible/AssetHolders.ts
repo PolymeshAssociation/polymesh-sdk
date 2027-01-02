@@ -226,6 +226,28 @@ describe('AssetHolder class', () => {
       expect(result.next).toEqual(new BigNumber(2));
     });
 
+    it('should list the frozen holders alone', async () => {
+      const context = dsMockUtils.getContextInstance();
+      getAssetIdForMiddlewareSpy = jest
+        .spyOn(utilsInternalModule, 'getAssetIdForMiddleware')
+        .mockResolvedValue(assetId);
+
+      dsMockUtils.createApolloQueryMock(holdingsQuery({ assetId, frozenOnly: true }), {
+        holdings: { totalCount: 0, nodes: [] },
+      });
+
+      const assetHolders = new AssetHolders(
+        entityMockUtils.getFungibleAssetInstance({ assetId }),
+        context
+      );
+
+      await expect(assetHolders.getHoldings({ frozenOnly: true })).resolves.toEqual({
+        data: [],
+        next: null,
+        count: new BigNumber(0),
+      });
+    });
+
     it('should throw if a holding lacks the holder its holder kind implies', async () => {
       const context = dsMockUtils.getContextInstance();
       getAssetIdForMiddlewareSpy = jest

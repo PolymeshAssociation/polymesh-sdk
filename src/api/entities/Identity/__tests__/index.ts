@@ -723,6 +723,7 @@ describe('Identity class', () => {
               identityId: 'someDid',
               amount: '5000000',
               nftCount: 0,
+              frozenNftCount: 0,
               frozen: '1000000',
               frozenSince: null,
             },
@@ -736,6 +737,7 @@ describe('Identity class', () => {
         expect.objectContaining({
           amount: new BigNumber(5),
           nftCount: new BigNumber(0),
+          frozenNftCount: new BigNumber(0),
           frozen: new BigNumber(1),
           frozenSince: null,
         })

@@ -74,8 +74,9 @@ export class Subsidies extends Namespace<Account> {
    * Retrieve a page of the Subsidies this Account pays for or has offered, with what a list needs to
    *   show about each, newest first by default
    *
-   * @param opts.isAccepted - only those the beneficiary has accepted, or only the offers that are
-   *   still open. Both if not passed
+   * @param opts.isAccepted - only those the beneficiary has accepted, or only those with an offer
+   *   still to be accepted. A Subsidy in force with a further offer (`pendingAllowance`) is in both.
+   *   Everything if not passed
    * @param opts.orderBy - order of the results
    * @param opts.size - page size
    * @param opts.start - page offset

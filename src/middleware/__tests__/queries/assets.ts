@@ -126,6 +126,15 @@ describe('holdingsQuery', () => {
     expect(print(one.query)).toContain('{nftCount: {greaterThan: 0}}');
     expect(one.variables).toEqual(expect.objectContaining({ identityId: 'someDid' }));
   });
+
+  it('should read the frozen holders alone, those with single NFTs frozen included', () => {
+    const { query, variables } = holdingsQuery({ assetId: '0x01', frozenOnly: true });
+
+    expect(print(query)).toContain(
+      'or: [{frozen: {greaterThan: "0"}}, {frozenNftCount: {greaterThan: 0}}, {frozenSince: {isNull: false}}]'
+    );
+    expect(variables).not.toHaveProperty('frozenOnly');
+  });
 });
 
 describe('nftHoldersQuery', () => {
@@ -434,26 +443,12 @@ describe('fungibleHoldersQuery', () => {
   });
 });
 
-describe('holdingsQuery', () => {
-  it('should read the holders of NFTs too', () => {
-    expect(print(holdingsQuery({ assetId: '0x01' }).query)).toContain('nftCount: {greaterThan: 0}');
-  });
-
-  it('should read the frozen holders alone', () => {
-    const { query, variables } = holdingsQuery({ assetId: '0x01', frozenOnly: true });
-
-    expect(print(query)).toContain(
-      'or: [{frozen: {greaterThan: "0"}}, {frozenSince: {isNull: false}}]'
-    );
-    expect(variables).not.toHaveProperty('frozenOnly');
-  });
-});
-
 describe('collectionNftsQuery', () => {
   it('should leave out the redeemed NFTs', () => {
     const text = print(collectionNftsQuery({ assetId: '0x01' }).query);
 
     expect(text).toContain('burnedEventId: {isNull: true}');
+    expect(text).toContain('freezeId');
     expect(text).toContain('orderBy: [NFT_ID_ASC]');
     expect(text).not.toContain('holding: {');
   });

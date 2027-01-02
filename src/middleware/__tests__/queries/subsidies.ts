@@ -9,13 +9,21 @@ describe('subsidiesQuery', () => {
     const text = print(query);
 
     expect(text).toContain('isRemoved: {equalTo: false}');
-    expect(text).not.toContain('$isAccepted');
+    expect(text).not.toContain('isAccepted:');
+    expect(text).toContain('pendingAllowance');
     expect(text).toContain('orderBy: [CREATED_EVENT_ID_DESC, ID_DESC]');
     expect(variables).toEqual(expect.objectContaining({ payingAccountId: 'payer' }));
     expect(variables).not.toHaveProperty('isAccepted');
   });
 
-  it('should filter by whether the offer was accepted, false included', () => {
+  it('should read those in force', () => {
+    const { query } = subsidiesQuery({ payingAccountId: 'payer', isAccepted: true });
+
+    expect(print(query)).toContain('isAccepted: {equalTo: true}');
+    expect(print(query)).not.toContain('or:');
+  });
+
+  it('should read the open offers, those that would replace a Subsidy in force included', () => {
     const { query, variables } = subsidiesQuery(
       { payingAccountId: 'payer', isAccepted: false },
       undefined,
@@ -23,8 +31,10 @@ describe('subsidiesQuery', () => {
       SubsidiesOrderBy.AllowanceAsc
     );
 
-    expect(print(query)).toContain('isAccepted: {equalTo: $isAccepted}');
+    expect(print(query)).toContain(
+      'or: [{isAccepted: {equalTo: false}}, {pendingAllowance: {isNull: false}}]'
+    );
     expect(print(query)).toContain('orderBy: [ALLOWANCE_ASC, ID_ASC]');
-    expect(variables).toEqual(expect.objectContaining({ isAccepted: false }));
+    expect(variables).not.toHaveProperty('isAccepted');
   });
 });

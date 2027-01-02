@@ -4001,6 +4001,7 @@ export function middlewareSubsidyToSubsidySummary(
     beneficiaryAccountId: beneficiary,
     payingAccountId: subsidizer,
     allowance,
+    pendingAllowance,
     totalDebited,
     isAccepted,
     createdEvent,
@@ -4010,6 +4011,7 @@ export function middlewareSubsidyToSubsidySummary(
     subsidy: new Subsidy({ beneficiary, subsidizer }, context),
     allowance: new BigNumber(allowance).shiftedBy(-6),
     isAccepted,
+    pendingAllowance: pendingAllowance ? new BigNumber(pendingAllowance).shiftedBy(-6) : null,
     totalPaid: totalDebited ? new BigNumber(totalDebited).shiftedBy(-6) : null,
     createdAt: middlewareEventToEventIdentifier(createdEvent!),
   };

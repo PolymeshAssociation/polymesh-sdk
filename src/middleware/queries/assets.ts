@@ -565,7 +565,7 @@ export function nftCollectionHolders(
  *   its frozen part
  *
  * @param filters.identityId - only the portfolios and Accounts of this DID
- * @param filters.frozenOnly - only those that are frozen, outright or in part
+ * @param filters.frozenOnly - only those that are frozen, outright or in part, or hold an NFT that is
  */
 export function holdingsQuery(
   filters: {
@@ -607,6 +607,7 @@ export function holdingsQuery(
             { nftCount: { greaterThan: 0 } }`
             }
             { frozen: { greaterThan: "0" } }
+            { frozenNftCount: { greaterThan: 0 } }
             { frozenSince: { isNull: false } }
           ]
         }
@@ -623,6 +624,7 @@ export function holdingsQuery(
           amount
           nftCount
           frozen
+          frozenNftCount
           frozenSince
         }
       }
@@ -712,6 +714,7 @@ export function collectionNftsQuery(
         totalCount
         nodes {
           nftId
+          freezeId
           holding {
             holderKind
             portfolioId

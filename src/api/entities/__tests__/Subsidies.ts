@@ -173,8 +173,20 @@ describe('Subsidies Class', () => {
         subsidies: {
           totalCount: 2,
           nodes: [
-            { ...node, allowance: '5000000', totalDebited: '1000000', isAccepted: true },
-            { ...node, allowance: '7000000', totalDebited: null, isAccepted: false },
+            {
+              ...node,
+              allowance: '5000000',
+              pendingAllowance: '9000000',
+              totalDebited: '1000000',
+              isAccepted: true,
+            },
+            {
+              ...node,
+              allowance: '7000000',
+              pendingAllowance: null,
+              totalDebited: null,
+              isAccepted: false,
+            },
           ],
         },
       });
@@ -182,10 +194,15 @@ describe('Subsidies Class', () => {
       const { data, next, count } = await subsidies.getBeneficiarySummaries();
 
       expect(
-        data.map(({ allowance, totalPaid, isAccepted }) => [allowance, totalPaid, isAccepted])
+        data.map(({ allowance, pendingAllowance, totalPaid, isAccepted }) => [
+          allowance,
+          pendingAllowance,
+          totalPaid,
+          isAccepted,
+        ])
       ).toEqual([
-        [new BigNumber(5), new BigNumber(1), true],
-        [new BigNumber(7), null, false],
+        [new BigNumber(5), new BigNumber(9), new BigNumber(1), true],
+        [new BigNumber(7), null, null, false],
       ]);
       expect(data[0]!.subsidy.beneficiary.address).toBe('someone');
       expect(next).toBeNull();
