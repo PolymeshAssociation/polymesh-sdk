@@ -15,6 +15,7 @@ import {
   Identity,
   Instruction,
   KnownPermissionGroup,
+  Nft,
   NumberedPortfolio,
   PolymeshError,
   TickerReservation,
@@ -35,6 +36,8 @@ import {
   InputTaxWithholding,
   InstructionAffirmationOperation,
   InstructionDetails,
+  InstructionFungibleLeg,
+  InstructionNftLeg,
   InstructionStatus,
   InstructionType,
   PermissionedAccount,
@@ -61,9 +64,11 @@ import {
   u64ToBigNumber,
 } from '~/utils/conversion';
 import {
+  areNftsFrozen,
   asAsset,
   asBaseAsset,
   asIdentity,
+  asNftId,
   filterEventRecords,
   getHolderFreezeStatus,
 } from '~/utils/internal';
@@ -1178,22 +1183,66 @@ export async function canAnswerForHolder(
 /**
  * @hidden
  *
- * Throw if any holder is frozen outright for the Asset it would send. The chain refuses to move an
- *   Asset out of a frozen holder by any route but a controller transfer
+ * What a holder would send of an Asset
+ */
+export interface OutgoingHolding {
+  holder: AssetHolderLike;
+  asset: string | BaseAsset;
+  /**
+   * the NFTs it would send, to check those as well
+   */
+  nfts?: (BigNumber | Nft)[] | undefined;
+}
+
+/**
+ * @hidden
  *
- * @note the frozen part of a balance is already netted out of `free`, so this checks only a freeze
- *   on the holder itself. NFTs that are frozen one by one are not checked: `areNftsFrozen` reads those
+ * Get what the sender of an on chain leg would send, with its NFTs, so that `assertHoldersNotFrozen`
+ *   checks them too
+ */
+export function legToOutgoingHolding<Holder extends AssetHolderLike>(
+  leg: (InstructionFungibleLeg | InstructionNftLeg) & { from: Holder }
+): OutgoingHolding & { holder: Holder } {
+  return { holder: leg.from, asset: leg.asset, nfts: 'nfts' in leg ? leg.nfts : undefined };
+}
+
+/**
+ * @hidden
+ *
+ * Throw if any holder is frozen outright for the Asset it would send, or if an NFT it would send is
+ *   frozen on its own. The chain refuses to move either out of the holder by any route but a controller
+ *   transfer. In an Instruction it refuses when the sender affirms, which locks the NFT, and again when
+ *   the Instruction is executed, as an NFT can be frozen after it was locked. It doesn't look at either
+ *   freeze when the Instruction is added, so a sender that isn't affirmed for should not be passed
+ *
+ * @note the chain also refuses to let a mediator lock an Instruction for execution, as it tries the whole
+ *   transfer first. `lockInstructionForExecution` asks the chain to do the same, so it doesn't call this
+ * @note `data.frozenHolders` and `data.frozenNfts` have an entry for each holding that is frozen, so a
+ *   holder that sends the same Asset in two legs can be in them twice
+ * @note the frozen part of a balance is already netted out of `free`, so it is not checked
+ * @note NFTs are only checked if they are passed. `moveFunds` and `transferFunds` leave them out, because
+ *   they check each NFT along with the other reasons it can't be sent
  */
 export async function assertHoldersNotFrozen(
-  holdings: { holder: AssetHolderLike; asset: string | BaseAsset }[],
+  holdings: OutgoingHolding[],
   context: Context
 ): Promise<void> {
   const statuses = await Promise.all(
-    holdings.map(async ({ holder, asset }) => {
+    holdings.map(async ({ holder, asset, nfts = [] }) => {
       const baseAsset = await asBaseAsset(asset, context);
-      const { isFrozen } = await getHolderFreezeStatus(holder, baseAsset, context);
+      const { id: assetId } = baseAsset;
+      const ids = nfts.map(nft => asNftId(nft));
 
-      return { holder, assetId: baseAsset.id, isFrozen };
+      const [{ isFrozen }, areFrozen] = await Promise.all([
+        getHolderFreezeStatus(holder, baseAsset, context),
+        areNftsFrozen(
+          holder,
+          ids.map(id => new Nft({ id, assetId }, context)),
+          context
+        ),
+      ]);
+
+      return { holder, assetId, isFrozen, frozenIds: ids.filter((_, index) => areFrozen[index]) };
     })
   );
 
@@ -1206,6 +1255,18 @@ export async function assertHoldersNotFrozen(
       code: ErrorCode.UnmetPrerequisite,
       message: 'A sender is frozen for the Asset it would send',
       data: { frozenHolders },
+    });
+  }
+
+  const frozenNfts = statuses
+    .filter(({ frozenIds }) => frozenIds.length)
+    .map(({ holder, assetId, frozenIds }) => ({ holder, assetId, ids: frozenIds }));
+
+  if (frozenNfts.length) {
+    throw new PolymeshError({
+      code: ErrorCode.UnmetPrerequisite,
+      message: 'Some of the NFTs a sender would send are frozen',
+      data: { frozenNfts },
     });
   }
 }

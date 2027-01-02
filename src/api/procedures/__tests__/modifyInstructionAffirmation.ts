@@ -1472,7 +1472,7 @@ describe('modifyInstructionAffirmation procedure', () => {
         operation: InstructionAffirmationOperation.Affirm,
       });
 
-      expect(result.senderLegs).toEqual([{ holder: myAccount, asset: collection }]);
+      expect(result.senderLegs).toEqual([{ holder: myAccount, asset: collection, nfts: [nft] }]);
     });
   });
 });

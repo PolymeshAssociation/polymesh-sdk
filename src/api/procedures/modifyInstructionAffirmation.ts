@@ -18,8 +18,10 @@ import {
   canAnswerForHolder,
   getHolderActor,
   HolderActor,
+  legToOutgoingHolding,
+  OutgoingHolding,
 } from '~/api/procedures/utils';
-import { BaseAsset, Context, Identity, Instruction, PolymeshError, Procedure } from '~/internal';
+import { Context, Identity, Instruction, PolymeshError, Procedure } from '~/internal';
 import {
   AffirmationStatus,
   AffirmInstructionParams,
@@ -76,7 +78,7 @@ export interface Storage {
   signer: Identity;
   offChainLegIndices: number[];
   instructionInfo: ExecuteInstructionInfo;
-  senderLegs: { holder: AssetHolder; asset: BaseAsset }[];
+  senderLegs: (OutgoingHolding & { holder: AssetHolder })[];
 }
 
 /**
@@ -686,7 +688,7 @@ export async function prepareStorage(
         );
         // affirming locks the leg's tokens or NFTs in its sender, which the chain refuses for a frozen
         // sender. Polymesh 8.1.1 did not check the freeze when locking an NFT, but 8.1.2 does
-        const senderLeg = senderLegCount.gt(0) ? { holder: from, asset: leg.asset } : undefined;
+        const senderLeg = senderLegCount.gt(0) ? legToOutgoingHolding(leg) : undefined;
 
         return { allowedAssetHolders, senderLegCount, offChainIndex: undefined, senderLeg };
       }

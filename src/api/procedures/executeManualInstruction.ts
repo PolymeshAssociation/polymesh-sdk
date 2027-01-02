@@ -5,8 +5,10 @@ import {
   assertInstructionValidForManualExecution,
   canAnswerForHolder,
   getHolderActor,
+  legToOutgoingHolding,
+  OutgoingHolding,
 } from '~/api/procedures/utils';
-import { BaseAsset, Context, Instruction, PolymeshError, Procedure } from '~/internal';
+import { Context, Instruction, PolymeshError, Procedure } from '~/internal';
 import {
   AssetHolder,
   ErrorCode,
@@ -35,7 +37,7 @@ export interface Storage {
   instructionDetails: InstructionDetails;
   signerDid: string;
   mediatorDids: string[];
-  senders: { holder: AssetHolder; asset: BaseAsset }[];
+  senders: OutgoingHolding[];
 }
 
 /**
@@ -236,10 +238,8 @@ export async function prepareStorage(
     ({ identity: { did: mediatorDid } }) => mediatorDid
   );
 
-  // executing refuses a frozen sender of any on chain leg, fungible or not
-  const senders = legs.flatMap(leg =>
-    isOffChainLeg(leg) ? [] : [{ holder: leg.from, asset: leg.asset }]
-  );
+  // executing refuses a frozen sender of any on chain leg, and an NFT frozen since it was locked
+  const senders = legs.flatMap(leg => (isOffChainLeg(leg) ? [] : [legToOutgoingHolding(leg)]));
 
   const needsHolder = await isHolderNeeded(details, legs, did, mediatorDids);
   const callerHolder = needsHolder ? await findCallerHolder(legs, context) : undefined;

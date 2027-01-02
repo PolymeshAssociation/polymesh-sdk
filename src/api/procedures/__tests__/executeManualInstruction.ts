@@ -539,6 +539,17 @@ describe('executeManualInstruction procedure', () => {
       });
     });
 
+    it('should have the NFTs each leg sends', async () => {
+      const collection = entityMockUtils.getNftCollectionInstance({ assetId: 'someCollection' });
+      const nft = entityMockUtils.getNftInstance({ id: new BigNumber(1) });
+
+      const { senders } = await callPrepareStorage([
+        { from: counterparty, to: actingAccount, nfts: [nft], asset: collection },
+      ]);
+
+      expect(senders).toEqual([{ holder: counterparty, asset: collection, nfts: [nft] }]);
+    });
+
     it('should pick a Portfolio in custody that the acting Account has permission over', async () => {
       const notAllowed = entityMockUtils.getNumberedPortfolioInstance({
         did,
