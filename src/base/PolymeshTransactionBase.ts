@@ -1853,8 +1853,10 @@ export abstract class PolymeshTransactionBase<
    *
    * @param metadata - Additional information attached to the payload, such as IDs or memos about the transaction
    * @param asProposal - When `true` (default), treats the transaction as a MultiSig proposal if the signing account is a MultiSig signer.
-   *   When `false`, treats the transaction as a direct transaction from the signing account, ignoring the MultiSig.
+   *   `false` is only for a transaction that isn't one
    *
+   * @throws if `asProposal` is `false` and the transaction was prepared for a MultiSig. Whom a transaction is for is decided
+   *   when it is prepared: pass `actAsSigningKey` there to get one that the signing Account makes as itself
    * @throws if the transaction is a proposal prepared with a `multiSigOpts.expiry` that is not in the future
    *
    * @note Usually `.run()` should be preferred due to is simplicity.
@@ -1869,9 +1871,19 @@ export abstract class PolymeshTransactionBase<
     const {
       mortality,
       signingAddress,
+      multiSig,
       context,
       context: { polymeshApi },
     } = this;
+
+    if (multiSig && !asProposal) {
+      throw new PolymeshError({
+        code: ErrorCode.ValidationError,
+        message:
+          'The transaction was prepared for a MultiSig, so it can only be signed as a proposal. To have the signing Account make it as itself, prepare it with the `actAsSigningKey` option',
+        data: { signingAddress, multiSigAddress: multiSig.address },
+      });
+    }
 
     if (isEthDerivedAddress(signingAddress, context.ss58Format)) {
       throw new PolymeshError({
@@ -1933,7 +1945,7 @@ export abstract class PolymeshTransactionBase<
       rawPayload: rawSignerPayload.toRaw(),
       method: tx.toHex(),
       metadata,
-      multiSig: asProposal ? this.multiSig?.address ?? null : null,
+      multiSig: multiSig?.address ?? null,
     };
   }
 
