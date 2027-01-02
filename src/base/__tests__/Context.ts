@@ -2992,7 +2992,7 @@ describe('Context class', () => {
         'reviveApi',
         'runtimePalletsAddress',
         {
-          returnValue: { toString: () => sentinelAddress },
+          returnValue: { toHex: () => sentinelAddress },
         }
       );
 

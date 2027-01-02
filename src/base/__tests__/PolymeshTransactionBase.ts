@@ -1434,6 +1434,32 @@ describe('Polymesh Transaction Base class', () => {
       expect(createProposal).toHaveBeenLastCalledWith(undefined, expect.anything(), rawExpiry);
     });
 
+    it('should leave the call it proposed readable once the expiry has passed', async () => {
+      dsMockUtils.createTxMock('multiSig', 'createProposal', {
+        autoResolve: MockTxStatus.Succeeded,
+      });
+      const expiry = new Date(Date.now() + 60000);
+
+      const tx = new PolymeshTransaction(
+        {
+          ...txSpec,
+          transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+          args: tuple('A_TICKER'),
+          resolver: 3,
+          multiSig,
+        },
+        context
+      );
+
+      await tx.runAsProposal({ expiry });
+      // stands in for the time that goes by
+      expiry.setTime(Date.now() - 60000);
+
+      const { humanReadable } = await tx.toSignableCall();
+
+      expect(humanReadable).toEqual({ section: 'multiSig', method: 'createProposal', args: {} });
+    });
+
     it.each([
       { problem: 'has passed', bad: new Date('10/14/1987'), reason: 'must be in the future' },
       { problem: 'is not a date', bad: new Date('nonsense'), reason: 'must be a valid date' },
@@ -2489,6 +2515,114 @@ describe('Polymesh Transaction Base class', () => {
       );
 
       expect(tx.isSuccess).toEqual(false);
+    });
+  });
+
+  describe('method: toSignableCall', () => {
+    const preparedExpiry = new Date(Date.now() + 60000);
+    const rawPreparedExpiry = dsMockUtils.createMockMoment(new BigNumber(preparedExpiry.getTime()));
+    const laterExpiry = new Date(Date.now() + 120000);
+    const rawLaterExpiry = dsMockUtils.createMockMoment(new BigNumber(laterExpiry.getTime()));
+
+    const buildTx = (
+      spec: Partial<ConstructorParameters<typeof PolymeshTransaction<void>>[0]> = {}
+    ): PolymeshTransaction<void> =>
+      new PolymeshTransaction<void>(
+        {
+          ...txSpec,
+          transaction: dsMockUtils.createTxMock('asset', 'registerUniqueTicker'),
+          args: tuple('FOO'),
+          resolver: undefined,
+          ...spec,
+        },
+        context
+      );
+
+    let multiSig: MultiSig;
+
+    beforeEach(() => {
+      multiSig = entityMockUtils.getMultiSigInstance({ address: DUMMY_ACCOUNT_ID });
+
+      const dateToMomentSpy = jest.spyOn(utilsConversionModule, 'dateToMoment');
+      when(dateToMomentSpy)
+        .calledWith(preparedExpiry, context)
+        .mockReturnValue(rawPreparedExpiry)
+        .calledWith(laterExpiry, context)
+        .mockReturnValue(rawLaterExpiry);
+    });
+
+    it('should return the call decoded and as bytes', async () => {
+      await expect(buildTx().toSignableCall()).resolves.toEqual({
+        humanReadable: { section: 'asset', method: 'registerUniqueTicker', args: {} },
+        data: '0x02',
+        to: null,
+      });
+    });
+
+    it('should return the batch of a batch transaction', async () => {
+      const batchAll = dsMockUtils.createTxMock('utility', 'batchAll');
+      const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
+      const tx = new PolymeshTransactionBatch<void>(
+        {
+          ...txSpec,
+          transactions: [
+            { transaction, args: tuple('FOO') },
+            { transaction, args: tuple('BAR') },
+          ],
+          resolver: undefined,
+        },
+        context
+      );
+
+      const { humanReadable } = await tx.toSignableCall();
+
+      expect(humanReadable).toEqual({ section: 'utility', method: 'batchAll', args: {} });
+      expect(batchAll).toHaveBeenCalledWith([transaction('FOO'), transaction('BAR')]);
+    });
+
+    it('should return the proposal of a MultiSig signer, with the expiry it was prepared with', async () => {
+      const createProposal = dsMockUtils.createTxMock('multiSig', 'createProposal');
+      const tx = buildTx({
+        multiSig,
+        multiSigOpts: { expiry: preparedExpiry },
+      });
+
+      const { humanReadable } = await tx.toSignableCall();
+
+      expect(humanReadable).toEqual({ section: 'multiSig', method: 'createProposal', args: {} });
+      expect(createProposal).toHaveBeenCalledWith(undefined, expect.anything(), rawPreparedExpiry);
+    });
+
+    it('should return the proposal with the expiry it is given, and leave the transaction as it was', async () => {
+      const createProposal = dsMockUtils.createTxMock('multiSig', 'createProposal');
+      const tx = buildTx({
+        multiSig,
+        multiSigOpts: { expiry: preparedExpiry },
+      });
+
+      await tx.toSignableCall({ expiry: laterExpiry });
+      expect(createProposal).toHaveBeenLastCalledWith(undefined, expect.anything(), rawLaterExpiry);
+
+      await tx.toSignableCall();
+      expect(createProposal).toHaveBeenLastCalledWith(
+        undefined,
+        expect.anything(),
+        rawPreparedExpiry
+      );
+    });
+
+    it('should refuse an expiry the proposal could not be made with', async () => {
+      const tx = buildTx({ multiSig });
+
+      await expect(tx.toSignableCall({ expiry: new Date('10/14/1987') })).rejects.toThrow(
+        'The expiry of a MultiSig proposal must be in the future'
+      );
+    });
+
+    it('should ignore an expiry if the transaction is not a proposal', async () => {
+      const { humanReadable } = await buildTx().toSignableCall({ expiry: new Date('10/14/1987') });
+
+      expect(humanReadable).toEqual({ section: 'asset', method: 'registerUniqueTicker', args: {} });
     });
   });
 
@@ -4168,6 +4302,22 @@ describe('Polymesh Transaction Base class', () => {
         await expect(tx.toSignablePayload()).rejects.toThrow(
           'A SCALE `SignerPayload` cannot be produced for a transaction signed by an Ethereum key'
         );
+      });
+    });
+
+    describe('method: toSignableCall', () => {
+      it('should return the address the wallet sends the call to', async () => {
+        const transaction = dsMockUtils.createTxMock('asset', 'registerUniqueTicker');
+        const tx = new PolymeshTransaction(
+          { ...ethTxSpec, transaction, args: tuple('FOO'), resolver: undefined },
+          context
+        );
+
+        await expect(tx.toSignableCall()).resolves.toEqual({
+          humanReadable: { section: 'asset', method: 'registerUniqueTicker', args: {} },
+          data: '0x02',
+          to: sentinelAddress,
+        });
       });
     });
 

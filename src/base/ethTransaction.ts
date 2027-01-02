@@ -190,7 +190,7 @@ export async function dryRunEthTransaction(
   const { ethGas: rawEthGasCodec } = dryRun.asOk;
   const rawEthGas = new BigNumber(rawEthGasCodec.toString());
 
-  return { from: from as HexString, to: to as HexString, calldata, rawEthGas, gasPrice, chainId };
+  return { from: from as HexString, to, calldata, rawEthGas, gasPrice, chainId };
 }
 
 /**

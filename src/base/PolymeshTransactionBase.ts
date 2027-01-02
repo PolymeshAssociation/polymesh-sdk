@@ -36,6 +36,7 @@ import { Account, Context, Identity, MultiSigProposal, PolymeshError } from '~/i
 import { latestBlockQuery } from '~/middleware/queries/common';
 import { Query } from '~/middleware/types';
 import {
+  AnyJson,
   ErrorCode,
   GenericPolymeshTransaction,
   MortalityProcedureOpt,
@@ -44,6 +45,7 @@ import {
   PayingAccount,
   PayingAccountFees,
   PayingAccountType,
+  SignableCall,
   SubmissionOpts,
   TransactionBroadcastHandle,
   TransactionPayload,
@@ -390,7 +392,7 @@ export abstract class PolymeshTransactionBase<
       });
     }
 
-    this.setProposalOpts(opts);
+    this.multiSigOpts = this.getProposalOpts(opts);
 
     let receipt: ISubmittableResult;
 
@@ -410,19 +412,21 @@ export abstract class PolymeshTransactionBase<
   /**
    * @hidden
    *
-   * Apply the options given when proposing over those the transaction was prepared with, and refuse
-   *   an expiry the chain would not accept
+   * The options given when proposing, over those the transaction was prepared with
+   *
+   * @throws if the chain would not accept a proposal with the resulting expiry
    */
-  private setProposalOpts(opts: MultiSigProcedureOpt | undefined): void {
-    const expiry = opts?.expiry ?? this.multiSigOpts.expiry;
+  private getProposalOpts(opts: MultiSigProcedureOpt | undefined): MultiSigProcedureOpt {
+    const { multiSigOpts } = this;
+    const expiry = opts?.expiry ?? multiSigOpts.expiry;
 
     if (!expiry) {
-      return;
+      return multiSigOpts;
     }
 
     this.assertProposalExpiryValid(expiry);
 
-    this.multiSigOpts = { ...this.multiSigOpts, expiry };
+    return { ...multiSigOpts, expiry };
   }
 
   /**
@@ -599,7 +603,7 @@ export abstract class PolymeshTransactionBase<
       });
     }
 
-    this.setProposalOpts(opts);
+    this.multiSigOpts = this.getProposalOpts(opts);
 
     return await this.broadcastAndTrack(true, receipt =>
       Promise.resolve(this.resolveProposal(receipt, multiSig))
@@ -1849,6 +1853,41 @@ export abstract class PolymeshTransactionBase<
   }
 
   /**
+   * Returns the call the signer will be asked to sign, so it can be shown before the transaction is
+   *   run. A batch is one call that has the others in it, and so is a MultiSig proposal
+   *
+   * @param opts.expiry - the expiry that will be given to {@link runAsProposal} or
+   *   {@link broadcastAsProposal}, since it is part of the call. If left out, any
+   *   `multiSigOpts.expiry` the transaction was prepared with applies, as it does there. Has no
+   *   effect if the transaction is not a proposal, or has already been run
+   *
+   * @throws if the transaction is a proposal, and its expiry is not a valid date in the future
+   *
+   * @note a MultiSig signer's transaction is returned as the proposal {@link runAsProposal} makes, unless it is
+   *   to approve or reject a proposal, which the signer sends itself. For the call the signer makes as its own
+   *   key, prepare the transaction with the `actAsSigningKey` option
+   * @note the nonce, mortality and tip are not part of the call. Use {@link toSignablePayload} or
+   *   {@link toEthSignablePayload} for something that can be signed
+   */
+  public async toSignableCall(opts?: MultiSigProcedureOpt): Promise<SignableCall> {
+    const { context, hasRun, multiSig, multiSigOpts, signingAddress } = this;
+
+    // the expiry of a proposal that was already made can have passed, and can no longer be changed
+    const { method } = this.wrapProposalIfNeeded(
+      this.getBaseTransaction(),
+      multiSig && !hasRun ? this.getProposalOpts(opts) : multiSigOpts
+    );
+
+    return {
+      humanReadable: method.toHuman() as AnyJson,
+      data: method.toHex(),
+      to: isEthDerivedAddress(signingAddress, context.ss58Format)
+        ? await context.getEthRuntimePalletsAddress()
+        : null,
+    };
+  }
+
+  /**
    * Returns a representation intended for offline signers.
    *
    * @param metadata - Additional information attached to the payload, such as IDs or memos about the transaction
@@ -2118,7 +2157,8 @@ export abstract class PolymeshTransactionBase<
    * Wrap a transaction with a multiSig proposal if the signer is a multiSig signer
    */
   protected wrapProposalIfNeeded(
-    tx: SubmittableExtrinsic<'promise', ISubmittableResult>
+    tx: SubmittableExtrinsic<'promise', ISubmittableResult>,
+    multiSigOpts = this.multiSigOpts
   ): SubmittableExtrinsic<'promise', ISubmittableResult> {
     const {
       context,
@@ -2128,7 +2168,6 @@ export abstract class PolymeshTransactionBase<
         },
       },
       multiSig: actingMultiSig,
-      multiSigOpts,
       signingAddress,
     } = this;
 
