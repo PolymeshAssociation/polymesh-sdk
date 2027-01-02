@@ -114,14 +114,14 @@ export function receivedApprovalsQuery(
         ${allowanceFilter}
         first: $allowanceSize
         offset: $allowanceStart
-        orderBy: [CREATED_EVENT_ID_DESC, ID_DESC]
+        orderBy: [APPROVED_EVENT_ID_DESC, ID_DESC]
       ) {
         nodes {
           assetId
           ownerId
           amount
           totalSpent
-          createdEvent {
+          approvedEvent {
             ${eventIdentifierFields}
           }
         }

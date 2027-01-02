@@ -1828,17 +1828,25 @@ describe('Account class', () => {
         nftApprovals: { totalCount: 2 },
         nftOperatorApprovals: { totalCount: 3 },
       });
-      const allowance = { assetId, ownerId: 'owner', createdEvent: event(1) };
+      const operator = { assetId, ownerId: 'owner', createdEvent: event(1) };
 
       when(counts)
         .calledWith(receivedApprovalsQuery(page))
         .mockResolvedValue({
           data: {
             assetAllowances: {
-              nodes: [{ ...allowance, amount: '5000000', totalSpent: '1000000' }],
+              nodes: [
+                {
+                  assetId,
+                  ownerId: 'owner',
+                  amount: '5000000',
+                  totalSpent: '1000000',
+                  approvedEvent: event(6),
+                },
+              ],
             },
             nftApprovals: { nodes: [token(4), token(3)] },
-            nftOperatorApprovals: { nodes: [allowance] },
+            nftOperatorApprovals: { nodes: [operator] },
           },
         });
 
@@ -1853,6 +1861,7 @@ describe('Account class', () => {
         [ReceivedApprovalType.Token, 'owner'],
         [ReceivedApprovalType.Operator, 'owner'],
       ]);
+      expect(data.map(({ approvedAt }) => approvedAt.blockNumber.toNumber())).toEqual([6, 4, 3, 1]);
       expect(data[0]).toEqual(
         expect.objectContaining({
           amount: new BigNumber(5),
@@ -1870,7 +1879,7 @@ describe('Account class', () => {
         ownerId: 'owner',
         amount: '5000000',
         totalSpent: '0',
-        createdEvent: event(1),
+        approvedEvent: event(1),
       }));
       const mock = dsMockUtils.createApolloQueryMock(receivedApprovalCountsQuery(address), {
         assetAllowances: { totalCount: 150 },
@@ -1906,7 +1915,7 @@ describe('Account class', () => {
     });
 
     it('should leave out a kind of approval that the page does not reach', async () => {
-      const allowance = { assetId, ownerId: 'owner', createdEvent: event(1) };
+      const operator = { assetId, ownerId: 'owner', createdEvent: event(1) };
       const counts = dsMockUtils.createApolloQueryMock(receivedApprovalCountsQuery(address), {
         assetAllowances: { totalCount: 1 },
         nftApprovals: { totalCount: 1 },
@@ -1930,7 +1939,7 @@ describe('Account class', () => {
           data: {
             assetAllowances: { nodes: [] },
             nftApprovals: { nodes: [token(4)] },
-            nftOperatorApprovals: { nodes: [allowance] },
+            nftOperatorApprovals: { nodes: [operator] },
           },
         });
 

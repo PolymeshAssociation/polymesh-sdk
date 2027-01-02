@@ -135,8 +135,10 @@ export type Account = Node & {
   createdEventId: Scalars['String']['output'];
   erasByValidatorEraValidatorIdAndEraId: Connection<Era>;
   eventsByAccountBalanceAccountIdAndUpdatedEventId: Connection<Event>;
+  eventsByAssetAllowanceOwnerIdAndApprovedEventId: Connection<Event>;
   eventsByAssetAllowanceOwnerIdAndCreatedEventId: Connection<Event>;
   eventsByAssetAllowanceOwnerIdAndUpdatedEventId: Connection<Event>;
+  eventsByAssetAllowanceSpenderIdAndApprovedEventId: Connection<Event>;
   eventsByAssetAllowanceSpenderIdAndCreatedEventId: Connection<Event>;
   eventsByAssetAllowanceSpenderIdAndUpdatedEventId: Connection<Event>;
   eventsByAssetTransactionFromAccountIdAndCreatedEventId: Connection<Event>;
@@ -373,6 +375,8 @@ export enum AccountBalancesOrderBy {
   IdDesc = 'ID_DESC',
   LocksAsc = 'LOCKS_ASC',
   LocksDesc = 'LOCKS_DESC',
+  MovementCountAsc = 'MOVEMENT_COUNT_ASC',
+  MovementCountDesc = 'MOVEMENT_COUNT_DESC',
   Natural = 'NATURAL',
   OtherReservedAsc = 'OTHER_RESERVED_ASC',
   OtherReservedDesc = 'OTHER_RESERVED_DESC',
@@ -392,8 +396,6 @@ export enum AccountBalancesOrderBy {
   TotalSentDesc = 'TOTAL_SENT_DESC',
   TotalSlashedAsc = 'TOTAL_SLASHED_ASC',
   TotalSlashedDesc = 'TOTAL_SLASHED_DESC',
-  MovementCountAsc = 'MOVEMENT_COUNT_ASC',
-  MovementCountDesc = 'MOVEMENT_COUNT_DESC',
   TransferableAsc = 'TRANSFERABLE_ASC',
   TransferableDesc = 'TRANSFERABLE_DESC',
   UpdatedEventIdAsc = 'UPDATED_EVENT_ID_ASC',
@@ -692,6 +694,7 @@ export type Asset = Node & {
   eventsByAssetAgentAssetIdAndCreatedEventId: Connection<Event>;
   eventsByAssetAgentAssetIdAndUpdatedEventId: Connection<Event>;
   eventsByAssetAgentHistoryAssetIdAndCreatedEventId: Connection<Event>;
+  eventsByAssetAllowanceAssetIdAndApprovedEventId: Connection<Event>;
   eventsByAssetAllowanceAssetIdAndCreatedEventId: Connection<Event>;
   eventsByAssetAllowanceAssetIdAndUpdatedEventId: Connection<Event>;
   eventsByAssetDocumentAssetIdAndCreatedEventId: Connection<Event>;
@@ -734,6 +737,7 @@ export type Asset = Node & {
   eventsByNftAssetIdAndUpdatedEventId: Connection<Event>;
   eventsByNftCollectionKeyAssetIdAndCreatedEventId: Connection<Event>;
   eventsByNftCollectionKeyAssetIdAndUpdatedEventId: Connection<Event>;
+  eventsByNftFreezeAssetIdAndCreatedEventId: Connection<Event>;
   eventsByNftMetadatumAssetIdAndCreatedEventId: Connection<Event>;
   eventsByNftMetadatumAssetIdAndUpdatedEventId: Connection<Event>;
   eventsByNftOperatorApprovalAssetIdAndCreatedEventId: Connection<Event>;
@@ -757,6 +761,7 @@ export type Asset = Node & {
   holders: Connection<AssetHolder>;
   holdings: Connection<Holding>;
   holdingsByNftAssetIdAndHoldingId: Connection<Holding>;
+  holdingsByNftFreezeAssetIdAndHoldingId: Connection<Holding>;
   id: Scalars['String']['output'];
   identifiers: Scalars['JSON']['output'];
   identitiesByAssetAgentActionAssetIdAndCallerId: Connection<Identity>;
@@ -783,6 +788,7 @@ export type Asset = Node & {
   identitiesByTrustedClaimIssuerAssetIdAndIssuerId: Connection<Identity>;
   instructionsByAssetTransactionAssetIdAndInstructionId: Connection<Instruction>;
   instructionsByLegAssetIdAndInstructionId: Connection<Instruction>;
+  instructionsByNftAssetIdAndLockedById: Connection<Instruction>;
   investmentsByOfferingAssetId: Connection<Investment>;
   investmentsByRaisingAssetId: Connection<Investment>;
   isCompliancePaused: Scalars['Boolean']['output'];
@@ -799,10 +805,13 @@ export type Asset = Node & {
   name?: Maybe<Scalars['String']['output']>;
   nftApprovals: Connection<NftApproval>;
   nftCollectionId?: Maybe<Scalars['BigFloat']['output']>;
+  nftFreezes: Connection<NftFreeze>;
+  nftFreezesByNftAssetIdAndFreezeId: Connection<NftFreeze>;
   nftMetadata: Connection<NftMetadatum>;
   nftOperatorApprovals: Connection<NftOperatorApproval>;
   nfts: Connection<Nft>;
   nftsByNftApprovalAssetIdAndNftId: Connection<Nft>;
+  nftsByNftFreezeAssetIdAndNftId: Connection<Nft>;
   nftsByNftMetadatumAssetIdAndNftId: Connection<Nft>;
   nodeId: Scalars['ID']['output'];
   offerings: Connection<Sto>;
@@ -991,6 +1000,8 @@ export enum AssetAgentsOrderBy {
 }
 export type AssetAllowance = Node & {
   amount: Scalars['BigFloat']['output'];
+  approvedEvent?: Maybe<Event>;
+  approvedEventId: Scalars['String']['output'];
   asset?: Maybe<Asset>;
   assetId: Scalars['String']['output'];
   createdEvent?: Maybe<Event>;
@@ -1008,6 +1019,8 @@ export type AssetAllowance = Node & {
 export type AssetAllowanceFilter = {
   amount?: InputMaybe<BigFloatFilter>;
   and?: InputMaybe<Array<AssetAllowanceFilter>>;
+  approvedEvent?: InputMaybe<EventFilter>;
+  approvedEventId?: InputMaybe<StringFilter>;
   asset?: InputMaybe<AssetFilter>;
   assetId?: InputMaybe<StringFilter>;
   createdEvent?: InputMaybe<EventFilter>;
@@ -1026,6 +1039,8 @@ export type AssetAllowanceFilter = {
 export enum AssetAllowancesOrderBy {
   AmountAsc = 'AMOUNT_ASC',
   AmountDesc = 'AMOUNT_DESC',
+  ApprovedEventIdAsc = 'APPROVED_EVENT_ID_ASC',
+  ApprovedEventIdDesc = 'APPROVED_EVENT_ID_DESC',
   AssetIdAsc = 'ASSET_ID_ASC',
   AssetIdDesc = 'ASSET_ID_DESC',
   CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
@@ -1149,6 +1164,7 @@ export type AssetFilter = {
   name?: InputMaybe<StringFilter>;
   nftApprovals?: InputMaybe<OneToManyFilter<NftApprovalFilter>>;
   nftCollectionId?: InputMaybe<BigFloatFilter>;
+  nftFreezes?: InputMaybe<OneToManyFilter<NftFreezeFilter>>;
   nftMetadata?: InputMaybe<OneToManyFilter<NftMetadatumFilter>>;
   nftOperatorApprovals?: InputMaybe<OneToManyFilter<NftOperatorApprovalFilter>>;
   nfts?: InputMaybe<OneToManyFilter<NftFilter>>;
@@ -1459,6 +1475,8 @@ export enum AssetsOrderBy {
   CustomTypeIdDesc = 'CUSTOM_TYPE_ID_DESC',
   FundingRoundAsc = 'FUNDING_ROUND_ASC',
   FundingRoundDesc = 'FUNDING_ROUND_DESC',
+  HolderCountAsc = 'HOLDER_COUNT_ASC',
+  HolderCountDesc = 'HOLDER_COUNT_DESC',
   IdentifiersAsc = 'IDENTIFIERS_ASC',
   IdentifiersDesc = 'IDENTIFIERS_DESC',
   IdAsc = 'ID_ASC',
@@ -1469,8 +1487,6 @@ export enum AssetsOrderBy {
   IsDivisibleDesc = 'IS_DIVISIBLE_DESC',
   IsFrozenAsc = 'IS_FROZEN_ASC',
   IsFrozenDesc = 'IS_FROZEN_DESC',
-  HolderCountAsc = 'HOLDER_COUNT_ASC',
-  HolderCountDesc = 'HOLDER_COUNT_DESC',
   IsNftCollectionAsc = 'IS_NFT_COLLECTION_ASC',
   IsNftCollectionDesc = 'IS_NFT_COLLECTION_DESC',
   NameAsc = 'NAME_ASC',
@@ -3496,12 +3512,12 @@ export type ConfidentialSettlementStatusEnumFilter = {
 export enum ConfidentialSettlementsOrderBy {
   AssetRootBlockAsc = 'ASSET_ROOT_BLOCK_ASC',
   AssetRootBlockDesc = 'ASSET_ROOT_BLOCK_DESC',
-  LegCountAsc = 'LEG_COUNT_ASC',
-  LegCountDesc = 'LEG_COUNT_DESC',
   CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
   CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
   IdAsc = 'ID_ASC',
   IdDesc = 'ID_DESC',
+  LegCountAsc = 'LEG_COUNT_ASC',
+  LegCountDesc = 'LEG_COUNT_DESC',
   MemoAsc = 'MEMO_ASC',
   MemoDesc = 'MEMO_DESC',
   Natural = 'NATURAL',
@@ -4124,6 +4140,8 @@ export enum ErasOrderBy {
 export type Event = Node & {
   accountBalancesByUpdatedEventId: Connection<AccountBalance>;
   accountsByAccountBalanceUpdatedEventIdAndAccountId: Connection<Account>;
+  accountsByAssetAllowanceApprovedEventIdAndOwnerId: Connection<Account>;
+  accountsByAssetAllowanceApprovedEventIdAndSpenderId: Connection<Account>;
   accountsByAssetAllowanceCreatedEventIdAndOwnerId: Connection<Account>;
   accountsByAssetAllowanceCreatedEventIdAndSpenderId: Connection<Account>;
   accountsByAssetAllowanceUpdatedEventIdAndOwnerId: Connection<Account>;
@@ -4193,6 +4211,7 @@ export type Event = Node & {
   assetAgentHistoriesByCreatedEventId: Connection<AssetAgentHistory>;
   assetAgentsByCreatedEventId: Connection<AssetAgent>;
   assetAgentsByUpdatedEventId: Connection<AssetAgent>;
+  assetAllowancesByApprovedEventId: Connection<AssetAllowance>;
   assetAllowancesByCreatedEventId: Connection<AssetAllowance>;
   assetAllowancesByUpdatedEventId: Connection<AssetAllowance>;
   assetDocumentsByCreatedEventId: Connection<AssetDocument>;
@@ -4213,6 +4232,7 @@ export type Event = Node & {
   assetsByAssetAgentCreatedEventIdAndAssetId: Connection<Asset>;
   assetsByAssetAgentHistoryCreatedEventIdAndAssetId: Connection<Asset>;
   assetsByAssetAgentUpdatedEventIdAndAssetId: Connection<Asset>;
+  assetsByAssetAllowanceApprovedEventIdAndAssetId: Connection<Asset>;
   assetsByAssetAllowanceCreatedEventIdAndAssetId: Connection<Asset>;
   assetsByAssetAllowanceUpdatedEventIdAndAssetId: Connection<Asset>;
   assetsByAssetDocumentCreatedEventIdAndAssetId: Connection<Asset>;
@@ -4255,6 +4275,7 @@ export type Event = Node & {
   assetsByNftCollectionKeyCreatedEventIdAndAssetId: Connection<Asset>;
   assetsByNftCollectionKeyUpdatedEventIdAndAssetId: Connection<Asset>;
   assetsByNftCreatedEventIdAndAssetId: Connection<Asset>;
+  assetsByNftFreezeCreatedEventIdAndAssetId: Connection<Asset>;
   assetsByNftMetadatumCreatedEventIdAndAssetId: Connection<Asset>;
   assetsByNftMetadatumUpdatedEventIdAndAssetId: Connection<Asset>;
   assetsByNftOperatorApprovalCreatedEventIdAndAssetId: Connection<Asset>;
@@ -4377,7 +4398,11 @@ export type Event = Node & {
   eventsByAssetAgentActionUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByAssetAgentCreatedEventIdAndUpdatedEventId: Connection<Event>;
   eventsByAssetAgentUpdatedEventIdAndCreatedEventId: Connection<Event>;
+  eventsByAssetAllowanceApprovedEventIdAndCreatedEventId: Connection<Event>;
+  eventsByAssetAllowanceApprovedEventIdAndUpdatedEventId: Connection<Event>;
+  eventsByAssetAllowanceCreatedEventIdAndApprovedEventId: Connection<Event>;
   eventsByAssetAllowanceCreatedEventIdAndUpdatedEventId: Connection<Event>;
+  eventsByAssetAllowanceUpdatedEventIdAndApprovedEventId: Connection<Event>;
   eventsByAssetAllowanceUpdatedEventIdAndCreatedEventId: Connection<Event>;
   eventsByAssetCreatedEventIdAndUpdatedEventId: Connection<Event>;
   eventsByAssetDocumentCreatedEventIdAndUpdatedEventId: Connection<Event>;
@@ -4507,6 +4532,7 @@ export type Event = Node & {
   holdingsByCreatedEventId: Connection<Holding>;
   holdingsByNftBurnedEventIdAndHoldingId: Connection<Holding>;
   holdingsByNftCreatedEventIdAndHoldingId: Connection<Holding>;
+  holdingsByNftFreezeCreatedEventIdAndHoldingId: Connection<Holding>;
   holdingsByNftUpdatedEventIdAndHoldingId: Connection<Holding>;
   holdingsByUpdatedEventId: Connection<Holding>;
   id: Scalars['String']['output'];
@@ -4623,6 +4649,9 @@ export type Event = Node & {
   instructionsByInstructionPartyUpdatedEventIdAndInstructionId: Connection<Instruction>;
   instructionsByLegCreatedEventIdAndInstructionId: Connection<Instruction>;
   instructionsByLegUpdatedEventIdAndInstructionId: Connection<Instruction>;
+  instructionsByNftBurnedEventIdAndLockedById: Connection<Instruction>;
+  instructionsByNftCreatedEventIdAndLockedById: Connection<Instruction>;
+  instructionsByNftUpdatedEventIdAndLockedById: Connection<Instruction>;
   instructionsByUpdatedEventId: Connection<Instruction>;
   investmentsByCreatedEventId: Connection<Investment>;
   investmentsByUpdatedEventId: Connection<Investment>;
@@ -4664,6 +4693,10 @@ export type Event = Node & {
   nftApprovalsByUpdatedEventId: Connection<NftApproval>;
   nftCollectionKeysByCreatedEventId: Connection<NftCollectionKey>;
   nftCollectionKeysByUpdatedEventId: Connection<NftCollectionKey>;
+  nftFreezesByCreatedEventId: Connection<NftFreeze>;
+  nftFreezesByNftBurnedEventIdAndFreezeId: Connection<NftFreeze>;
+  nftFreezesByNftCreatedEventIdAndFreezeId: Connection<NftFreeze>;
+  nftFreezesByNftUpdatedEventIdAndFreezeId: Connection<NftFreeze>;
   nftMetadataByCreatedEventId: Connection<NftMetadatum>;
   nftMetadataByUpdatedEventId: Connection<NftMetadatum>;
   nftOperatorApprovalsByCreatedEventId: Connection<NftOperatorApproval>;
@@ -4671,6 +4704,7 @@ export type Event = Node & {
   nftsByCreatedEventId: Connection<Nft>;
   nftsByNftApprovalCreatedEventIdAndNftId: Connection<Nft>;
   nftsByNftApprovalUpdatedEventIdAndNftId: Connection<Nft>;
+  nftsByNftFreezeCreatedEventIdAndNftId: Connection<Nft>;
   nftsByNftMetadatumCreatedEventIdAndNftId: Connection<Nft>;
   nftsByNftMetadatumUpdatedEventIdAndNftId: Connection<Nft>;
   nftsByUpdatedEventId: Connection<Nft>;
@@ -4751,6 +4785,7 @@ export type EventFilter = {
   assetAgentHistoriesByCreatedEventId?: InputMaybe<OneToManyFilter<AssetAgentHistoryFilter>>;
   assetAgentsByCreatedEventId?: InputMaybe<OneToManyFilter<AssetAgentFilter>>;
   assetAgentsByUpdatedEventId?: InputMaybe<OneToManyFilter<AssetAgentFilter>>;
+  assetAllowancesByApprovedEventId?: InputMaybe<OneToManyFilter<AssetAllowanceFilter>>;
   assetAllowancesByCreatedEventId?: InputMaybe<OneToManyFilter<AssetAllowanceFilter>>;
   assetAllowancesByUpdatedEventId?: InputMaybe<OneToManyFilter<AssetAllowanceFilter>>;
   assetDocumentsByCreatedEventId?: InputMaybe<OneToManyFilter<AssetDocumentFilter>>;
@@ -4891,6 +4926,7 @@ export type EventFilter = {
   nftApprovalsByUpdatedEventId?: InputMaybe<OneToManyFilter<NftApprovalFilter>>;
   nftCollectionKeysByCreatedEventId?: InputMaybe<OneToManyFilter<NftCollectionKeyFilter>>;
   nftCollectionKeysByUpdatedEventId?: InputMaybe<OneToManyFilter<NftCollectionKeyFilter>>;
+  nftFreezesByCreatedEventId?: InputMaybe<OneToManyFilter<NftFreezeFilter>>;
   nftMetadataByCreatedEventId?: InputMaybe<OneToManyFilter<NftMetadatumFilter>>;
   nftMetadataByUpdatedEventId?: InputMaybe<OneToManyFilter<NftMetadatumFilter>>;
   nftOperatorApprovalsByCreatedEventId?: InputMaybe<OneToManyFilter<NftOperatorApprovalFilter>>;
@@ -5851,20 +5887,29 @@ export type Holding = Node & {
   assetHolder?: Maybe<AssetHolder>;
   assetHolderId?: Maybe<Scalars['String']['output']>;
   assetId: Scalars['String']['output'];
+  assetsByNftFreezeHoldingIdAndAssetId: Connection<Asset>;
   assetsByNftHoldingIdAndAssetId: Connection<Asset>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
+  eventsByNftFreezeHoldingIdAndCreatedEventId: Connection<Event>;
   eventsByNftHoldingIdAndBurnedEventId: Connection<Event>;
   eventsByNftHoldingIdAndCreatedEventId: Connection<Event>;
   eventsByNftHoldingIdAndUpdatedEventId: Connection<Event>;
   frozen: Scalars['BigFloat']['output'];
+  frozenNftCount: Scalars['Int']['output'];
   frozenSince?: Maybe<Scalars['Datetime']['output']>;
   holderKind: HolderKind;
   id: Scalars['String']['output'];
   identity?: Maybe<Identity>;
   identityId?: Maybe<Scalars['String']['output']>;
+  instructionsByNftHoldingIdAndLockedById: Connection<Instruction>;
+  locked: Scalars['BigFloat']['output'];
+  lockedNftCount: Scalars['Int']['output'];
   nftCount: Scalars['Int']['output'];
+  nftFreezes: Connection<NftFreeze>;
+  nftFreezesByNftHoldingIdAndFreezeId: Connection<NftFreeze>;
   nfts: Connection<Nft>;
+  nftsByNftFreezeHoldingIdAndNftId: Connection<Nft>;
   nodeId: Scalars['ID']['output'];
   portfolio?: Maybe<Portfolio>;
   portfolioId?: Maybe<Scalars['String']['output']>;
@@ -5885,13 +5930,17 @@ export type HoldingFilter = {
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
   frozen?: InputMaybe<BigFloatFilter>;
+  frozenNftCount?: InputMaybe<IntFilter>;
   frozenSince?: InputMaybe<DatetimeFilter>;
   holderKind?: InputMaybe<HolderKindFilter>;
   id?: InputMaybe<StringFilter>;
   identity?: InputMaybe<IdentityFilter>;
   identityExists?: InputMaybe<Scalars['Boolean']['input']>;
   identityId?: InputMaybe<StringFilter>;
+  locked?: InputMaybe<BigFloatFilter>;
+  lockedNftCount?: InputMaybe<IntFilter>;
   nftCount?: InputMaybe<IntFilter>;
+  nftFreezes?: InputMaybe<OneToManyFilter<NftFreezeFilter>>;
   nfts?: InputMaybe<OneToManyFilter<NftFilter>>;
   not?: InputMaybe<HoldingFilter>;
   or?: InputMaybe<Array<HoldingFilter>>;
@@ -5914,6 +5963,8 @@ export enum HoldingsOrderBy {
   CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
   FrozenAsc = 'FROZEN_ASC',
   FrozenDesc = 'FROZEN_DESC',
+  FrozenNftCountAsc = 'FROZEN_NFT_COUNT_ASC',
+  FrozenNftCountDesc = 'FROZEN_NFT_COUNT_DESC',
   FrozenSinceAsc = 'FROZEN_SINCE_ASC',
   FrozenSinceDesc = 'FROZEN_SINCE_DESC',
   HolderKindAsc = 'HOLDER_KIND_ASC',
@@ -5922,6 +5973,10 @@ export enum HoldingsOrderBy {
   IdentityIdDesc = 'IDENTITY_ID_DESC',
   IdAsc = 'ID_ASC',
   IdDesc = 'ID_DESC',
+  LockedAsc = 'LOCKED_ASC',
+  LockedDesc = 'LOCKED_DESC',
+  LockedNftCountAsc = 'LOCKED_NFT_COUNT_ASC',
+  LockedNftCountDesc = 'LOCKED_NFT_COUNT_DESC',
   Natural = 'NATURAL',
   NftCountAsc = 'NFT_COUNT_ASC',
   NftCountDesc = 'NFT_COUNT_DESC',
@@ -6487,6 +6542,7 @@ export type Instruction = Node & {
   affirmations: Connection<InstructionAffirmation>;
   assetsByAssetTransactionInstructionIdAndAssetId: Connection<Asset>;
   assetsByLegInstructionIdAndAssetId: Connection<Asset>;
+  assetsByNftLockedByIdAndAssetId: Connection<Asset>;
   createdEvent?: Maybe<Event>;
   createdEventId: Scalars['String']['output'];
   endAfterBlock?: Maybe<Scalars['BigFloat']['output']>;
@@ -6500,7 +6556,11 @@ export type Instruction = Node & {
   eventsByInstructionPartyInstructionIdAndUpdatedEventId: Connection<Event>;
   eventsByLegInstructionIdAndCreatedEventId: Connection<Event>;
   eventsByLegInstructionIdAndUpdatedEventId: Connection<Event>;
+  eventsByNftLockedByIdAndBurnedEventId: Connection<Event>;
+  eventsByNftLockedByIdAndCreatedEventId: Connection<Event>;
+  eventsByNftLockedByIdAndUpdatedEventId: Connection<Event>;
   failureReason?: Maybe<Scalars['JSON']['output']>;
+  holdingsByNftLockedByIdAndHoldingId: Connection<Holding>;
   id: Scalars['String']['output'];
   identitiesByAssetTransactionInstructionIdAndFromIdentityId: Connection<Identity>;
   identitiesByAssetTransactionInstructionIdAndToIdentityId: Connection<Identity>;
@@ -6515,6 +6575,8 @@ export type Instruction = Node & {
   legs: Connection<Leg>;
   mediators: Scalars['JSON']['output'];
   memo?: Maybe<Scalars['String']['output']>;
+  nftFreezesByNftLockedByIdAndFreezeId: Connection<NftFreeze>;
+  nftsByLockedById: Connection<Nft>;
   nodeId: Scalars['ID']['output'];
   offChainReceiptsByInstructionAffirmationInstructionIdAndOffChainReceiptId: Connection<OffChainReceipt>;
   offChainReceiptsByInstructionEventInstructionIdAndOffChainReceiptId: Connection<OffChainReceipt>;
@@ -6766,6 +6828,7 @@ export type InstructionFilter = {
   legs?: InputMaybe<OneToManyFilter<LegFilter>>;
   mediators?: InputMaybe<JsonFilter>;
   memo?: InputMaybe<StringFilter>;
+  nftsByLockedById?: InputMaybe<OneToManyFilter<NftFilter>>;
   not?: InputMaybe<InstructionFilter>;
   or?: InputMaybe<Array<InstructionFilter>>;
   parties?: InputMaybe<OneToManyFilter<InstructionPartyFilter>>;
@@ -6892,10 +6955,10 @@ export enum InstructionsOrderBy {
   EndBlockDesc = 'END_BLOCK_DESC',
   FailureReasonAsc = 'FAILURE_REASON_ASC',
   FailureReasonDesc = 'FAILURE_REASON_DESC',
-  LegCountAsc = 'LEG_COUNT_ASC',
-  LegCountDesc = 'LEG_COUNT_DESC',
   IdAsc = 'ID_ASC',
   IdDesc = 'ID_DESC',
+  LegCountAsc = 'LEG_COUNT_ASC',
+  LegCountDesc = 'LEG_COUNT_DESC',
   MediatorsAsc = 'MEDIATORS_ASC',
   MediatorsDesc = 'MEDIATORS_DESC',
   MemoAsc = 'MEMO_ASC',
@@ -7641,6 +7704,8 @@ export enum MultiSigProposalVotesOrderBy {
   CreatedAtDesc = 'CREATED_AT_DESC',
 }
 export enum MultiSigProposalsOrderBy {
+  ApprovalCountAsc = 'APPROVAL_COUNT_ASC',
+  ApprovalCountDesc = 'APPROVAL_COUNT_DESC',
   CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
   CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
   CreatorAccountIdAsc = 'CREATOR_ACCOUNT_ID_ASC',
@@ -7664,12 +7729,10 @@ export enum MultiSigProposalsOrderBy {
   PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
   ProposalIdAsc = 'PROPOSAL_ID_ASC',
   ProposalIdDesc = 'PROPOSAL_ID_DESC',
-  StatusAsc = 'STATUS_ASC',
-  StatusDesc = 'STATUS_DESC',
-  ApprovalCountAsc = 'APPROVAL_COUNT_ASC',
-  ApprovalCountDesc = 'APPROVAL_COUNT_DESC',
   RejectionCountAsc = 'REJECTION_COUNT_ASC',
   RejectionCountDesc = 'REJECTION_COUNT_DESC',
+  StatusAsc = 'STATUS_ASC',
+  StatusDesc = 'STATUS_DESC',
   UpdatedEventIdAsc = 'UPDATED_EVENT_ID_ASC',
   UpdatedEventIdDesc = 'UPDATED_EVENT_ID_DESC',
   CreatedAtAsc = 'CREATED_AT_ASC',
@@ -7782,6 +7845,7 @@ export type Nft = Node & {
   asset?: Maybe<Asset>;
   assetId: Scalars['String']['output'];
   assetsByNftApprovalNftIdAndAssetId: Connection<Asset>;
+  assetsByNftFreezeNftIdAndAssetId: Connection<Asset>;
   assetsByNftMetadatumNftIdAndAssetId: Connection<Asset>;
   burnedEvent?: Maybe<Event>;
   burnedEventId?: Maybe<Scalars['String']['output']>;
@@ -7789,13 +7853,20 @@ export type Nft = Node & {
   createdEventId: Scalars['String']['output'];
   eventsByNftApprovalNftIdAndCreatedEventId: Connection<Event>;
   eventsByNftApprovalNftIdAndUpdatedEventId: Connection<Event>;
+  eventsByNftFreezeNftIdAndCreatedEventId: Connection<Event>;
   eventsByNftMetadatumNftIdAndCreatedEventId: Connection<Event>;
   eventsByNftMetadatumNftIdAndUpdatedEventId: Connection<Event>;
+  freeze?: Maybe<NftFreeze>;
+  freezeId?: Maybe<Scalars['String']['output']>;
   holding?: Maybe<Holding>;
   holdingId?: Maybe<Scalars['String']['output']>;
+  holdingsByNftFreezeNftIdAndHoldingId: Connection<Holding>;
   id: Scalars['String']['output'];
+  lockedBy?: Maybe<Instruction>;
+  lockedById?: Maybe<Scalars['String']['output']>;
   metadata: Connection<NftMetadatum>;
   metadataKeysByNftMetadatumNftIdAndKeyId: Connection<MetadataKey>;
+  nftFreezes: Connection<NftFreeze>;
   nftId: Scalars['BigFloat']['output'];
   nodeId: Scalars['ID']['output'];
   updatedEvent?: Maybe<Event>;
@@ -7910,17 +7981,76 @@ export type NftFilter = {
   burnedEventId?: InputMaybe<StringFilter>;
   createdEvent?: InputMaybe<EventFilter>;
   createdEventId?: InputMaybe<StringFilter>;
+  freeze?: InputMaybe<NftFreezeFilter>;
+  freezeExists?: InputMaybe<Scalars['Boolean']['input']>;
+  freezeId?: InputMaybe<StringFilter>;
   holding?: InputMaybe<HoldingFilter>;
   holdingExists?: InputMaybe<Scalars['Boolean']['input']>;
   holdingId?: InputMaybe<StringFilter>;
   id?: InputMaybe<StringFilter>;
+  lockedBy?: InputMaybe<InstructionFilter>;
+  lockedByExists?: InputMaybe<Scalars['Boolean']['input']>;
+  lockedById?: InputMaybe<StringFilter>;
   metadata?: InputMaybe<OneToManyFilter<NftMetadatumFilter>>;
+  nftFreezes?: InputMaybe<OneToManyFilter<NftFreezeFilter>>;
   nftId?: InputMaybe<BigFloatFilter>;
   not?: InputMaybe<NftFilter>;
   or?: InputMaybe<Array<NftFilter>>;
   updatedEvent?: InputMaybe<EventFilter>;
   updatedEventId?: InputMaybe<StringFilter>;
 };
+export type NftFreeze = Node & {
+  asset?: Maybe<Asset>;
+  assetId: Scalars['String']['output'];
+  assetsByNftFreezeIdAndAssetId: Connection<Asset>;
+  createdEvent?: Maybe<Event>;
+  createdEventId: Scalars['String']['output'];
+  eventsByNftFreezeIdAndBurnedEventId: Connection<Event>;
+  eventsByNftFreezeIdAndCreatedEventId: Connection<Event>;
+  eventsByNftFreezeIdAndUpdatedEventId: Connection<Event>;
+  holding?: Maybe<Holding>;
+  holdingId: Scalars['String']['output'];
+  holdingsByNftFreezeIdAndHoldingId: Connection<Holding>;
+  id: Scalars['String']['output'];
+  instructionsByNftFreezeIdAndLockedById: Connection<Instruction>;
+  nft?: Maybe<Nft>;
+  nftId?: Maybe<Scalars['String']['output']>;
+  nftsByFreezeId: Connection<Nft>;
+  nodeId: Scalars['ID']['output'];
+};
+export type NftFreezeFilter = {
+  and?: InputMaybe<Array<NftFreezeFilter>>;
+  asset?: InputMaybe<AssetFilter>;
+  assetId?: InputMaybe<StringFilter>;
+  createdEvent?: InputMaybe<EventFilter>;
+  createdEventId?: InputMaybe<StringFilter>;
+  holding?: InputMaybe<HoldingFilter>;
+  holdingId?: InputMaybe<StringFilter>;
+  id?: InputMaybe<StringFilter>;
+  nft?: InputMaybe<NftFilter>;
+  nftExists?: InputMaybe<Scalars['Boolean']['input']>;
+  nftId?: InputMaybe<StringFilter>;
+  nftsByFreezeId?: InputMaybe<OneToManyFilter<NftFilter>>;
+  not?: InputMaybe<NftFreezeFilter>;
+  or?: InputMaybe<Array<NftFreezeFilter>>;
+};
+export enum NftFreezesOrderBy {
+  AssetIdAsc = 'ASSET_ID_ASC',
+  AssetIdDesc = 'ASSET_ID_DESC',
+  CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
+  CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
+  HoldingIdAsc = 'HOLDING_ID_ASC',
+  HoldingIdDesc = 'HOLDING_ID_DESC',
+  IdAsc = 'ID_ASC',
+  IdDesc = 'ID_DESC',
+  Natural = 'NATURAL',
+  NftIdAsc = 'NFT_ID_ASC',
+  NftIdDesc = 'NFT_ID_DESC',
+  PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
+  PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
+  CreatedAtAsc = 'CREATED_AT_ASC',
+  CreatedAtDesc = 'CREATED_AT_DESC',
+}
 export enum NftMetadataOrderBy {
   AssetIdAsc = 'ASSET_ID_ASC',
   AssetIdDesc = 'ASSET_ID_DESC',
@@ -8024,6 +8154,8 @@ export enum NftsOrderBy {
   BurnedEventIdDesc = 'BURNED_EVENT_ID_DESC',
   CreatedEventIdAsc = 'CREATED_EVENT_ID_ASC',
   CreatedEventIdDesc = 'CREATED_EVENT_ID_DESC',
+  FreezeIdAsc = 'FREEZE_ID_ASC',
+  FreezeIdDesc = 'FREEZE_ID_DESC',
   HoldingIdAsc = 'HOLDING_ID_ASC',
   HoldingIdDesc = 'HOLDING_ID_DESC',
   IdAsc = 'ID_ASC',
@@ -8566,12 +8698,12 @@ export enum ProposalsOrderBy {
   PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
   ProposerAsc = 'PROPOSER_ASC',
   ProposerDesc = 'PROPOSER_DESC',
+  SkippedCountAsc = 'SKIPPED_COUNT_ASC',
+  SkippedCountDesc = 'SKIPPED_COUNT_DESC',
   SnapshottedAsc = 'SNAPSHOTTED_ASC',
   SnapshottedDesc = 'SNAPSHOTTED_DESC',
   SnapshotIdAsc = 'SNAPSHOT_ID_ASC',
   SnapshotIdDesc = 'SNAPSHOT_ID_DESC',
-  SkippedCountAsc = 'SKIPPED_COUNT_ASC',
-  SkippedCountDesc = 'SKIPPED_COUNT_DESC',
   StateAsc = 'STATE_ASC',
   StateDesc = 'STATE_DESC',
   TotalAyeWeightAsc = 'TOTAL_AYE_WEIGHT_ASC',
@@ -8785,6 +8917,9 @@ export type Query = Node & {
   nftCollectionKey?: Maybe<NftCollectionKey>;
   nftCollectionKeyByNodeId?: Maybe<NftCollectionKey>;
   nftCollectionKeys?: Maybe<Connection<NftCollectionKey>>;
+  nftFreeze?: Maybe<NftFreeze>;
+  nftFreezeByNodeId?: Maybe<NftFreeze>;
+  nftFreezes?: Maybe<Connection<NftFreeze>>;
   nftMetadata?: Maybe<Connection<NftMetadatum>>;
   nftMetadatum?: Maybe<NftMetadatum>;
   nftMetadatumByNodeId?: Maybe<NftMetadatum>;
@@ -8859,6 +8994,7 @@ export type Query = Node & {
     | Nft
     | NftApproval
     | NftCollectionKey
+    | NftFreeze
     | NftMetadatum
     | NftOperatorApproval
     | OffChainReceipt
@@ -9393,6 +9529,8 @@ export enum SubsidiesOrderBy {
   Natural = 'NATURAL',
   PayingAccountIdAsc = 'PAYING_ACCOUNT_ID_ASC',
   PayingAccountIdDesc = 'PAYING_ACCOUNT_ID_DESC',
+  PendingAllowanceAsc = 'PENDING_ALLOWANCE_ASC',
+  PendingAllowanceDesc = 'PENDING_ALLOWANCE_DESC',
   PrimaryKeyAsc = 'PRIMARY_KEY_ASC',
   PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
   TotalDebitedAsc = 'TOTAL_DEBITED_ASC',
@@ -9414,6 +9552,7 @@ export type Subsidy = Node & {
   nodeId: Scalars['ID']['output'];
   payingAccount?: Maybe<Account>;
   payingAccountId: Scalars['String']['output'];
+  pendingAllowance?: Maybe<Scalars['BigFloat']['output']>;
   totalDebited?: Maybe<Scalars['BigFloat']['output']>;
   updatedEvent?: Maybe<Event>;
   updatedEventId: Scalars['String']['output'];
@@ -9432,6 +9571,7 @@ export type SubsidyFilter = {
   or?: InputMaybe<Array<SubsidyFilter>>;
   payingAccount?: InputMaybe<AccountFilter>;
   payingAccountId?: InputMaybe<StringFilter>;
+  pendingAllowance?: InputMaybe<BigFloatFilter>;
   totalDebited?: InputMaybe<BigFloatFilter>;
   updatedEvent?: InputMaybe<EventFilter>;
   updatedEventId?: InputMaybe<StringFilter>;
@@ -9761,6 +9901,8 @@ export enum ValidatorErasOrderBy {
   IdAsc = 'ID_ASC',
   IdDesc = 'ID_DESC',
   Natural = 'NATURAL',
+  NominatorCountAsc = 'NOMINATOR_COUNT_ASC',
+  NominatorCountDesc = 'NOMINATOR_COUNT_DESC',
   OwnStakeAsc = 'OWN_STAKE_ASC',
   OwnStakeDesc = 'OWN_STAKE_DESC',
   PointsAsc = 'POINTS_ASC',
@@ -9769,8 +9911,6 @@ export enum ValidatorErasOrderBy {
   PrimaryKeyDesc = 'PRIMARY_KEY_DESC',
   TotalStakeAsc = 'TOTAL_STAKE_ASC',
   TotalStakeDesc = 'TOTAL_STAKE_DESC',
-  NominatorCountAsc = 'NOMINATOR_COUNT_ASC',
-  NominatorCountDesc = 'NOMINATOR_COUNT_DESC',
   UpdatedEventIdAsc = 'UPDATED_EVENT_ID_ASC',
   UpdatedEventIdDesc = 'UPDATED_EVENT_ID_DESC',
   ValidatorIdAsc = 'VALIDATOR_ID_ASC',

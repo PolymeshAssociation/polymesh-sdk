@@ -50,5 +50,6 @@ describe('receivedApprovalCountsQuery & receivedApprovalsQuery', () => {
     });
     expect(counts.variables).toEqual({ spenderId: 'spender' });
     expect(page.variables).toEqual(variables);
+    expect(print(page.query)).toContain('orderBy: [APPROVED_EVENT_ID_DESC, ID_DESC]');
   });
 });

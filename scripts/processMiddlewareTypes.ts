@@ -83,6 +83,8 @@ function isOneToManyConnectionFilter(typeName: string): boolean {
  */
 const countColumns = [
   'Nft',
+  'LockedNft',
+  'FrozenNft',
   'Validator',
   'Nominator',
   'Holder',
